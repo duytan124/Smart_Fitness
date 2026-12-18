@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="SmartFitness.Api/SmartFitness.Api.csproj" />
+  <Project Path="SmartFitness.Core/SmartFitness.Core.csproj" />
+  <Project Path="SmartFitness.Infra/SmartFitness.Infra.csproj" />
+</Solution>

@@ -1,0 +1,15 @@
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\bin\Debug\net10.0\SmartFitness.Infra.deps.json
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\bin\Debug\net10.0\SmartFitness.Infra.dll
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\bin\Debug\net10.0\SmartFitness.Infra.pdb
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\bin\Debug\net10.0\SmartFitness.Core.dll
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\bin\Debug\net10.0\SmartFitness.Core.pdb
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\obj\Debug\net10.0\SmartFitness.Infra.csproj.AssemblyReference.cache
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\obj\Debug\net10.0\SmartFitness.Infra.GeneratedMSBuildEditorConfig.editorconfig
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\obj\Debug\net10.0\SmartFitness.Infra.AssemblyInfoInputs.cache
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\obj\Debug\net10.0\SmartFitness.Infra.AssemblyInfo.cs
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\obj\Debug\net10.0\SmartFitness.Infra.csproj.CoreCompileInputs.cache
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\obj\Debug\net10.0\SmartFit.9CA97637.Up2Date
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\obj\Debug\net10.0\SmartFitness.Infra.dll
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\obj\Debug\net10.0\refint\SmartFitness.Infra.dll
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\obj\Debug\net10.0\SmartFitness.Infra.pdb
+D:\LVTN\Smart_Fitness\backend\SmartFitness.Infra\obj\Debug\net10.0\ref\SmartFitness.Infra.dll
