@@ -1,41 +1,181 @@
+using System.Security.Claims;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Unicode;
+using Hangfire;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using Scalar.AspNetCore;
+using SmartFitness.Api.Hubs;
+using SmartFitness.Api.Middlewares;
+using SmartFitness.Core.Common;
+using SmartFitness.Core.Enums;
+using SmartFitness.Infra;
+
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
+var errorJsonOptions = new JsonSerializerOptions
+{
+    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    Encoder = JavaScriptEncoder.Create(UnicodeRanges.All)
+};
+
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+        options.JsonSerializerOptions.Encoder = JavaScriptEncoder.Create(UnicodeRanges.All);
+    });
+
 builder.Services.AddOpenApi();
+builder.Services.AddSignalR();
+
+builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+
+var allowedOrigins = ResolveAllowedOrigins(builder.Configuration);
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("DefaultCors", policy =>
+    {
+        if (allowedOrigins.Length > 0)
+        {
+            policy.WithOrigins(allowedOrigins)
+                  .AllowAnyHeader()
+                  .AllowAnyMethod()
+                  .AllowCredentials();
+        }
+    });
+});
+
+var jwtOptions = DependencyInjection.ResolveJwtOptions(builder.Configuration, builder.Environment);
+var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.SecretKey));
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.MapInboundClaims = true;
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwtOptions.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwtOptions.Audience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = signingKey,
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30),
+            RoleClaimType = ClaimTypes.Role,
+            NameClaimType = ClaimTypes.Name
+        };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
+                {
+                    context.Token = accessToken;
+                }
+                return Task.CompletedTask;
+            },
+            OnChallenge = async context =>
+            {
+                context.HandleResponse();
+                if (context.Response.HasStarted)
+                {
+                    return;
+                }
+
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                context.Response.ContentType = "application/json; charset=utf-8";
+                var payload = new ApiErrorResponse(
+                    "UNAUTHORIZED",
+                    "Vui lòng đăng nhập để tiếp tục.",
+                    context.HttpContext.TraceIdentifier);
+                await context.Response.WriteAsync(JsonSerializer.Serialize(payload, errorJsonOptions));
+            },
+            OnForbidden = async context =>
+            {
+                if (context.Response.HasStarted)
+                {
+                    return;
+                }
+
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                context.Response.ContentType = "application/json; charset=utf-8";
+                var payload = new ApiErrorResponse(
+                    "FORBIDDEN",
+                    "Bạn không có quyền thực hiện thao tác này.",
+                    context.HttpContext.TraceIdentifier);
+                await context.Response.WriteAsync(JsonSerializer.Serialize(payload, errorJsonOptions));
+            }
+        };
+    });
+
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("AdminOnly", policy =>
+        policy.RequireRole(nameof(UserRole.Admin)))
+    .AddPolicy("StaffOrAdmin", policy =>
+        policy.RequireRole(nameof(UserRole.Staff), nameof(UserRole.Admin)))
+    .AddPolicy("PtOrAdmin", policy =>
+        policy.RequireRole(nameof(UserRole.PT), nameof(UserRole.Admin)))
+    .AddPolicy("MemberOnly", policy =>
+        policy.RequireRole(nameof(UserRole.Member)));
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+app.UseMiddleware<VietnameseExceptionMiddleware>();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.MapScalarApiReference();
 }
 
-app.UseHttpsRedirection();
+app.UseCors("DefaultCors");
+app.UseAuthentication();
+app.UseAuthorization();
 
-var summaries = new[]
+if (DependencyInjection.IsHangfireEnabled(app.Configuration, app.Environment))
 {
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
+    app.UseHangfireDashboard("/hangfire", new DashboardOptions
+    {
+        Authorization = [new HangfireDashboardAuthorizationFilter(app.Environment.IsDevelopment())]
+    });
+}
 
-app.MapGet("/weatherforecast", () =>
-{
-    var forecast =  Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
-})
-.WithName("GetWeatherForecast");
+app.MapControllers();
+app.MapHub<SystemHub>("/hubs/system");
 
 app.Run();
 
-record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
+static string[] ResolveAllowedOrigins(IConfiguration configuration)
 {
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
+    var section = configuration.GetSection("Cors:AllowedOrigins");
+    var raw = section.Value;
+    if (!string.IsNullOrWhiteSpace(raw))
+    {
+        return raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(origin => !string.IsNullOrWhiteSpace(origin))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    var arrayOrigins = section.Get<string[]>();
+    if (arrayOrigins is { Length: > 0 })
+    {
+        return arrayOrigins
+            .Select(origin => origin.Trim())
+            .Where(origin => !string.IsNullOrWhiteSpace(origin))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    return [];
 }
+
+public partial class Program { }
