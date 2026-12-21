@@ -1,41 +1,58 @@
-@'
 services:
   postgres:
     image: postgres:16-alpine
     container_name: smart_fitness_db
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: password123
-      POSTGRES_DB: smart_fitness
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password123}
+      POSTGRES_DB: ${POSTGRES_DB:-smart_fitness}
       TZ: Asia/Ho_Chi_Minh
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-smart_fitness}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   redis:
     image: redis:7-alpine
     container_name: smart_fitness_redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio:latest
+    container_name: smart_fitness_minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
 volumes:
   pg_data:
-'@ | Set-Content -Path .\docker-compose.yml -Encoding ascii
-
-$readme = @'
-# Smart Fitness
-
-Hệ thống Quản lý Phòng Gym và Cá nhân hóa Lộ trình Tập luyện Tích hợp AI.
-
-## Kiến trúc 3 tầng (Monorepo)
-- `frontend/`: Vue 3 + TypeScript + Vite + Tailwind CSS v4 + PWA (IndexedDB, SignalR)
-- `backend/`: ASP.NET Core 10 LTS (Layered: `Api`, `Core`, `Infra`, EF Core PostgreSQL, Redis, SignalR)
-- `ai-service/`: Python FastAPI (Churn Prediction LightGBM/SHAP, bóc tách giáo án)
-- `docs/`: Tài liệu đặc tả SRS và sơ đồ thiết kế
-
-## Khởi chạy hạ tầng cục bộ
-```bash
-docker compose up -d
+  redis_data:
+  minio_data:
