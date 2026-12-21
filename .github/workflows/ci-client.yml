@@ -1,0 +1,57 @@
+name: CI - Client
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  build:
+    name: Build & Type Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check changed paths
+        if: github.event_name == 'pull_request'
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            frontend:
+              - 'frontend/**'
+              - '.github/workflows/ci-client.yml'
+
+      - name: Setup Node.js
+        if: github.event_name == 'push' || steps.filter.outputs.frontend == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        if: github.event_name == 'push' || steps.filter.outputs.frontend == 'true'
+        working-directory: frontend
+        run: npm ci
+
+      - name: Type check
+        if: github.event_name == 'push' || steps.filter.outputs.frontend == 'true'
+        working-directory: frontend
+        run: npx vue-tsc -b
+
+      - name: Build production bundle
+        if: github.event_name == 'push' || steps.filter.outputs.frontend == 'true'
+        working-directory: frontend
+        run: npm run build

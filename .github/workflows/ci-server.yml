@@ -1,0 +1,61 @@
+name: CI - Server
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check changed paths
+        if: github.event_name == 'pull_request'
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - '.github/workflows/ci-server.yml'
+
+      - name: Setup .NET SDK
+        if: github.event_name == 'push' || steps.filter.outputs.backend == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        if: github.event_name == 'push' || steps.filter.outputs.backend == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('backend/**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Restore dependencies
+        if: github.event_name == 'push' || steps.filter.outputs.backend == 'true'
+        run: dotnet restore backend/SmartFitness.slnx
+
+      - name: Build solution
+        if: github.event_name == 'push' || steps.filter.outputs.backend == 'true'
+        run: dotnet build backend/SmartFitness.slnx --configuration Release --no-restore
+
+      - name: Run tests
+        if: github.event_name == 'push' || steps.filter.outputs.backend == 'true'
+        run: dotnet test backend/SmartFitness.slnx --configuration Release --no-build --verbosity normal
