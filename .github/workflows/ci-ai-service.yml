@@ -1,0 +1,57 @@
+name: CI - AI Service
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  lint-and-test:
+    name: Compile Check & Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check changed paths
+        if: github.event_name == 'pull_request'
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            ai_service:
+              - 'ai-service/**'
+              - '.github/workflows/ci-ai-service.yml'
+
+      - name: Setup Python
+        if: github.event_name == 'push' || steps.filter.outputs.ai_service == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: ai-service/requirements-ci.txt
+
+      - name: Install dependencies
+        if: github.event_name == 'push' || steps.filter.outputs.ai_service == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r ai-service/requirements-ci.txt
+
+      - name: Bytecode compile check
+        if: github.event_name == 'push' || steps.filter.outputs.ai_service == 'true'
+        run: python -m compileall ai-service/app
+
+      - name: Run tests
+        if: github.event_name == 'push' || steps.filter.outputs.ai_service == 'true'
+        working-directory: ai-service
+        run: python -m pytest -v
