@@ -1,5 +1,29 @@
+import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import './style.css'
 import App from './App.vue'
+import { initPwaListeners, registerServiceWorker } from './platform/pwa'
+import router from './router'
+import { setAccessTokenGetter } from './services/api'
+import { useAppStore } from './stores/app'
+import { useAuthStore } from './stores/auth'
 
-createApp(App).mount('#app')
+const app = createApp(App)
+const pinia = createPinia()
+
+app.use(pinia)
+
+const authStore = useAuthStore(pinia)
+setAccessTokenGetter(() => authStore.accessToken)
+
+const appStore = useAppStore(pinia)
+appStore.initNetworkListeners()
+
+app.use(router)
+app.mount('#app')
+
+initPwaListeners()
+
+if (import.meta.env.PROD) {
+  void registerServiceWorker()
+}
