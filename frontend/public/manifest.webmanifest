@@ -1,0 +1,21 @@
+{
+  "name": "Smart Fitness",
+  "short_name": "SmartFitness",
+  "description": "Ứng dụng quản lý phòng tập và theo dõi luyện tập Smart Fitness",
+  "lang": "vi",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0f172a",
+  "background_color": "#020617",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
