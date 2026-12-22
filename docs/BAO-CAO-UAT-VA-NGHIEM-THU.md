@@ -36,7 +36,8 @@ Toàn bộ các nhánh P0 được tích hợp theo quy trình **Squash Merge v�
 | 21 | `feat/m7-direct-chat-pt` | `#22` | `268c658` | Chat trực tiếp HV↔PT SignalR với vòng đời tự khóa chỉ đọc | Đã merge |
 | 22 | `feat/m8-notifications-cron` | `#23` | `fbdc8de` | Thông báo In-app/Web Push VAPID và Hangfire cron bảo trì | Đã merge |
 | 23 | `feat/m8-dashboard-churn-rule` | `#24` | `36eeec7` | Dashboard KPI Admin, xuất `.xlsx`/`.csv`, cảnh báo Churn rule-based | Đã merge |
-| 24 | `feat/uat-seed-nfr-security` | `#25` *(chờ merge)* | *(nhánh hiện tại)* | Seeder demo 30 HV & perf 5.000 HV, UAT `X-01..X-10`, benchmark NFR, kiểm toán bảo mật, tối ưu lazy-loading frontend | **Chờ mở & merge PR** |
+| 24 | `feat/uat-seed-nfr-security` | `#25` | `0fbb07a` | Seeder demo 30 HV & perf 5.000 HV, UAT `X-01..X-10`, benchmark NFR, kiểm toán bảo mật, tối ưu lazy-loading frontend | Đã merge |
+| 25 | `fix/m0-docker-minio-image` | `#27` | *(hotfix)* | Thay `minio/minio:latest` bằng `cgr.dev/chainguard/minio:latest`, tự nạp `.env` & fallback dev, kiểm chứng thực tế trên PostgreSQL 16 + Redis 7 + MinIO | Đã kiểm chứng |
 
 ---
 
@@ -140,7 +141,7 @@ Toàn bộ view mô-đun và layout vai trò đã được chuyển sang dynamic
 
 ## 5. Giới hạn học thuật & lưu ý trung thực khi nghiệm thu
 
-1. **Docker Desktop tắt trong môi trường kiểm chứng offline:** Các kiểm thử tự động chạy trên EF Core InMemory DB và giả lập Redis/MinIO; trước buổi bảo vệ cần chạy trên cụm PostgreSQL 16 + Redis 7 + MinIO thật qua `docker compose up -d` và chạy `dotnet ef database update` để xác nhận ràng buộc SQL thực tế và đo lại thời gian truy vấn.
+1. **Kiểm chứng thực tế trên cụm Docker (PostgreSQL 16 + Redis 7 + Chainguard MinIO):** Đã chạy `docker compose up -d` đạt `healthy` cả 3 container (`smart_fitness_db`, `smart_fitness_redis`, `smart_fitness_minio`), áp dụng sạch toàn bộ **19/19 EF Core Migrations** (bao gồm `btree_gist` `EXCLUDE USING gist`), cài đặt schema `hangfire` và chạy `DemoScenarioSeeder` (`--seed-demo`) nạp đủ 36 tài khoản, 14 thiết bị, 35 bài tập, 24 thực phẩm, 12 tài liệu RAG, 38 gói và 13 lịch PT không lỗi.
 2. **Cam kết SLA uptime 99% (`05:00–22:00`):** Không thể đo kiểm định lượng trên máy phát triển cục bộ (cần môi trường cloud/staging chạy liên tục nhiều tuần kèm giám sát uptime).
 3. **Khóa dịch vụ bên ngoài (`Web Push VAPID`, `Gemini API`, `VNPay Sandbox`):** Cần cấu hình thực trong `.env` / `appsettings.Development.json` của người demo; khi thiếu khóa, hệ thống kích hoạt chế độ fallback an toàn (in-app notification, roadmap template TDEE) mà không phát sinh lỗi sập dịch vụ.
 4. **Đo Lighthouse thực tế & độ trễ webcam check-in `< 1,5s`:** Chỉ có thể đo chính xác trên thiết bị phần cứng trình diễn thực (laptop/điện thoại qua HTTPS Tunnel) sau khi khởi động backend và frontend.
