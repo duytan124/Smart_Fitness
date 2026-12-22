@@ -2,4 +2,5 @@
   <Project Path="SmartFitness.Api/SmartFitness.Api.csproj" />
   <Project Path="SmartFitness.Core/SmartFitness.Core.csproj" />
   <Project Path="SmartFitness.Infra/SmartFitness.Infra.csproj" />
+  <Project Path="SmartFitness.Tests/SmartFitness.Tests.csproj" />
 </Solution>
