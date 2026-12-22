@@ -20,7 +20,9 @@ import StaffFreezeView from '@/modules/m2-billing/StaffFreezeView.vue'
 import StaffReconciliationView from '@/modules/m2-billing/StaffReconciliationView.vue'
 import MemberCheckinView from '@/modules/m3-checkin/MemberCheckinView.vue'
 import StaffCheckinView from '@/modules/m3-checkin/StaffCheckinView.vue'
+import AdminPayrollView from '@/modules/m4-booking/AdminPayrollView.vue'
 import MemberBookingView from '@/modules/m4-booking/MemberBookingView.vue'
+import PtEarningsView from '@/modules/m4-booking/PtEarningsView.vue'
 import PtScheduleView from '@/modules/m4-booking/PtScheduleView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
 
@@ -152,7 +154,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'payroll',
         name: 'admin-payroll',
-        component: RoleDashboardPlaceholderView,
+        component: AdminPayrollView,
         meta: {
           title: 'Bảng lương',
           roleLabel: 'Quản trị viên (Admin)',
@@ -286,7 +288,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'earnings',
         name: 'pt-earnings',
-        component: RoleDashboardPlaceholderView,
+        component: PtEarningsView,
         meta: {
           title: 'Thu nhập',
           roleLabel: 'Huấn luyện viên (PT)',

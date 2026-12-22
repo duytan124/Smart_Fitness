@@ -26,6 +26,9 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<PtBlockedSlot> PtBlockedSlots => Set<PtBlockedSlot>();
     public DbSet<PtBooking> PtBookings => Set<PtBooking>();
     public DbSet<BookingStatusHistory> BookingStatusHistories => Set<BookingStatusHistory>();
+    public DbSet<PayrollPeriod> PayrollPeriods => Set<PayrollPeriod>();
+    public DbSet<PayrollLine> PayrollLines => Set<PayrollLine>();
+    public DbSet<PtViolationLedger> PtViolationLedger => Set<PtViolationLedger>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1402,6 +1405,222 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
                 .WithMany()
                 .HasForeignKey(x => x.BookingId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PayrollPeriod>(entity =>
+        {
+            entity.ToTable("payroll_periods", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_payroll_periods_base_salary_non_negative",
+                    "base_salary_vnd >= 0");
+                table.HasCheckConstraint(
+                    "ck_payroll_periods_payable_sessions_non_negative",
+                    "payable_sessions_count >= 0");
+                table.HasCheckConstraint(
+                    "ck_payroll_periods_session_pay_non_negative",
+                    "session_pay_vnd >= 0");
+                table.HasCheckConstraint(
+                    "ck_payroll_periods_commission_non_negative",
+                    "commission_vnd >= 0");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.PtId)
+                .HasColumnName("pt_id")
+                .IsRequired();
+
+            entity.Property(x => x.YearMonth)
+                .HasColumnName("year_month")
+                .HasMaxLength(7)
+                .IsRequired();
+
+            entity.Property(x => x.BaseSalaryVnd)
+                .HasColumnName("base_salary_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.PayableSessionsCount)
+                .HasColumnName("payable_sessions_count")
+                .IsRequired();
+
+            entity.Property(x => x.SessionPayVnd)
+                .HasColumnName("session_pay_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.CommissionVnd)
+                .HasColumnName("commission_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.AdjustmentVnd)
+                .HasColumnName("adjustment_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.TotalVnd)
+                .HasColumnName("total_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.Status)
+                .HasColumnName("status")
+                .HasConversion<string>()
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.LockedAt)
+                .HasColumnName("locked_at");
+
+            entity.Property(x => x.LockedByUserId)
+                .HasColumnName("locked_by_user_id");
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.PtId, x.YearMonth })
+                .IsUnique()
+                .HasDatabaseName("ix_payroll_periods_pt_id_year_month");
+
+            entity.HasOne(x => x.Pt)
+                .WithMany()
+                .HasForeignKey(x => x.PtId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PayrollLine>(entity =>
+        {
+            entity.ToTable("payroll_lines");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.PayrollPeriodId)
+                .HasColumnName("payroll_period_id")
+                .IsRequired();
+
+            entity.Property(x => x.Kind)
+                .HasColumnName("kind")
+                .HasConversion<string>()
+                .HasMaxLength(24)
+                .IsRequired();
+
+            entity.Property(x => x.BookingId)
+                .HasColumnName("booking_id");
+
+            entity.Property(x => x.InvoiceId)
+                .HasColumnName("invoice_id");
+
+            entity.Property(x => x.AmountVnd)
+                .HasColumnName("amount_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.Description)
+                .HasColumnName("description")
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.PayrollPeriodId)
+                .HasDatabaseName("ix_payroll_lines_payroll_period_id");
+
+            entity.HasOne(x => x.PayrollPeriod)
+                .WithMany(p => p.Lines)
+                .HasForeignKey(x => x.PayrollPeriodId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PtViolationLedger>(entity =>
+        {
+            entity.ToTable("pt_violation_ledger", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_pt_violation_ledger_points_positive",
+                    "points > 0");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.PtId)
+                .HasColumnName("pt_id")
+                .IsRequired();
+
+            entity.Property(x => x.BookingId)
+                .HasColumnName("booking_id");
+
+            entity.Property(x => x.ViolationType)
+                .HasColumnName("violation_type")
+                .HasConversion<string>()
+                .HasMaxLength(24)
+                .IsRequired();
+
+            entity.Property(x => x.Points)
+                .HasColumnName("points")
+                .HasPrecision(5, 2)
+                .IsRequired();
+
+            entity.Property(x => x.Reason)
+                .HasColumnName("reason")
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.Property(x => x.Explanation)
+                .HasColumnName("explanation")
+                .HasMaxLength(1000);
+
+            entity.Property(x => x.ExplanationSubmittedAt)
+                .HasColumnName("explanation_submitted_at");
+
+            entity.Property(x => x.ExplanationDeadlineAt)
+                .HasColumnName("explanation_deadline_at")
+                .IsRequired();
+
+            entity.Property(x => x.WaivedByUserId)
+                .HasColumnName("waived_by_user_id");
+
+            entity.Property(x => x.WaiveReason)
+                .HasColumnName("waive_reason")
+                .HasMaxLength(500);
+
+            entity.Property(x => x.WaivedAt)
+                .HasColumnName("waived_at");
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.PtId, x.CreatedAt })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_pt_violation_ledger_pt_id_created_at");
+
+            entity.HasOne(x => x.Pt)
+                .WithMany()
+                .HasForeignKey(x => x.PtId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.WaivedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.WaivedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }
