@@ -13,6 +13,9 @@ export interface OfflineWorkoutSetRecord {
   clientUuid: string
   workoutSessionId: string
   exerciseId: string
+  exerciseName?: string
+  substitutedFromExerciseId?: string
+  substitutedFromExerciseName?: string
   setNumber: number
   reps: number
   weightKg: number

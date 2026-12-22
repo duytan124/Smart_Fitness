@@ -2089,6 +2089,137 @@ namespace SmartFitness.Infra.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.WorkoutSession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid?>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<DateOnly>("VietnamDate")
+                        .HasColumnType("date")
+                        .HasColumnName("vietnam_date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId");
+
+                    b.HasIndex("PlanId");
+
+                    b.HasIndex("MemberId", "StartedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_workout_sessions_member_id_started_at");
+
+                    b.HasIndex("MemberId", "VietnamDate")
+                        .HasDatabaseName("ix_workout_sessions_member_id_vietnam_date");
+
+                    b.ToTable("workout_sessions", (string)null);
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.WorkoutSet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClientUuid")
+                        .HasColumnType("uuid")
+                        .HasColumnName("client_uuid");
+
+                    b.Property<DateTimeOffset>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<Guid>("ExerciseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("exercise_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<int>("Reps")
+                        .HasColumnType("integer")
+                        .HasColumnName("reps");
+
+                    b.Property<decimal?>("Rpe")
+                        .HasPrecision(4, 1)
+                        .HasColumnType("numeric(4,1)")
+                        .HasColumnName("rpe");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
+
+                    b.Property<int>("SetNo")
+                        .HasColumnType("integer")
+                        .HasColumnName("set_no");
+
+                    b.Property<Guid?>("SubstitutedFromExerciseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("substituted_from_exercise_id");
+
+                    b.Property<DateTimeOffset>("SyncedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("synced_at");
+
+                    b.Property<decimal>("WeightKg")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)")
+                        .HasColumnName("weight_kg");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClientUuid")
+                        .IsUnique()
+                        .HasDatabaseName("ix_workout_sets_client_uuid");
+
+                    b.HasIndex("ExerciseId");
+
+                    b.HasIndex("SubstitutedFromExerciseId");
+
+                    b.HasIndex("SessionId", "ExerciseId", "SetNo")
+                        .HasDatabaseName("ix_workout_sets_session_exercise_set_no");
+
+                    b.ToTable("workout_sets", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_workout_sets_reps_positive", "reps > 0");
+
+                            t.HasCheckConstraint("ck_workout_sets_rpe_range", "rpe IS NULL OR (rpe >= 1 AND rpe <= 10)");
+
+                            t.HasCheckConstraint("ck_workout_sets_set_no_positive", "set_no > 0");
+
+                            t.HasCheckConstraint("ck_workout_sets_weight_kg_non_negative", "weight_kg >= 0");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.AiExtractUsage", b =>
                 {
                     b.HasOne("SmartFitness.Core.Entities.User", "Pt")
@@ -2443,6 +2574,57 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("Plan");
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.WorkoutSession", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.PtBooking", "Booking")
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.WorkoutPlan", "Plan")
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Booking");
+
+                    b.Navigation("Member");
+
+                    b.Navigation("Plan");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.WorkoutSet", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.Exercise", "Exercise")
+                        .WithMany()
+                        .HasForeignKey("ExerciseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.WorkoutSession", "Session")
+                        .WithMany("Sets")
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.Exercise", "SubstitutedFromExercise")
+                        .WithMany()
+                        .HasForeignKey("SubstitutedFromExerciseId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Exercise");
+
+                    b.Navigation("Session");
+
+                    b.Navigation("SubstitutedFromExercise");
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.Exercise", b =>
                 {
                     b.Navigation("Contraindications");
@@ -2461,6 +2643,11 @@ namespace SmartFitness.Infra.Migrations
             modelBuilder.Entity("SmartFitness.Core.Entities.WorkoutPlan", b =>
                 {
                     b.Navigation("Items");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.WorkoutSession", b =>
+                {
+                    b.Navigation("Sets");
                 });
 #pragma warning restore 612, 618
         }
