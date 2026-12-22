@@ -9,6 +9,11 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<PasswordResetOtp> PasswordResetOtps => Set<PasswordResetOtp>();
+    public DbSet<StaffProfile> StaffProfiles => Set<StaffProfile>();
+    public DbSet<PtProfile> PtProfiles => Set<PtProfile>();
+    public DbSet<MemberProfile> MemberProfiles => Set<MemberProfile>();
+    public DbSet<BodyMeasurement> BodyMeasurements => Set<BodyMeasurement>();
+    public DbSet<MemberInjury> MemberInjuries => Set<MemberInjury>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -226,6 +231,277 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
             entity.HasOne(x => x.User)
                 .WithMany()
                 .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<StaffProfile>(entity =>
+        {
+            entity.ToTable("staff_profiles");
+
+            entity.HasKey(x => x.UserId);
+
+            entity.Property(x => x.UserId)
+                .HasColumnName("user_id");
+
+            entity.Property(x => x.EmployeeCode)
+                .HasColumnName("employee_code")
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.HiredAt)
+                .HasColumnName("hired_at")
+                .IsRequired();
+
+            entity.Property(x => x.IsActive)
+                .HasColumnName("is_active")
+                .HasDefaultValue(true)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.EmployeeCode)
+                .IsUnique()
+                .HasDatabaseName("ix_staff_profiles_employee_code");
+
+            entity.HasOne(x => x.User)
+                .WithOne()
+                .HasForeignKey<StaffProfile>(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PtProfile>(entity =>
+        {
+            entity.ToTable("pt_profiles", table =>
+            {
+                table.HasCheckConstraint("ck_pt_profiles_base_salary_non_negative", "base_salary_vnd >= 0");
+                table.HasCheckConstraint("ck_pt_profiles_session_rate_non_negative", "session_rate_vnd >= 0");
+                table.HasCheckConstraint(
+                    "ck_pt_profiles_commission_range",
+                    "commission_percent >= 0 AND commission_percent <= 30");
+            });
+
+            entity.HasKey(x => x.UserId);
+
+            entity.Property(x => x.UserId)
+                .HasColumnName("user_id");
+
+            entity.Property(x => x.Tier)
+                .HasColumnName("tier")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.BaseSalaryVnd)
+                .HasColumnName("base_salary_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.SessionRateVnd)
+                .HasColumnName("session_rate_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.CommissionPercent)
+                .HasColumnName("commission_percent")
+                .HasPrecision(5, 2)
+                .IsRequired();
+
+            entity.Property(x => x.Bio)
+                .HasColumnName("bio")
+                .HasMaxLength(1000);
+
+            entity.Property(x => x.IsActive)
+                .HasColumnName("is_active")
+                .HasDefaultValue(true)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasOne(x => x.User)
+                .WithOne()
+                .HasForeignKey<PtProfile>(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MemberProfile>(entity =>
+        {
+            entity.ToTable("member_profiles");
+
+            entity.HasKey(x => x.UserId);
+
+            entity.Property(x => x.UserId)
+                .HasColumnName("user_id");
+
+            entity.Property(x => x.DateOfBirth)
+                .HasColumnName("date_of_birth");
+
+            entity.Property(x => x.Gender)
+                .HasColumnName("gender")
+                .HasConversion<string>()
+                .HasMaxLength(16);
+
+            entity.Property(x => x.HeightCm)
+                .HasColumnName("height_cm")
+                .HasPrecision(5, 2);
+
+            entity.Property(x => x.WeightKg)
+                .HasColumnName("weight_kg")
+                .HasPrecision(6, 2);
+
+            entity.Property(x => x.ActivityLevel)
+                .HasColumnName("activity_level")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.Goal)
+                .HasColumnName("goal")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.HasActiveInjuryAlert)
+                .HasColumnName("has_active_injury_alert")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasOne(x => x.User)
+                .WithOne()
+                .HasForeignKey<MemberProfile>(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<BodyMeasurement>(entity =>
+        {
+            entity.ToTable("body_measurements", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_body_measurements_height_range",
+                    "height_cm > 0 AND height_cm <= 260");
+                table.HasCheckConstraint(
+                    "ck_body_measurements_weight_range",
+                    "weight_kg > 0 AND weight_kg <= 350");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.HeightCm)
+                .HasColumnName("height_cm")
+                .HasPrecision(5, 2)
+                .IsRequired();
+
+            entity.Property(x => x.WeightKg)
+                .HasColumnName("weight_kg")
+                .HasPrecision(6, 2)
+                .IsRequired();
+
+            entity.Property(x => x.Bmi)
+                .HasColumnName("bmi")
+                .HasPrecision(5, 1)
+                .IsRequired();
+
+            entity.Property(x => x.ReeKcal)
+                .HasColumnName("ree_kcal")
+                .HasPrecision(8, 2);
+
+            entity.Property(x => x.TdeeKcal)
+                .HasColumnName("tdee_kcal")
+                .HasPrecision(8, 2);
+
+            entity.Property(x => x.IsUnder18)
+                .HasColumnName("is_under_18")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.FormulaVersion)
+                .HasColumnName("formula_version")
+                .HasMaxLength(64)
+                .IsRequired();
+
+            entity.Property(x => x.MeasuredAt)
+                .HasColumnName("measured_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.MemberId, x.MeasuredAt })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_body_measurements_member_id_measured_at");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MemberInjury>(entity =>
+        {
+            entity.ToTable("member_injuries");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.InjuryCode)
+                .HasColumnName("injury_code")
+                .HasMaxLength(64)
+                .IsRequired();
+
+            entity.Property(x => x.Severity)
+                .HasColumnName("severity")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.Note)
+                .HasColumnName("note")
+                .HasMaxLength(500);
+
+            entity.Property(x => x.IsActive)
+                .HasColumnName("is_active")
+                .HasDefaultValue(true)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.MemberId, x.IsActive })
+                .HasDatabaseName("ix_member_injuries_member_id_is_active");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

@@ -10,6 +10,8 @@ import AdminMembersView from '@/modules/m1-auth/AdminMembersView.vue'
 import ForgotPasswordView from '@/modules/m1-auth/ForgotPasswordView.vue'
 import LoginView from '@/modules/m1-auth/LoginView.vue'
 import RegisterView from '@/modules/m1-auth/RegisterView.vue'
+import AdminStaffPtView from '@/modules/m1-profiles/AdminStaffPtView.vue'
+import MemberProfileView from '@/modules/m1-profiles/MemberProfileView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
 
 declare module 'vue-router' {
@@ -101,7 +103,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'staff',
         name: 'admin-staff',
-        component: RoleDashboardPlaceholderView,
+        component: AdminStaffPtView,
         meta: {
           title: 'Nhân sự',
           roleLabel: 'Quản trị viên (Admin)',
@@ -329,7 +331,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'profile',
         name: 'member-profile',
-        component: RoleDashboardPlaceholderView,
+        component: MemberProfileView,
         meta: {
           title: 'Hồ sơ',
           roleLabel: 'Hội viên (Member)',

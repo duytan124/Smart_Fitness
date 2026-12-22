@@ -22,6 +22,72 @@ namespace SmartFitness.Infra.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.BodyMeasurement", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Bmi")
+                        .HasPrecision(5, 1)
+                        .HasColumnType("numeric(5,1)")
+                        .HasColumnName("bmi");
+
+                    b.Property<string>("FormulaVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("formula_version");
+
+                    b.Property<decimal>("HeightCm")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("height_cm");
+
+                    b.Property<bool>("IsUnder18")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_under_18");
+
+                    b.Property<DateTimeOffset>("MeasuredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("measured_at");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<decimal?>("ReeKcal")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)")
+                        .HasColumnName("ree_kcal");
+
+                    b.Property<decimal?>("TdeeKcal")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)")
+                        .HasColumnName("tdee_kcal");
+
+                    b.Property<decimal>("WeightKg")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("weight_kg");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MemberId", "MeasuredAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_body_measurements_member_id_measured_at");
+
+                    b.ToTable("body_measurements", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_body_measurements_height_range", "height_cm > 0 AND height_cm <= 260");
+
+                            t.HasCheckConstraint("ck_body_measurements_weight_range", "weight_kg > 0 AND weight_kg <= 350");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.EventLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -81,6 +147,108 @@ namespace SmartFitness.Infra.Migrations
                     b.ToTable("event_logs", (string)null);
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.MemberInjury", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("InjuryCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("injury_code");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Severity")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("severity");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MemberId", "IsActive")
+                        .HasDatabaseName("ix_member_injuries_member_id_is_active");
+
+                    b.ToTable("member_injuries", (string)null);
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.MemberProfile", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("ActivityLevel")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("activity_level");
+
+                    b.Property<DateOnly?>("DateOfBirth")
+                        .HasColumnType("date")
+                        .HasColumnName("date_of_birth");
+
+                    b.Property<string>("Gender")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("gender");
+
+                    b.Property<string>("Goal")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("goal");
+
+                    b.Property<bool>("HasActiveInjuryAlert")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("has_active_injury_alert");
+
+                    b.Property<decimal?>("HeightCm")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("height_cm");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<decimal?>("WeightKg")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("weight_kg");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("member_profiles", (string)null);
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.PasswordResetOtp", b =>
                 {
                     b.Property<Guid>("Id")
@@ -122,6 +290,64 @@ namespace SmartFitness.Infra.Migrations
                         .HasDatabaseName("ix_password_reset_otps_user_id");
 
                     b.ToTable("password_reset_otps", (string)null);
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.PtProfile", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<decimal>("BaseSalaryVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("base_salary_vnd");
+
+                    b.Property<string>("Bio")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("bio");
+
+                    b.Property<decimal>("CommissionPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("commission_percent");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<decimal>("SessionRateVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("session_rate_vnd");
+
+                    b.Property<string>("Tier")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("tier");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("pt_profiles", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_pt_profiles_base_salary_non_negative", "base_salary_vnd >= 0");
+
+                            t.HasCheckConstraint("ck_pt_profiles_commission_range", "commission_percent >= 0 AND commission_percent <= 30");
+
+                            t.HasCheckConstraint("ck_pt_profiles_session_rate_non_negative", "session_rate_vnd >= 0");
+                        });
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.RefreshToken", b =>
@@ -174,6 +400,45 @@ namespace SmartFitness.Infra.Migrations
                         .HasDatabaseName("ix_refresh_tokens_user_id");
 
                     b.ToTable("refresh_tokens", (string)null);
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.StaffProfile", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("EmployeeCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("employee_code");
+
+                    b.Property<DateOnly>("HiredAt")
+                        .HasColumnType("date")
+                        .HasColumnName("hired_at");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("EmployeeCode")
+                        .IsUnique()
+                        .HasDatabaseName("ix_staff_profiles_employee_code");
+
+                    b.ToTable("staff_profiles", (string)null);
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.User", b =>
@@ -252,6 +517,39 @@ namespace SmartFitness.Infra.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.BodyMeasurement", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Member");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.MemberInjury", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Member");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.MemberProfile", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "User")
+                        .WithOne()
+                        .HasForeignKey("SmartFitness.Core.Entities.MemberProfile", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.PasswordResetOtp", b =>
                 {
                     b.HasOne("SmartFitness.Core.Entities.User", "User")
@@ -263,11 +561,33 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.PtProfile", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "User")
+                        .WithOne()
+                        .HasForeignKey("SmartFitness.Core.Entities.PtProfile", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.RefreshToken", b =>
                 {
                     b.HasOne("SmartFitness.Core.Entities.User", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.StaffProfile", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "User")
+                        .WithOne()
+                        .HasForeignKey("SmartFitness.Core.Entities.StaffProfile", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
