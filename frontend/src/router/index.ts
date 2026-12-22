@@ -26,6 +26,7 @@ import PtEarningsView from '@/modules/m4-booking/PtEarningsView.vue'
 import PtScheduleView from '@/modules/m4-booking/PtScheduleView.vue'
 import AdminEquipmentView from '@/modules/m5-library/AdminEquipmentView.vue'
 import EquipmentScannerView from '@/modules/m5-library/EquipmentScannerView.vue'
+import PtWorkoutPlansView from '@/modules/m6-workout/PtWorkoutPlansView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
 
 declare module 'vue-router' {
@@ -280,7 +281,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'plans',
         name: 'pt-plans',
-        component: RoleDashboardPlaceholderView,
+        component: PtWorkoutPlansView,
         meta: {
           title: 'Giáo án',
           roleLabel: 'Huấn luyện viên (PT)',
