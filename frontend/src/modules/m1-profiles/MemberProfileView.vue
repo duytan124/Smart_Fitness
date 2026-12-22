@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   CheckCircle2,
+  CreditCard,
   Loader2,
   Plus,
   RotateCcw,
@@ -11,6 +12,7 @@ import {
   UserCircle2,
 } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiButton from '@/components/ui/UiButton.vue'
@@ -317,6 +319,26 @@ onMounted(() => {
         cảnh báo để PT và trợ lý AI tham chiếu khi điều chỉnh bài tập — giáo án hiện tại của bạn
         không bị tự động xóa.
       </UiAlert>
+
+      <!-- Subscription & Plans Shortcut -->
+      <UiCard>
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex items-start gap-3">
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+              <CreditCard class="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div>
+              <h3 class="text-sm font-bold text-slate-900">Gói tập &amp; Khuyến mãi của tôi</h3>
+              <p class="text-xs text-slate-600">
+                Xem gói hội viên, gói PT hiện tại, lịch sử đăng ký và áp thử mã giảm giá.
+              </p>
+            </div>
+          </div>
+          <UiButton as-child variant="outline" size="sm">
+            <RouterLink to="/member/plans">Xem gói tập</RouterLink>
+          </UiButton>
+        </div>
+      </UiCard>
 
       <!-- Personal Profile Card -->
       <UiCard>

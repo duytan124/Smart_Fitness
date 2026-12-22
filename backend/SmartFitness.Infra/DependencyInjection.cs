@@ -101,7 +101,9 @@ public static class DependencyInjection
         services.AddMemoryCache();
 
         services.AddScoped<IEventLogService, EventLogService>();
-        services.AddScoped<ISubscriptionGateService, DefaultSubscriptionGateService>();
+        services.AddScoped<ISubscriptionGateService, DatabaseSubscriptionGateService>();
+        services.AddScoped<IPlanPromotionService, PlanPromotionService>();
+        services.AddScoped<ISubscriptionQueryService, SubscriptionQueryService>();
         services.AddScoped<IUserLockCache, UserLockCache>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IMemberAccountService, MemberAccountService>();
