@@ -5,11 +5,14 @@ import {
   Dumbbell,
   Edit3,
   History,
+  ListChecks,
   Plus,
   Printer,
   QrCode,
   RefreshCw,
   Search,
+  Upload,
+  Video,
   Wrench,
   X,
 } from 'lucide-vue-next'
@@ -36,9 +39,28 @@ import {
   type EquipmentMaintenanceLogDto,
   type EquipmentStatus,
 } from '@/services/equipmentApi'
+import {
+  createExerciseApi,
+  EXERCISE_DIFFICULTY_OPTIONS,
+  getDifficultyLabel,
+  getDifficultyVariant,
+  getMuscleGroupLabel,
+  listExercisesApi,
+  MAX_EXERCISE_VIDEO_BYTES,
+  MUSCLE_GROUP_OPTIONS,
+  updateExerciseApi,
+  uploadExerciseVideoApi,
+  type ExerciseDifficulty,
+  type ExerciseDto,
+  type MuscleGroup,
+} from '@/services/exerciseApi'
+import { getInjuryCatalogApi, type InjuryCatalogItemDto } from '@/services/profileApi'
 
 const EQUIPMENT_CODE_PATTERN = /^[A-Z0-9_-]{1,32}$/
+const EXERCISE_CODE_PATTERN = /^[A-Z0-9_-]{1,48}$/
 const QR_PRINT_BODY_CLASS = 'equipment-qr-print-mode'
+
+const activeTab = ref<'equipment' | 'exercises'>('equipment')
 
 const allEquipment = ref<EquipmentDto[]>([])
 const equipmentList = ref<EquipmentDto[]>([])
@@ -79,6 +101,54 @@ const qrEquipment = ref<EquipmentDto | null>(null)
 const qrDataUrl = ref('')
 const isGeneratingQr = ref(false)
 const qrError = ref('')
+
+// Exercise library tab state
+const exercisesList = ref<ExerciseDto[]>([])
+const injuryCatalog = ref<InjuryCatalogItemDto[]>([])
+const hasLoadedExercises = ref(false)
+const isLoadingExercises = ref(false)
+const exPageError = ref('')
+const exPageSuccess = ref('')
+const exFilterMuscle = ref<MuscleGroup | ''>('')
+const exFilterEquipmentId = ref('')
+const exFilterSearch = ref('')
+const exIncludeInactive = ref(true)
+
+// Exercise Create / Edit modal state
+const isExFormModalOpen = ref(false)
+const exFormMode = ref<'create' | 'edit'>('create')
+const editingExercise = ref<ExerciseDto | null>(null)
+const exFormCode = ref('')
+const exFormName = ref('')
+const exFormEquipmentId = ref('')
+const exFormPrimaryMuscle = ref<MuscleGroup>('Legs')
+const exFormSecondaryMuscles = ref<string[]>([])
+const exFormDifficulty = ref<ExerciseDifficulty>('Beginner')
+const exFormSetupGuide = ref('')
+const exFormContraindications = ref<string[]>([])
+const exFormIsActive = ref(true)
+const exFormError = ref('')
+const isSavingExercise = ref(false)
+
+// Exercise Video upload modal state
+const isVideoModalOpen = ref(false)
+const videoExercise = ref<ExerciseDto | null>(null)
+const selectedVideoFile = ref<File | null>(null)
+const videoUploadError = ref('')
+const videoUploadSuccess = ref('')
+const isUploadingVideo = ref(false)
+const previewVideoFailed = ref(false)
+const videoFileInputRef = ref<HTMLInputElement | null>(null)
+
+const normalizedExFormCode = computed(() => exFormCode.value.trim().toUpperCase())
+
+const hasActiveExerciseFilters = computed(() =>
+  Boolean(exFilterMuscle.value || exFilterEquipmentId.value || exFilterSearch.value.trim()),
+)
+
+const secondaryMuscleChoices = computed(() =>
+  MUSCLE_GROUP_OPTIONS.filter((opt) => opt.value !== exFormPrimaryMuscle.value),
+)
 
 const availableZones = computed(() => {
   const unique = new Set<string>()
@@ -353,12 +423,253 @@ function handlePrintQr(): void {
 
 function handleKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
-  if (isQrModalOpen.value) {
+  if (isVideoModalOpen.value) {
+    closeVideoModal()
+  } else if (isExFormModalOpen.value) {
+    closeExerciseFormModal()
+  } else if (isQrModalOpen.value) {
     closeQrModal()
   } else if (isMaintenanceModalOpen.value) {
     closeMaintenanceModal()
   } else if (isFormModalOpen.value) {
     closeFormModal()
+  }
+}
+
+async function ensureInjuryCatalog(): Promise<void> {
+  if (injuryCatalog.value.length > 0) return
+  try {
+    injuryCatalog.value = await getInjuryCatalogApi()
+  } catch (error: unknown) {
+    exPageError.value = extractErrorMessage(error, 'Không thể tải danh mục chấn thương chuẩn.')
+  }
+}
+
+async function loadExercises(): Promise<void> {
+  isLoadingExercises.value = true
+  exPageError.value = ''
+  try {
+    await ensureInjuryCatalog()
+    exercisesList.value = await listExercisesApi({
+      muscleGroup: exFilterMuscle.value,
+      equipmentId: exFilterEquipmentId.value || undefined,
+      search: exFilterSearch.value,
+      includeInactive: exIncludeInactive.value,
+    })
+    hasLoadedExercises.value = true
+  } catch (error: unknown) {
+    exPageError.value = extractErrorMessage(error, 'Không thể tải thư viện bài tập.')
+  } finally {
+    isLoadingExercises.value = false
+  }
+}
+
+function switchTab(tab: 'equipment' | 'exercises'): void {
+  activeTab.value = tab
+  if (tab === 'exercises' && !hasLoadedExercises.value) {
+    void loadExercises()
+  }
+}
+
+async function clearExerciseFilters(): Promise<void> {
+  exFilterMuscle.value = ''
+  exFilterEquipmentId.value = ''
+  exFilterSearch.value = ''
+  exIncludeInactive.value = true
+  exPageSuccess.value = ''
+  await loadExercises()
+}
+
+function toggleArrayItem(list: string[], value: string): string[] {
+  if (list.includes(value)) {
+    return list.filter((item) => item !== value)
+  }
+  return [...list, value]
+}
+
+function openCreateExerciseModal(): void {
+  void ensureInjuryCatalog()
+  exFormMode.value = 'create'
+  editingExercise.value = null
+  exFormCode.value = ''
+  exFormName.value = ''
+  exFormEquipmentId.value = ''
+  exFormPrimaryMuscle.value = 'Legs'
+  exFormSecondaryMuscles.value = []
+  exFormDifficulty.value = 'Beginner'
+  exFormSetupGuide.value = ''
+  exFormContraindications.value = []
+  exFormIsActive.value = true
+  exFormError.value = ''
+  exPageSuccess.value = ''
+  isExFormModalOpen.value = true
+}
+
+function openEditExerciseModal(item: ExerciseDto): void {
+  void ensureInjuryCatalog()
+  exFormMode.value = 'edit'
+  editingExercise.value = item
+  exFormCode.value = item.code
+  exFormName.value = item.name
+  exFormEquipmentId.value = item.equipmentId ?? ''
+  exFormPrimaryMuscle.value = (item.primaryMuscle as MuscleGroup) || 'Legs'
+  exFormSecondaryMuscles.value = [...item.secondaryMuscles]
+  exFormDifficulty.value = (item.difficulty as ExerciseDifficulty) || 'Beginner'
+  exFormSetupGuide.value = item.setupGuide
+  exFormContraindications.value = item.contraindications.map((c) => c.code)
+  exFormIsActive.value = item.isActive
+  exFormError.value = ''
+  exPageSuccess.value = ''
+  isExFormModalOpen.value = true
+}
+
+function closeExerciseFormModal(): void {
+  if (isSavingExercise.value) return
+  isExFormModalOpen.value = false
+}
+
+async function submitExerciseForm(): Promise<void> {
+  exFormError.value = ''
+  const name = exFormName.value.trim()
+  const setupGuide = exFormSetupGuide.value.trim()
+
+  if (exFormMode.value === 'create') {
+    const code = normalizedExFormCode.value
+    if (!code) {
+      exFormError.value = 'Vui lòng nhập mã bài tập.'
+      return
+    }
+    if (!EXERCISE_CODE_PATTERN.test(code)) {
+      exFormError.value =
+        'Mã bài tập chỉ gồm chữ cái không dấu, chữ số, dấu gạch ngang (-) hoặc gạch dưới (_), tối đa 48 ký tự.'
+      return
+    }
+  }
+
+  if (!name) {
+    exFormError.value = 'Vui lòng nhập tên bài tập.'
+    return
+  }
+
+  if (!setupGuide) {
+    exFormError.value = 'Vui lòng nhập hướng dẫn thực hiện bài tập.'
+    return
+  }
+
+  const secondaryMuscles = exFormSecondaryMuscles.value.filter(
+    (m) => m !== exFormPrimaryMuscle.value,
+  )
+
+  isSavingExercise.value = true
+  try {
+    if (exFormMode.value === 'create') {
+      const created = await createExerciseApi({
+        code: normalizedExFormCode.value,
+        name,
+        equipmentId: exFormEquipmentId.value || null,
+        primaryMuscle: exFormPrimaryMuscle.value,
+        secondaryMuscles,
+        difficulty: exFormDifficulty.value,
+        setupGuide,
+        contraindicationCodes: exFormContraindications.value,
+        isActive: exFormIsActive.value,
+      })
+      exPageSuccess.value = `Đã thêm bài tập ${created.code} — ${created.name}.`
+    } else if (editingExercise.value) {
+      const updated = await updateExerciseApi(editingExercise.value.id, {
+        name,
+        equipmentId: exFormEquipmentId.value || null,
+        clearEquipment: !exFormEquipmentId.value,
+        primaryMuscle: exFormPrimaryMuscle.value,
+        secondaryMuscles,
+        difficulty: exFormDifficulty.value,
+        setupGuide,
+        isActive: exFormIsActive.value,
+        contraindicationCodes: exFormContraindications.value,
+      })
+      exPageSuccess.value = `Đã cập nhật bài tập ${updated.code}.`
+    }
+    isExFormModalOpen.value = false
+    await loadExercises()
+  } catch (error: unknown) {
+    exFormError.value = extractErrorMessage(error, 'Không thể lưu thông tin bài tập.')
+  } finally {
+    isSavingExercise.value = false
+  }
+}
+
+function openVideoModal(item: ExerciseDto): void {
+  videoExercise.value = item
+  selectedVideoFile.value = null
+  videoUploadError.value = ''
+  videoUploadSuccess.value = ''
+  previewVideoFailed.value = false
+  if (videoFileInputRef.value) {
+    videoFileInputRef.value.value = ''
+  }
+  isVideoModalOpen.value = true
+}
+
+function closeVideoModal(): void {
+  if (isUploadingVideo.value) return
+  isVideoModalOpen.value = false
+}
+
+function handleVideoFileChange(event: Event): void {
+  videoUploadError.value = ''
+  videoUploadSuccess.value = ''
+  const target = event.target as HTMLInputElement
+  const file = target.files?.[0] ?? null
+  if (!file) {
+    selectedVideoFile.value = null
+    return
+  }
+
+  const lowerName = file.name.toLowerCase()
+  if (!lowerName.endsWith('.mp4') && !lowerName.endsWith('.webm')) {
+    videoUploadError.value = 'Định dạng không hỗ trợ. Chỉ chấp nhận tệp video .mp4 hoặc .webm.'
+    selectedVideoFile.value = null
+    return
+  }
+
+  if (file.size > MAX_EXERCISE_VIDEO_BYTES) {
+    videoUploadError.value = 'Dung lượng video vượt quá giới hạn cho phép (tối đa 15 MB).'
+    selectedVideoFile.value = null
+    return
+  }
+
+  selectedVideoFile.value = file
+}
+
+function formatFileSizeMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+async function submitVideoUpload(): Promise<void> {
+  if (!videoExercise.value) return
+  videoUploadError.value = ''
+  videoUploadSuccess.value = ''
+
+  if (!selectedVideoFile.value) {
+    videoUploadError.value = 'Vui lòng chọn tệp video .mp4 hoặc .webm để tải lên.'
+    return
+  }
+
+  isUploadingVideo.value = true
+  try {
+    const updated = await uploadExerciseVideoApi(videoExercise.value.id, selectedVideoFile.value)
+    videoExercise.value = updated
+    previewVideoFailed.value = false
+    selectedVideoFile.value = null
+    if (videoFileInputRef.value) {
+      videoFileInputRef.value.value = ''
+    }
+    videoUploadSuccess.value = 'Đã tải lên video hướng dẫn thành công.'
+    await loadExercises()
+  } catch (error: unknown) {
+    videoUploadError.value = extractErrorMessage(error, 'Không thể tải video lên máy chủ.')
+  } finally {
+    isUploadingVideo.value = false
   }
 }
 
@@ -402,16 +713,76 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="flex shrink-0 flex-wrap items-center gap-2">
-        <UiButton variant="outline" :disabled="isLoading" @click="loadEquipment">
-          <RefreshCw class="h-4 w-4" :class="isLoading ? 'animate-spin' : ''" aria-hidden="true" />
-          <span>Làm mới</span>
-        </UiButton>
-        <UiButton @click="openCreateModal">
-          <Plus class="h-4 w-4" aria-hidden="true" />
-          <span>Thêm thiết bị</span>
-        </UiButton>
+        <template v-if="activeTab === 'equipment'">
+          <UiButton variant="outline" :disabled="isLoading" @click="loadEquipment">
+            <RefreshCw class="h-4 w-4" :class="isLoading ? 'animate-spin' : ''" aria-hidden="true" />
+            <span>Làm mới</span>
+          </UiButton>
+          <UiButton @click="openCreateModal">
+            <Plus class="h-4 w-4" aria-hidden="true" />
+            <span>Thêm thiết bị</span>
+          </UiButton>
+        </template>
+        <template v-else>
+          <UiButton variant="outline" :disabled="isLoadingExercises" @click="loadExercises">
+            <RefreshCw
+              class="h-4 w-4"
+              :class="isLoadingExercises ? 'animate-spin' : ''"
+              aria-hidden="true"
+            />
+            <span>Làm mới</span>
+          </UiButton>
+          <UiButton @click="openCreateExerciseModal">
+            <Plus class="h-4 w-4" aria-hidden="true" />
+            <span>Thêm bài tập</span>
+          </UiButton>
+        </template>
       </div>
     </div>
+
+    <!-- Navigation Tabs -->
+    <div
+      class="flex gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-2xs"
+      role="tablist"
+      aria-label="Quản lý thiết bị và thư viện bài tập"
+    >
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === 'equipment'"
+        class="flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors sm:flex-initial"
+        :class="
+          activeTab === 'equipment'
+            ? 'bg-emerald-600 text-white shadow-2xs'
+            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+        "
+        @click="switchTab('equipment')"
+      >
+        <Dumbbell class="h-4 w-4" aria-hidden="true" />
+        <span>Thiết bị ({{ statusCounts.total }})</span>
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === 'exercises'"
+        class="flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors sm:flex-initial"
+        :class="
+          activeTab === 'exercises'
+            ? 'bg-emerald-600 text-white shadow-2xs'
+            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+        "
+        @click="switchTab('exercises')"
+      >
+        <ListChecks class="h-4 w-4" aria-hidden="true" />
+        <span>
+          Thư viện bài tập
+          <template v-if="hasLoadedExercises">({{ exercisesList.length }})</template>
+        </span>
+      </button>
+    </div>
+
+    <!-- Equipment Tab -->
+    <template v-if="activeTab === 'equipment'">
 
     <!-- Status summary KPIs -->
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -631,6 +1002,223 @@ onBeforeUnmount(() => {
         </table>
       </div>
     </UiCard>
+    </template>
+
+    <!-- Exercises Library Tab -->
+    <template v-else>
+      <UiAlert v-if="exPageError" variant="destructive" title="Không thể tải dữ liệu bài tập">
+        {{ exPageError }}
+      </UiAlert>
+      <UiAlert v-if="exPageSuccess" variant="success">
+        {{ exPageSuccess }}
+      </UiAlert>
+
+      <!-- Exercise filters -->
+      <UiCard>
+        <form class="grid grid-cols-1 gap-3 md:grid-cols-12 md:items-end" @submit.prevent="loadExercises">
+          <div class="space-y-1.5 md:col-span-4">
+            <label for="exercise-search" class="block text-xs font-semibold text-slate-700">
+              Tìm kiếm
+            </label>
+            <div class="relative">
+              <Search
+                class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                aria-hidden="true"
+              />
+              <UiInput
+                id="exercise-search"
+                v-model="exFilterSearch"
+                placeholder="Nhập mã, tên bài tập, mã máy..."
+                class="pl-9"
+              />
+            </div>
+          </div>
+
+          <div class="space-y-1.5 md:col-span-3">
+            <label for="exercise-muscle" class="block text-xs font-semibold text-slate-700">
+              Nhóm cơ chính
+            </label>
+            <select
+              id="exercise-muscle"
+              v-model="exFilterMuscle"
+              class="flex min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition-colors focus-visible:border-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-emerald-600/25"
+              @change="loadExercises"
+            >
+              <option value="">Tất cả nhóm cơ</option>
+              <option
+                v-for="opt in MUSCLE_GROUP_OPTIONS"
+                :key="opt.value"
+                :value="opt.value"
+              >
+                {{ opt.label }}
+              </option>
+            </select>
+          </div>
+
+          <div class="space-y-1.5 md:col-span-3">
+            <label for="exercise-equipment" class="block text-xs font-semibold text-slate-700">
+              Thiết bị liên kết
+            </label>
+            <select
+              id="exercise-equipment"
+              v-model="exFilterEquipmentId"
+              class="flex min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 transition-colors focus-visible:border-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-emerald-600/25"
+              @change="loadExercises"
+            >
+              <option value="">Tất cả thiết bị</option>
+              <option v-for="eq in allEquipment" :key="eq.id" :value="eq.id">
+                {{ eq.code }} — {{ eq.name }}
+              </option>
+            </select>
+          </div>
+
+          <div class="flex gap-2 md:col-span-2">
+            <UiButton type="submit" class="flex-1" :disabled="isLoadingExercises">
+              Lọc
+            </UiButton>
+            <UiButton
+              v-if="hasActiveExerciseFilters"
+              type="button"
+              variant="outline"
+              :disabled="isLoadingExercises"
+              @click="clearExerciseFilters"
+            >
+              Xóa
+            </UiButton>
+          </div>
+
+          <div class="md:col-span-12">
+            <label class="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
+              <input
+                v-model="exIncludeInactive"
+                type="checkbox"
+                class="h-4 w-4 rounded border-slate-300 accent-emerald-600"
+                @change="loadExercises"
+              />
+              <span>Hiển thị cả bài tập đang tạm ẩn</span>
+            </label>
+          </div>
+        </form>
+      </UiCard>
+
+      <!-- Exercises table -->
+      <UiCard class="overflow-hidden p-0">
+        <template #header>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-sm font-semibold text-slate-900">
+              Danh sách bài tập ({{ exercisesList.length }})
+            </p>
+            <p v-if="hasActiveExerciseFilters" class="text-xs text-slate-500">Đang áp dụng bộ lọc</p>
+          </div>
+        </template>
+
+        <div
+          v-if="isLoadingExercises && exercisesList.length === 0"
+          class="py-12 text-center text-sm text-slate-500"
+        >
+          Đang tải thư viện bài tập...
+        </div>
+
+        <div v-else-if="exercisesList.length === 0" class="py-12 text-center">
+          <ListChecks class="mx-auto h-10 w-10 text-slate-300" aria-hidden="true" />
+          <p class="mt-3 text-sm font-semibold text-slate-700">Chưa có bài tập phù hợp</p>
+          <p class="mt-1 text-sm text-slate-500">
+            Thử thay đổi bộ lọc hoặc nhấn "Thêm bài tập" để tạo bài tập đầu tiên.
+          </p>
+        </div>
+
+        <div v-else class="-mx-5 -my-5 overflow-x-auto">
+          <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+            <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
+              <tr>
+                <th scope="col" class="px-5 py-3.5 whitespace-nowrap">Mã / Tên bài tập</th>
+                <th scope="col" class="px-5 py-3.5 whitespace-nowrap">Nhóm cơ</th>
+                <th scope="col" class="px-5 py-3.5 whitespace-nowrap">Thiết bị</th>
+                <th scope="col" class="px-5 py-3.5 whitespace-nowrap">Độ khó</th>
+                <th scope="col" class="px-5 py-3.5">Chống chỉ định</th>
+                <th scope="col" class="px-5 py-3.5 whitespace-nowrap">Video</th>
+                <th scope="col" class="px-5 py-3.5 text-right whitespace-nowrap">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 bg-white">
+              <tr
+                v-for="ex in exercisesList"
+                :key="ex.id"
+                class="transition-colors hover:bg-slate-50/70"
+                :class="!ex.isActive ? 'opacity-65' : ''"
+              >
+                <td class="px-5 py-4 align-top">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <span
+                      class="inline-flex rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-900"
+                    >
+                      {{ ex.code }}
+                    </span>
+                    <UiBadge v-if="!ex.isActive" variant="secondary">Tạm ẩn</UiBadge>
+                  </div>
+                  <p class="mt-1 font-semibold text-slate-900">{{ ex.name }}</p>
+                </td>
+                <td class="px-5 py-4 align-top whitespace-nowrap">
+                  <UiBadge variant="default">
+                    {{ ex.primaryMuscleLabel || getMuscleGroupLabel(ex.primaryMuscle) }}
+                  </UiBadge>
+                </td>
+                <td class="px-5 py-4 align-top whitespace-nowrap">
+                  <div v-if="ex.equipmentCode" class="space-y-1">
+                    <span class="font-mono text-xs font-semibold text-slate-800">
+                      {{ ex.equipmentCode }}
+                    </span>
+                    <div>
+                      <UiBadge
+                        v-if="ex.equipmentStatus"
+                        :variant="getEquipmentStatusVariant(ex.equipmentStatus)"
+                      >
+                        {{ ex.equipmentStatusLabel || getEquipmentStatusLabel(ex.equipmentStatus) }}
+                      </UiBadge>
+                    </div>
+                  </div>
+                  <span v-else class="text-xs text-slate-500">Không dùng máy</span>
+                </td>
+                <td class="px-5 py-4 align-top whitespace-nowrap">
+                  <UiBadge :variant="getDifficultyVariant(ex.difficulty)">
+                    {{ ex.difficultyLabel || getDifficultyLabel(ex.difficulty) }}
+                  </UiBadge>
+                </td>
+                <td class="px-5 py-4 align-top">
+                  <div v-if="ex.contraindications.length > 0" class="flex max-w-xs flex-wrap gap-1">
+                    <UiBadge
+                      v-for="tag in ex.contraindications"
+                      :key="tag.code"
+                      variant="destructive"
+                    >
+                      {{ tag.labelVi }}
+                    </UiBadge>
+                  </div>
+                  <span v-else class="text-xs text-slate-400">Không có</span>
+                </td>
+                <td class="px-5 py-4 align-top whitespace-nowrap">
+                  <UiBadge :variant="ex.videoUrl ? 'success' : 'secondary'">
+                    {{ ex.videoUrl ? 'Có video' : 'Chưa có' }}
+                  </UiBadge>
+                </td>
+                <td class="px-5 py-4 align-top text-right whitespace-nowrap">
+                  <div class="inline-flex items-center justify-end gap-1.5">
+                    <UiButton size="sm" variant="outline" @click="openEditExerciseModal(ex)">
+                      <Edit3 class="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Sửa</span>
+                    </UiButton>
+                    <UiButton size="sm" variant="secondary" @click="openVideoModal(ex)">
+                      <Video class="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Video</span>
+                    </UiButton>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </UiCard>
+    </template>
 
     <!-- Create / Edit Modal -->
     <div
@@ -985,6 +1573,327 @@ onBeforeUnmount(() => {
             </UiButton>
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- Exercise Create / Edit Modal -->
+    <div
+      v-if="isExFormModalOpen"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="exercise-form-title"
+      @click.self="closeExerciseFormModal"
+    >
+      <div
+        class="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+      >
+        <div class="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+          <h3 id="exercise-form-title" class="text-base font-bold text-slate-900">
+            {{ exFormMode === 'create' ? 'Thêm bài tập mới' : `Cập nhật bài tập ${exFormCode}` }}
+          </h3>
+          <button
+            type="button"
+            class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+            aria-label="Đóng hộp thoại bài tập"
+            @click="closeExerciseFormModal"
+          >
+            <X class="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <form class="flex-1 space-y-4 overflow-y-auto p-5" @submit.prevent="submitExerciseForm">
+          <UiAlert v-if="exFormError" variant="destructive">
+            {{ exFormError }}
+          </UiAlert>
+
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div class="space-y-1.5">
+              <label for="ex-code" class="block text-sm font-medium text-slate-800">
+                Mã bài tập <span class="text-red-600">*</span>
+              </label>
+              <UiInput
+                id="ex-code"
+                v-model="exFormCode"
+                :disabled="exFormMode === 'edit' || isSavingExercise"
+                placeholder="Ví dụ: EX-BB-SQUAT"
+                class="font-mono uppercase"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="ex-name" class="block text-sm font-medium text-slate-800">
+                Tên bài tập <span class="text-red-600">*</span>
+              </label>
+              <UiInput
+                id="ex-name"
+                v-model="exFormName"
+                :disabled="isSavingExercise"
+                placeholder="Ví dụ: Squat thanh đòn"
+              />
+            </div>
+          </div>
+
+          <div class="grid gap-4 sm:grid-cols-3">
+            <div class="space-y-1.5">
+              <label for="ex-equipment" class="block text-sm font-medium text-slate-800">
+                Thiết bị sử dụng
+              </label>
+              <select
+                id="ex-equipment"
+                v-model="exFormEquipmentId"
+                :disabled="isSavingExercise"
+                class="flex min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              >
+                <option value="">Không dùng máy (Bodyweight)</option>
+                <option v-for="eq in allEquipment" :key="eq.id" :value="eq.id">
+                  {{ eq.code }} — {{ eq.name }}
+                </option>
+              </select>
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="ex-primary-muscle" class="block text-sm font-medium text-slate-800">
+                Nhóm cơ chính <span class="text-red-600">*</span>
+              </label>
+              <select
+                id="ex-primary-muscle"
+                v-model="exFormPrimaryMuscle"
+                :disabled="isSavingExercise"
+                class="flex min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              >
+                <option v-for="opt in MUSCLE_GROUP_OPTIONS" :key="opt.value" :value="opt.value">
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
+
+            <div class="space-y-1.5">
+              <label for="ex-difficulty" class="block text-sm font-medium text-slate-800">
+                Độ khó <span class="text-red-600">*</span>
+              </label>
+              <select
+                id="ex-difficulty"
+                v-model="exFormDifficulty"
+                :disabled="isSavingExercise"
+                class="flex min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+              >
+                <option
+                  v-for="opt in EXERCISE_DIFFICULTY_OPTIONS"
+                  :key="opt.value"
+                  :value="opt.value"
+                >
+                  {{ opt.label }}
+                </option>
+              </select>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <p class="text-sm font-medium text-slate-800">Nhóm cơ phụ (tùy chọn)</p>
+            <div class="flex flex-wrap gap-2">
+              <label
+                v-for="opt in secondaryMuscleChoices"
+                :key="opt.value"
+                class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors"
+                :class="
+                  exFormSecondaryMuscles.includes(opt.value)
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                "
+              >
+                <input
+                  type="checkbox"
+                  class="h-3.5 w-3.5 accent-emerald-600"
+                  :checked="exFormSecondaryMuscles.includes(opt.value)"
+                  @change="
+                    exFormSecondaryMuscles = toggleArrayItem(exFormSecondaryMuscles, opt.value)
+                  "
+                />
+                <span>{{ opt.label }}</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <label for="ex-setup-guide" class="block text-sm font-medium text-slate-800">
+                Hướng dẫn thực hiện (tiếng Việt) <span class="text-red-600">*</span>
+              </label>
+              <span class="text-xs text-slate-400">{{ exFormSetupGuide.length }}/2000</span>
+            </div>
+            <textarea
+              id="ex-setup-guide"
+              v-model="exFormSetupGuide"
+              :disabled="isSavingExercise"
+              rows="4"
+              maxlength="2000"
+              placeholder="Mô tả tư thế chuẩn bị, kỹ thuật thực hiện và lưu ý an toàn..."
+              class="flex w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:border-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-emerald-600/25 disabled:bg-slate-100"
+            />
+          </div>
+
+          <div class="space-y-2">
+            <p class="text-sm font-medium text-slate-800">
+              Chống chỉ định chấn thương (InjuryCatalog)
+            </p>
+            <p class="text-xs text-slate-500">
+              Khi hội viên có chấn thương khớp các mục đã chọn quét mã QR máy tập, hệ thống sẽ
+              hiển thị cảnh báo viền đỏ nổi bật.
+            </p>
+            <div class="grid gap-2 sm:grid-cols-2">
+              <label
+                v-for="item in injuryCatalog"
+                :key="item.code"
+                class="flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-xs transition-colors"
+                :class="
+                  exFormContraindications.includes(item.code)
+                    ? 'border-red-500 bg-red-50 text-red-900'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                "
+              >
+                <input
+                  type="checkbox"
+                  class="mt-0.5 h-4 w-4 shrink-0 accent-red-600"
+                  :checked="exFormContraindications.includes(item.code)"
+                  @change="
+                    exFormContraindications = toggleArrayItem(exFormContraindications, item.code)
+                  "
+                />
+                <span>
+                  <span class="block font-semibold">{{ item.labelVi }}</span>
+                  <span class="font-mono text-[10px] opacity-70">{{ item.code }}</span>
+                </span>
+              </label>
+            </div>
+          </div>
+
+          <div v-if="exFormMode === 'edit'" class="pt-1">
+            <label class="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-slate-700">
+              <input
+                v-model="exFormIsActive"
+                type="checkbox"
+                class="h-4 w-4 accent-emerald-600"
+              />
+              <span>Hiển thị bài tập cho hội viên khi quét mã QR</span>
+            </label>
+          </div>
+
+          <div class="flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <UiButton
+              variant="outline"
+              :disabled="isSavingExercise"
+              @click="closeExerciseFormModal"
+            >
+              Hủy
+            </UiButton>
+            <UiButton type="submit" :disabled="isSavingExercise">
+              {{
+                isSavingExercise
+                  ? 'Đang lưu...'
+                  : exFormMode === 'create'
+                    ? 'Tạo bài tập'
+                    : 'Lưu thay đổi'
+              }}
+            </UiButton>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Exercise Video Upload Modal -->
+    <div
+      v-if="isVideoModalOpen && videoExercise"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="exercise-video-title"
+      @click.self="closeVideoModal"
+    >
+      <div class="w-full max-w-lg rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div class="flex items-start justify-between gap-2 border-b border-slate-100 px-5 py-4">
+          <div class="min-w-0">
+            <h3 id="exercise-video-title" class="text-base font-bold text-slate-900">
+              Video hướng dẫn — {{ videoExercise.code }}
+            </h3>
+            <p class="truncate text-xs text-slate-500">{{ videoExercise.name }}</p>
+          </div>
+          <button
+            type="button"
+            class="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+            aria-label="Đóng hộp thoại video"
+            @click="closeVideoModal"
+          >
+            <X class="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <form class="space-y-4 p-5" @submit.prevent="submitVideoUpload">
+          <UiAlert v-if="videoUploadError" variant="destructive">
+            {{ videoUploadError }}
+          </UiAlert>
+          <UiAlert v-if="videoUploadSuccess" variant="success">
+            {{ videoUploadSuccess }}
+          </UiAlert>
+
+          <div
+            v-if="videoExercise.videoUrl && !previewVideoFailed"
+            class="overflow-hidden rounded-xl border border-slate-200 bg-slate-950"
+          >
+            <video
+              :src="videoExercise.videoUrl"
+              playsinline
+              muted
+              controls
+              loop
+              class="aspect-video w-full object-contain"
+              @error="previewVideoFailed = true"
+            />
+          </div>
+          <div
+            v-else
+            class="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-center text-xs text-slate-500"
+          >
+            {{
+              videoExercise.videoUrl
+                ? 'Không phát được video xem trước. Bạn có thể tải lại tệp video hợp lệ.'
+                : 'Bài tập này chưa có video minh họa.'
+            }}
+          </div>
+
+          <div class="space-y-2">
+            <label for="exercise-video-file" class="block text-sm font-medium text-slate-800">
+              Chọn tệp video (.mp4 hoặc .webm, tối đa 15 MB)
+            </label>
+            <input
+              id="exercise-video-file"
+              ref="videoFileInputRef"
+              type="file"
+              accept=".mp4,.webm,video/mp4,video/webm"
+              :disabled="isUploadingVideo"
+              class="block w-full cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-emerald-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-emerald-700 hover:file:bg-emerald-100"
+              @change="handleVideoFileChange"
+            />
+            <p v-if="selectedVideoFile" class="text-xs text-emerald-700">
+              Đã chọn: <strong>{{ selectedVideoFile.name }}</strong>
+              ({{ formatFileSizeMb(selectedVideoFile.size) }})
+            </p>
+            <p class="text-xs text-slate-500">
+              Máy chủ kiểm tra chữ ký định dạng (magic bytes) MP4/WebM và giới hạn dung lượng 15 MB
+              theo BR-07.
+            </p>
+          </div>
+
+          <div class="flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <UiButton variant="outline" :disabled="isUploadingVideo" @click="closeVideoModal">
+              Đóng
+            </UiButton>
+            <UiButton type="submit" :disabled="isUploadingVideo || !selectedVideoFile">
+              <Upload class="h-4 w-4" aria-hidden="true" />
+              <span>{{ isUploadingVideo ? 'Đang tải lên...' : 'Tải video lên' }}</span>
+            </UiButton>
+          </div>
+        </form>
       </div>
     </div>
   </div>

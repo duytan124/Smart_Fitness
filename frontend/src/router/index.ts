@@ -25,6 +25,7 @@ import MemberBookingView from '@/modules/m4-booking/MemberBookingView.vue'
 import PtEarningsView from '@/modules/m4-booking/PtEarningsView.vue'
 import PtScheduleView from '@/modules/m4-booking/PtScheduleView.vue'
 import AdminEquipmentView from '@/modules/m5-library/AdminEquipmentView.vue'
+import EquipmentScannerView from '@/modules/m5-library/EquipmentScannerView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
 
 declare module 'vue-router' {
@@ -90,6 +91,16 @@ const routes: RouteRecordRaw[] = [
     meta: {
       title: 'Kết quả thanh toán VNPay',
       requiresAuth: false,
+    },
+  },
+  {
+    path: '/equipment/scan',
+    name: 'equipment-scan',
+    component: EquipmentScannerView,
+    meta: {
+      title: 'Quét QR thiết bị',
+      requiresAuth: true,
+      roles: [USER_ROLES.Member, USER_ROLES.PT, USER_ROLES.Staff, USER_ROLES.Admin],
     },
   },
   {

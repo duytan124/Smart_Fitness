@@ -1,0 +1,265 @@
+import { apiGet, apiPatch, apiPost } from './api'
+
+export const MUSCLE_GROUPS = [
+  'Chest',
+  'Back',
+  'Legs',
+  'Shoulders',
+  'Arms',
+  'Core',
+  'Cardio',
+  'FullBody',
+] as const
+
+export type MuscleGroup = (typeof MUSCLE_GROUPS)[number]
+
+export const MUSCLE_GROUP_LABELS = {
+  Chest: 'Ngực',
+  Back: 'Lưng',
+  Legs: 'Chân',
+  Shoulders: 'Vai',
+  Arms: 'Tay',
+  Core: 'Cơ bụng / Core',
+  Cardio: 'Cardio / Tim mạch',
+  FullBody: 'Toàn thân',
+} as const satisfies Record<MuscleGroup, string>
+
+export const MUSCLE_GROUP_OPTIONS = [
+  { value: 'Chest', label: 'Ngực' },
+  { value: 'Back', label: 'Lưng' },
+  { value: 'Legs', label: 'Chân' },
+  { value: 'Shoulders', label: 'Vai' },
+  { value: 'Arms', label: 'Tay' },
+  { value: 'Core', label: 'Cơ bụng / Core' },
+  { value: 'Cardio', label: 'Cardio / Tim mạch' },
+  { value: 'FullBody', label: 'Toàn thân' },
+] as const
+
+export const EXERCISE_DIFFICULTIES = ['Beginner', 'Intermediate', 'Advanced'] as const
+
+export type ExerciseDifficulty = (typeof EXERCISE_DIFFICULTIES)[number]
+
+export const EXERCISE_DIFFICULTY_LABELS = {
+  Beginner: 'Cơ bản',
+  Intermediate: 'Trung cấp',
+  Advanced: 'Nâng cao',
+} as const satisfies Record<ExerciseDifficulty, string>
+
+export const EXERCISE_DIFFICULTY_OPTIONS = [
+  { value: 'Beginner', label: 'Cơ bản' },
+  { value: 'Intermediate', label: 'Trung cấp' },
+  { value: 'Advanced', label: 'Nâng cao' },
+] as const
+
+export const MAX_EXERCISE_VIDEO_BYTES = 15 * 1024 * 1024
+
+export interface ExerciseContraindicationDto {
+  code: string
+  labelVi: string
+}
+
+export interface ExerciseDto {
+  id: string
+  code: string
+  name: string
+  equipmentId: string | null
+  equipmentCode: string | null
+  equipmentName: string | null
+  equipmentStatus: string | null
+  equipmentStatusLabel: string | null
+  primaryMuscle: MuscleGroup | string
+  primaryMuscleLabel: string
+  secondaryMuscles: string[]
+  difficulty: ExerciseDifficulty | string
+  difficultyLabel: string
+  setupGuide: string
+  videoUrl: string | null
+  thumbnailUrl: string | null
+  isActive: boolean
+  contraindications: ExerciseContraindicationDto[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface EquipmentExerciseItemDto {
+  id: string
+  code: string
+  name: string
+  primaryMuscle: MuscleGroup | string
+  primaryMuscleLabel: string
+  secondaryMuscles: string[]
+  difficulty: ExerciseDifficulty | string
+  difficultyLabel: string
+  setupGuide: string
+  videoUrl: string | null
+  thumbnailUrl: string | null
+  contraindications: ExerciseContraindicationDto[]
+  hasInjuryWarning: boolean
+  matchedInjuries: ExerciseContraindicationDto[]
+  equipmentUnavailable: boolean
+}
+
+export interface EquipmentLookupSummaryDto {
+  id: string
+  code: string
+  name: string
+  zone: string
+  description: string | null
+  status: string
+  statusLabel: string
+  isDecommissioned: boolean
+  message: string | null
+}
+
+export interface EquipmentExercisesResponseDto {
+  equipment: EquipmentLookupSummaryDto
+  isDecommissioned: boolean
+  equipmentUnavailable: boolean
+  warningMessage: string | null
+  exercises: EquipmentExerciseItemDto[]
+}
+
+export interface FoodItemDto {
+  id: string
+  code: string
+  name: string
+  servingUnit: string
+  calories: number
+  proteinG: number
+  carbG: number
+  fatG: number
+  mealTags: string[]
+  isSnackAllowed: boolean
+  isActive: boolean
+  createdAt: string
+}
+
+export interface ListExercisesParams {
+  muscleGroup?: MuscleGroup | ''
+  equipmentId?: string
+  search?: string
+  includeInactive?: boolean
+}
+
+export interface CreateExercisePayload {
+  code: string
+  name: string
+  equipmentId?: string | null
+  primaryMuscle: MuscleGroup
+  secondaryMuscles?: string[]
+  difficulty: ExerciseDifficulty
+  setupGuide: string
+  contraindicationCodes?: string[]
+  isActive?: boolean
+}
+
+export interface UpdateExercisePayload {
+  name?: string
+  equipmentId?: string | null
+  clearEquipment?: boolean
+  primaryMuscle?: MuscleGroup
+  secondaryMuscles?: string[]
+  difficulty?: ExerciseDifficulty
+  setupGuide?: string
+  isActive?: boolean
+  contraindicationCodes?: string[]
+}
+
+export function getMuscleGroupLabel(value: string): string {
+  if (value in MUSCLE_GROUP_LABELS) {
+    return MUSCLE_GROUP_LABELS[value as MuscleGroup]
+  }
+  return value
+}
+
+export function getDifficultyLabel(value: string): string {
+  if (value in EXERCISE_DIFFICULTY_LABELS) {
+    return EXERCISE_DIFFICULTY_LABELS[value as ExerciseDifficulty]
+  }
+  return value
+}
+
+export function getDifficultyVariant(
+  value: string,
+): 'success' | 'warning' | 'destructive' | 'secondary' {
+  if (value === 'Beginner') return 'success'
+  if (value === 'Intermediate') return 'warning'
+  if (value === 'Advanced') return 'destructive'
+  return 'secondary'
+}
+
+export function listExercisesApi(params?: ListExercisesParams): Promise<ExerciseDto[]> {
+  const query = new URLSearchParams()
+  if (params?.muscleGroup) query.set('muscleGroup', params.muscleGroup)
+  if (params?.equipmentId) query.set('equipmentId', params.equipmentId)
+  if (params?.search?.trim()) query.set('search', params.search.trim())
+  if (params?.includeInactive) query.set('includeInactive', 'true')
+  const suffix = query.toString()
+  return apiGet<ExerciseDto[]>(`/api/v1/exercises${suffix ? `?${suffix}` : ''}`)
+}
+
+export function getExercisesByEquipmentCodeApi(
+  code: string,
+): Promise<EquipmentExercisesResponseDto> {
+  return apiGet<EquipmentExercisesResponseDto>(
+    `/api/v1/equipment/by-code/${encodeURIComponent(code.trim().toUpperCase())}/exercises`,
+  )
+}
+
+export function listFoodItemsApi(params?: {
+  snackOnly?: boolean
+  search?: string
+}): Promise<FoodItemDto[]> {
+  const query = new URLSearchParams()
+  if (params?.snackOnly) query.set('snackOnly', 'true')
+  if (params?.search?.trim()) query.set('search', params.search.trim())
+  const suffix = query.toString()
+  return apiGet<FoodItemDto[]>(`/api/v1/foods${suffix ? `?${suffix}` : ''}`)
+}
+
+export function createExerciseApi(payload: CreateExercisePayload): Promise<ExerciseDto> {
+  return apiPost<ExerciseDto>('/api/v1/admin/exercises', {
+    code: payload.code.trim().toUpperCase(),
+    name: payload.name.trim(),
+    equipmentId: payload.equipmentId || null,
+    primaryMuscle: payload.primaryMuscle,
+    secondaryMuscles: payload.secondaryMuscles ?? [],
+    difficulty: payload.difficulty,
+    setupGuide: payload.setupGuide.trim(),
+    contraindicationCodes: payload.contraindicationCodes ?? [],
+    isActive: payload.isActive ?? true,
+  })
+}
+
+export function updateExerciseApi(
+  id: string,
+  payload: UpdateExercisePayload,
+): Promise<ExerciseDto> {
+  return apiPatch<ExerciseDto>(`/api/v1/admin/exercises/${encodeURIComponent(id)}`, {
+    ...(payload.name !== undefined ? { name: payload.name.trim() } : {}),
+    ...(payload.clearEquipment
+      ? { clearEquipment: true }
+      : payload.equipmentId
+        ? { equipmentId: payload.equipmentId }
+        : {}),
+    ...(payload.primaryMuscle !== undefined ? { primaryMuscle: payload.primaryMuscle } : {}),
+    ...(payload.secondaryMuscles !== undefined
+      ? { secondaryMuscles: payload.secondaryMuscles }
+      : {}),
+    ...(payload.difficulty !== undefined ? { difficulty: payload.difficulty } : {}),
+    ...(payload.setupGuide !== undefined ? { setupGuide: payload.setupGuide.trim() } : {}),
+    ...(payload.isActive !== undefined ? { isActive: payload.isActive } : {}),
+    ...(payload.contraindicationCodes !== undefined
+      ? { contraindicationCodes: payload.contraindicationCodes }
+      : {}),
+  })
+}
+
+export function uploadExerciseVideoApi(id: string, file: File): Promise<ExerciseDto> {
+  const formData = new FormData()
+  formData.append('file', file)
+  return apiPost<ExerciseDto>(
+    `/api/v1/admin/exercises/${encodeURIComponent(id)}/video`,
+    formData,
+  )
+}

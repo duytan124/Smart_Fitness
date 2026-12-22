@@ -3,6 +3,7 @@ import {
   Activity,
   CalendarDays,
   Download,
+  QrCode,
   RefreshCw,
   Server,
   WifiOff,
@@ -109,6 +110,12 @@ async function onProbeHealth(): Promise<void> {
             <RouterLink to="/member/bookings">
               <CalendarDays class="h-4.5 w-4.5 text-emerald-600" aria-hidden="true" />
               <span>Đặt lịch PT 120 phút</span>
+            </RouterLink>
+          </UiButton>
+          <UiButton as-child variant="outline" size="mobile">
+            <RouterLink to="/equipment/scan">
+              <QrCode class="h-4.5 w-4.5 text-emerald-600" aria-hidden="true" />
+              <span>Quét QR thiết bị</span>
             </RouterLink>
           </UiButton>
           <UiButton as-child variant="outline" size="mobile">

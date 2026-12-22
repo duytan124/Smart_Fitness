@@ -157,6 +157,20 @@ if (app.Environment.IsDevelopment() || args.Contains("--seed-admin", StringCompa
     }
 }
 
+if (args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
+{
+    try
+    {
+        await CoreCatalogSeeder.SeedAsync(app.Services, app.Logger);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(
+            ex,
+            "Không thể khởi tạo dữ liệu danh mục lõi (thiết bị, bài tập, thực phẩm) khi khởi động (bỏ qua nếu CSDL chưa sẵn sàng).");
+    }
+}
+
 if (DependencyInjection.IsHangfireEnabled(app.Configuration, app.Environment))
 {
     app.UseHangfireDashboard("/hangfire", new DashboardOptions
