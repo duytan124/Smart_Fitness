@@ -19,6 +19,8 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<Promotion> Promotions => Set<Promotion>();
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<FreezeRecord> FreezeRecords => Set<FreezeRecord>();
+    public DbSet<PtReassignment> PtReassignments => Set<PtReassignment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -957,6 +959,124 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
             entity.HasOne(x => x.Promotion)
                 .WithMany()
                 .HasForeignKey(x => x.PromotionId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<FreezeRecord>(entity =>
+        {
+            entity.ToTable("freeze_records", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_freeze_records_end_on_or_after_start",
+                    "end_date >= start_date");
+                table.HasCheckConstraint(
+                    "ck_freeze_records_actual_days_range",
+                    "actual_days >= 0 AND actual_days <= 30");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.SubscriptionId)
+                .HasColumnName("subscription_id")
+                .IsRequired();
+
+            entity.Property(x => x.RequestedByUserId)
+                .HasColumnName("requested_by_user_id")
+                .IsRequired();
+
+            entity.Property(x => x.StartDate)
+                .HasColumnName("start_date")
+                .IsRequired();
+
+            entity.Property(x => x.EndDate)
+                .HasColumnName("end_date")
+                .IsRequired();
+
+            entity.Property(x => x.ActualDays)
+                .HasColumnName("actual_days")
+                .IsRequired();
+
+            entity.Property(x => x.Reason)
+                .HasColumnName("reason")
+                .HasMaxLength(500);
+
+            entity.Property(x => x.Status)
+                .HasColumnName("status")
+                .HasConversion<string>()
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.UnfrozenAt)
+                .HasColumnName("unfrozen_at");
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.SubscriptionId, x.Status })
+                .HasDatabaseName("ix_freeze_records_subscription_id_status");
+
+            entity.HasOne(x => x.Subscription)
+                .WithMany()
+                .HasForeignKey(x => x.SubscriptionId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PtReassignment>(entity =>
+        {
+            entity.ToTable("pt_reassignments");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.SubscriptionId)
+                .HasColumnName("subscription_id")
+                .IsRequired();
+
+            entity.Property(x => x.OldPtId)
+                .HasColumnName("old_pt_id")
+                .IsRequired();
+
+            entity.Property(x => x.NewPtId)
+                .HasColumnName("new_pt_id")
+                .IsRequired();
+
+            entity.Property(x => x.EffectiveAt)
+                .HasColumnName("effective_at")
+                .IsRequired();
+
+            entity.Property(x => x.Reason)
+                .HasColumnName("reason")
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.Property(x => x.ActorId)
+                .HasColumnName("actor_id")
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.SubscriptionId)
+                .HasDatabaseName("ix_pt_reassignments_subscription_id");
+
+            entity.HasIndex(x => x.EffectiveAt)
+                .IsDescending()
+                .HasDatabaseName("ix_pt_reassignments_effective_at");
+
+            entity.HasOne(x => x.Subscription)
+                .WithMany()
+                .HasForeignKey(x => x.SubscriptionId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
     }

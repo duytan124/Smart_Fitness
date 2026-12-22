@@ -403,6 +403,124 @@ export function listMemberInvoices(): Promise<InvoiceDto[]> {
   return apiGet<InvoiceDto[]>('/api/v1/member/invoices')
 }
 
+export const FREEZE_STATUSES = ['Active', 'Completed', 'Cancelled'] as const
+export type FreezeStatus = (typeof FREEZE_STATUSES)[number]
+
+export const FREEZE_STATUS_LABELS: Record<string, string> = {
+  Active: 'Đang bảo lưu',
+  Completed: 'Đã hoàn tất',
+  Cancelled: 'Đã hủy',
+}
+
+export interface StaffMemberLookupDto {
+  id: string
+  fullName: string
+  email: string | null
+  phone: string | null
+  isLocked: boolean
+}
+
+export interface PagedResult<T> {
+  items: T[]
+  totalCount: number
+  page: number
+  pageSize: number
+}
+
+export interface CashPaymentPayload {
+  memberId: string
+  planKind: SubscriptionKind
+  membershipPlanId?: string | null
+  ptPackageId?: string | null
+  assignedPtId?: string | null
+  promotionCode?: string | null
+}
+
+export interface CashPaymentResponse {
+  invoice: InvoiceDto
+  subscription: SubscriptionDto
+  commissionAmountVnd: number
+}
+
+export interface DailyReconciliationStaffBreakdownDto {
+  staffId: string | null
+  staffName: string
+  receiptCount: number
+  totalCashVnd: number
+}
+
+export interface DailyReconciliationReceiptDto {
+  invoiceId: string
+  vnpTxnRef: string
+  memberId: string
+  memberName: string
+  planKind: SubscriptionKind | string
+  planName: string | null
+  originalAmountVnd: number
+  discountAmountVnd: number
+  finalAmountVnd: number
+  staffId: string | null
+  staffName: string
+  paidAt: string
+}
+
+export interface DailyReconciliationDto {
+  date: string
+  filterStaffId: string | null
+  totalCount: number
+  totalCashVnd: number
+  staffBreakdown: DailyReconciliationStaffBreakdownDto[]
+  receipts: DailyReconciliationReceiptDto[]
+}
+
+export interface FreezeSubscriptionPayload {
+  startDate: string
+  endDate: string
+  reason?: string | null
+}
+
+export interface FreezeRecordDto {
+  id: string
+  subscriptionId: string
+  requestedByUserId: string
+  startDate: string
+  endDate: string
+  actualDays: number
+  reason: string | null
+  status: FreezeStatus | string
+  unfrozenAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface FreezeActionResponse {
+  subscription: SubscriptionDto
+  freezeRecord: FreezeRecordDto
+}
+
+export interface SwitchPtPayload {
+  newPtId: string
+  reason: string
+}
+
+export interface PtReassignmentDto {
+  id: string
+  subscriptionId: string
+  oldPtId: string
+  oldPtName: string | null
+  newPtId: string
+  newPtName: string | null
+  effectiveAt: string
+  reason: string
+  actorId: string
+  createdAt: string
+}
+
+export interface SwitchPtResponse {
+  subscription: SubscriptionDto
+  reassignment: PtReassignmentDto
+}
+
 export function checkVnPayReturn(queryString: string): Promise<VnPayReturnResultDto> {
   const normalized = queryString.startsWith('?')
     ? queryString
@@ -413,4 +531,78 @@ export function checkVnPayReturn(queryString: string): Promise<VnPayReturnResult
     skipAuth: true,
     skipRefresh: true,
   })
+}
+
+export function searchMembersForStaff(
+  search = '',
+  page = 1,
+  pageSize = 20,
+): Promise<PagedResult<StaffMemberLookupDto>> {
+  const params = new URLSearchParams()
+  if (search.trim().length > 0) {
+    params.set('search', search.trim())
+  }
+  params.set('page', String(page))
+  params.set('pageSize', String(pageSize))
+  return apiGet<PagedResult<StaffMemberLookupDto>>(`/api/v1/staff/members?${params.toString()}`)
+}
+
+export function recordCashPayment(payload: CashPaymentPayload): Promise<CashPaymentResponse> {
+  return apiPost<CashPaymentResponse>('/api/v1/payments/cash', {
+    memberId: payload.memberId,
+    planKind: payload.planKind,
+    membershipPlanId: payload.membershipPlanId ?? null,
+    ptPackageId: payload.ptPackageId ?? null,
+    assignedPtId: payload.assignedPtId ?? null,
+    promotionCode:
+      payload.promotionCode && payload.promotionCode.trim().length > 0
+        ? payload.promotionCode.trim().toUpperCase()
+        : null,
+  })
+}
+
+export function getDailyReconciliation(
+  date: string,
+  staffId?: string | null,
+): Promise<DailyReconciliationDto> {
+  const params = new URLSearchParams()
+  params.set('date', date)
+  if (staffId && staffId.trim().length > 0) {
+    params.set('staffId', staffId.trim())
+  }
+  return apiGet<DailyReconciliationDto>(`/api/v1/staff/reconciliation?${params.toString()}`)
+}
+
+export function freezeSubscription(
+  subscriptionId: string,
+  payload: FreezeSubscriptionPayload,
+): Promise<FreezeActionResponse> {
+  return apiPost<FreezeActionResponse>(
+    `/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}/freeze`,
+    {
+      startDate: payload.startDate,
+      endDate: payload.endDate,
+      reason:
+        payload.reason && payload.reason.trim().length > 0 ? payload.reason.trim() : null,
+    },
+  )
+}
+
+export function unfreezeSubscription(subscriptionId: string): Promise<FreezeActionResponse> {
+  return apiPost<FreezeActionResponse>(
+    `/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}/unfreeze`,
+  )
+}
+
+export function switchPt(
+  subscriptionId: string,
+  payload: SwitchPtPayload,
+): Promise<SwitchPtResponse> {
+  return apiPost<SwitchPtResponse>(
+    `/api/v1/subscriptions/${encodeURIComponent(subscriptionId)}/switch-pt`,
+    {
+      newPtId: payload.newPtId,
+      reason: payload.reason.trim(),
+    },
+  )
 }

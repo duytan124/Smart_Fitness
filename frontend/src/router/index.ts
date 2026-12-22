@@ -15,6 +15,9 @@ import MemberProfileView from '@/modules/m1-profiles/MemberProfileView.vue'
 import AdminPlansView from '@/modules/m2-billing/AdminPlansView.vue'
 import MemberPlansView from '@/modules/m2-billing/MemberPlansView.vue'
 import PaymentReturnView from '@/modules/m2-billing/PaymentReturnView.vue'
+import StaffCashierView from '@/modules/m2-billing/StaffCashierView.vue'
+import StaffFreezeView from '@/modules/m2-billing/StaffFreezeView.vue'
+import StaffReconciliationView from '@/modules/m2-billing/StaffReconciliationView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
 
 declare module 'vue-router' {
@@ -187,7 +190,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'cashier',
         name: 'staff-cashier',
-        component: RoleDashboardPlaceholderView,
+        component: StaffCashierView,
         meta: {
           title: 'Quầy thu',
           roleLabel: 'Lễ tân (Staff)',
@@ -197,17 +200,17 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'freeze',
         name: 'staff-freeze',
-        component: RoleDashboardPlaceholderView,
+        component: StaffFreezeView,
         meta: {
           title: 'Bảo lưu',
           roleLabel: 'Lễ tân (Staff)',
-          description: 'Xử lý bảo lưu gói hội viên đủ điều kiện và theo dõi ngày cộng bù (M2).',
+          description: 'Xử lý bảo lưu gói hội viên đủ điều kiện, mở lại sớm và đổi PT phụ trách (M2).',
         },
       },
       {
         path: 'reconciliation',
         name: 'staff-reconciliation',
-        component: RoleDashboardPlaceholderView,
+        component: StaffReconciliationView,
         meta: {
           title: 'Đối soát ngày',
           roleLabel: 'Lễ tân (Staff)',
