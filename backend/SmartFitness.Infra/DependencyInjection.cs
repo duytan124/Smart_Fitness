@@ -188,6 +188,10 @@ public static class DependencyInjection
         services.AddSingleton<ICheckinTokenStore, RedisCheckinTokenStore>();
         services.AddScoped<IPtAvailabilityService, PtAvailabilityService>();
         services.AddScoped<IPtBookingService, PtBookingService>();
+        services.AddScoped<PtViolationService>();
+        services.AddScoped<IPtViolationService>(sp => sp.GetRequiredService<PtViolationService>());
+        services.AddScoped<IPtViolationRecorder>(sp => sp.GetRequiredService<PtViolationService>());
+        services.AddScoped<IPayrollService, PayrollService>();
         services.AddScoped<IMemberLockHook, PtBookingMemberLockHook>();
         services.AddScoped<ISubscriptionFreezeHook, PtBookingFreezeHook>();
         services.AddScoped<BookingBackgroundJobs>();

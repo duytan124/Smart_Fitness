@@ -667,6 +667,140 @@ namespace SmartFitness.Infra.Migrations
                     b.ToTable("password_reset_otps", (string)null);
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.PayrollLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("amount_vnd");
+
+                    b.Property<Guid?>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("PayrollPeriodId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payroll_period_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PayrollPeriodId")
+                        .HasDatabaseName("ix_payroll_lines_payroll_period_id");
+
+                    b.ToTable("payroll_lines", (string)null);
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.PayrollPeriod", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AdjustmentVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("adjustment_vnd");
+
+                    b.Property<decimal>("BaseSalaryVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("base_salary_vnd");
+
+                    b.Property<decimal>("CommissionVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("commission_vnd");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("LockedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_at");
+
+                    b.Property<Guid?>("LockedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("locked_by_user_id");
+
+                    b.Property<int>("PayableSessionsCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("payable_sessions_count");
+
+                    b.Property<Guid>("PtId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pt_id");
+
+                    b.Property<decimal>("SessionPayVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("session_pay_vnd");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<decimal>("TotalVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("total_vnd");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("YearMonth")
+                        .IsRequired()
+                        .HasMaxLength(7)
+                        .HasColumnType("character varying(7)")
+                        .HasColumnName("year_month");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PtId", "YearMonth")
+                        .IsUnique()
+                        .HasDatabaseName("ix_payroll_periods_pt_id_year_month");
+
+                    b.ToTable("payroll_periods", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_payroll_periods_base_salary_non_negative", "base_salary_vnd >= 0");
+
+                            t.HasCheckConstraint("ck_payroll_periods_commission_non_negative", "commission_vnd >= 0");
+
+                            t.HasCheckConstraint("ck_payroll_periods_payable_sessions_non_negative", "payable_sessions_count >= 0");
+
+                            t.HasCheckConstraint("ck_payroll_periods_session_pay_non_negative", "session_pay_vnd >= 0");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.Promotion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1066,6 +1200,82 @@ namespace SmartFitness.Infra.Migrations
                         .HasDatabaseName("ix_pt_reassignments_subscription_id");
 
                     b.ToTable("pt_reassignments", (string)null);
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.PtViolationLedger", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Explanation")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("explanation");
+
+                    b.Property<DateTimeOffset>("ExplanationDeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("explanation_deadline_at");
+
+                    b.Property<DateTimeOffset?>("ExplanationSubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("explanation_submitted_at");
+
+                    b.Property<decimal>("Points")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("points");
+
+                    b.Property<Guid>("PtId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pt_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("ViolationType")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("violation_type");
+
+                    b.Property<string>("WaiveReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("waive_reason");
+
+                    b.Property<DateTimeOffset?>("WaivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("waived_at");
+
+                    b.Property<Guid?>("WaivedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("waived_by_user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WaivedByUserId");
+
+                    b.HasIndex("PtId", "CreatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_pt_violation_ledger_pt_id_created_at");
+
+                    b.ToTable("pt_violation_ledger", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_pt_violation_ledger_points_positive", "points > 0");
+                        });
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.PtWeeklyAvailability", b =>
@@ -1526,6 +1736,28 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.PayrollLine", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.PayrollPeriod", "PayrollPeriod")
+                        .WithMany("Lines")
+                        .HasForeignKey("PayrollPeriodId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PayrollPeriod");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.PayrollPeriod", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Pt")
+                        .WithMany()
+                        .HasForeignKey("PtId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Pt");
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.PtBlockedSlot", b =>
                 {
                     b.HasOne("SmartFitness.Core.Entities.User", "Pt")
@@ -1586,6 +1818,24 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("Subscription");
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.PtViolationLedger", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Pt")
+                        .WithMany()
+                        .HasForeignKey("PtId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.User", "WaivedByUser")
+                        .WithMany()
+                        .HasForeignKey("WaivedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Pt");
+
+                    b.Navigation("WaivedByUser");
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.PtWeeklyAvailability", b =>
                 {
                     b.HasOne("SmartFitness.Core.Entities.User", "Pt")
@@ -1642,6 +1892,11 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("MembershipPlan");
 
                     b.Navigation("PtPackage");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.PayrollPeriod", b =>
+                {
+                    b.Navigation("Lines");
                 });
 #pragma warning restore 612, 618
         }
