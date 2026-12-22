@@ -125,6 +125,27 @@ public static class DependencyInjection
         };
     }
 
+    public static AiServiceOptions ResolveAiServiceOptions(IConfiguration configuration)
+    {
+        var section = configuration.GetSection(AiServiceOptions.SectionName);
+        var baseUrl = section["BaseUrl"];
+        var internalApiKey = section["InternalApiKey"];
+        var timeoutSeconds = int.TryParse(section["ExtractTimeoutSeconds"], out var configuredTimeout) && configuredTimeout > 0
+            ? configuredTimeout
+            : AiServiceOptions.DefaultExtractTimeoutSeconds;
+        var dailyLimit = int.TryParse(section["DailyExtractLimitPerPt"], out var configuredLimit) && configuredLimit > 0
+            ? configuredLimit
+            : AiServiceOptions.DefaultDailyExtractLimitPerPt;
+
+        return new AiServiceOptions
+        {
+            BaseUrl = string.IsNullOrWhiteSpace(baseUrl) ? AiServiceOptions.DefaultBaseUrl : baseUrl.Trim().TrimEnd('/'),
+            InternalApiKey = internalApiKey?.Trim() ?? string.Empty,
+            ExtractTimeoutSeconds = timeoutSeconds,
+            DailyExtractLimitPerPt = dailyLimit
+        };
+    }
+
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration,
@@ -170,9 +191,18 @@ public static class DependencyInjection
         var qrCheckinOptions = ResolveQrCheckinOptions(configuration, environment);
         services.AddSingleton(qrCheckinOptions);
 
+        var aiServiceOptions = ResolveAiServiceOptions(configuration);
+        services.AddSingleton(aiServiceOptions);
+
         services.AddHttpClient(HttpVnPayQueryClient.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
+        });
+
+        services.AddHttpClient(HttpAiExtractClient.HttpClientName, client =>
+        {
+            // Kiểm soát timeout bằng CancellationTokenSource trong HttpAiExtractClient để trả đúng mã 504.
+            client.Timeout = Timeout.InfiniteTimeSpan;
         });
 
         services.AddMemoryCache();
@@ -194,6 +224,8 @@ public static class DependencyInjection
         services.AddScoped<IPayrollService, PayrollService>();
         services.AddScoped<IEquipmentService, EquipmentService>();
         services.AddScoped<IExerciseLibraryService, ExerciseLibraryService>();
+        services.AddScoped<IAiExtractClient, HttpAiExtractClient>();
+        services.AddScoped<IWorkoutPlanService, WorkoutPlanService>();
         services.AddScoped<IMemberLockHook, PtBookingMemberLockHook>();
         services.AddScoped<ISubscriptionFreezeHook, PtBookingFreezeHook>();
         services.AddScoped<BookingBackgroundJobs>();

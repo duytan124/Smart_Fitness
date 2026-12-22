@@ -34,6 +34,9 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<Exercise> Exercises => Set<Exercise>();
     public DbSet<ExerciseContraindication> ExerciseContraindications => Set<ExerciseContraindication>();
     public DbSet<FoodItem> FoodItems => Set<FoodItem>();
+    public DbSet<WorkoutPlan> WorkoutPlans => Set<WorkoutPlan>();
+    public DbSet<WorkoutPlanItem> WorkoutPlanItems => Set<WorkoutPlanItem>();
+    public DbSet<AiExtractUsage> AiExtractUsages => Set<AiExtractUsage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1927,6 +1930,175 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
 
             entity.HasIndex(x => x.IsSnackAllowed)
                 .HasDatabaseName("ix_food_items_is_snack_allowed");
+        });
+
+        modelBuilder.Entity<WorkoutPlan>(entity =>
+        {
+            entity.ToTable("workout_plans");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.PtId)
+                .HasColumnName("pt_id")
+                .IsRequired();
+
+            entity.Property(x => x.Title)
+                .HasColumnName("title")
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(x => x.Description)
+                .HasColumnName("description")
+                .HasMaxLength(1000);
+
+            entity.Property(x => x.Source)
+                .HasColumnName("source")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.Status)
+                .HasColumnName("status")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.ReviewedByPt)
+                .HasColumnName("reviewed_by_pt")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.ReviewedAt)
+                .HasColumnName("reviewed_at");
+
+            entity.Property(x => x.IsActive)
+                .HasColumnName("is_active")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.MemberId, x.IsActive })
+                .HasDatabaseName("ix_workout_plans_member_id_is_active");
+
+            entity.HasIndex(x => new { x.PtId, x.CreatedAt })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_workout_plans_pt_id_created_at");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Pt)
+                .WithMany()
+                .HasForeignKey(x => x.PtId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<WorkoutPlanItem>(entity =>
+        {
+            entity.ToTable("workout_plan_items", table =>
+            {
+                table.HasCheckConstraint("ck_workout_plan_items_day_index_positive", "day_index >= 1");
+                table.HasCheckConstraint("ck_workout_plan_items_order_index_positive", "order_index >= 1");
+                table.HasCheckConstraint("ck_workout_plan_items_sets_positive", "sets >= 1");
+                table.HasCheckConstraint("ck_workout_plan_items_rest_non_negative", "rest_seconds >= 0");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.PlanId)
+                .HasColumnName("plan_id")
+                .IsRequired();
+
+            entity.Property(x => x.DayIndex)
+                .HasColumnName("day_index")
+                .IsRequired();
+
+            entity.Property(x => x.OrderIndex)
+                .HasColumnName("order_index")
+                .IsRequired();
+
+            entity.Property(x => x.ExerciseId)
+                .HasColumnName("exercise_id");
+
+            entity.Property(x => x.DisplayName)
+                .HasColumnName("display_name")
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(x => x.Sets)
+                .HasColumnName("sets")
+                .IsRequired();
+
+            entity.Property(x => x.Reps)
+                .HasColumnName("reps")
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.RestSeconds)
+                .HasColumnName("rest_seconds")
+                .IsRequired();
+
+            entity.Property(x => x.Note)
+                .HasColumnName("note")
+                .HasMaxLength(500);
+
+            entity.HasIndex(x => new { x.PlanId, x.DayIndex, x.OrderIndex })
+                .HasDatabaseName("ix_workout_plan_items_plan_day_order");
+
+            entity.HasOne(x => x.Plan)
+                .WithMany(p => p.Items)
+                .HasForeignKey(x => x.PlanId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Exercise)
+                .WithMany()
+                .HasForeignKey(x => x.ExerciseId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<AiExtractUsage>(entity =>
+        {
+            entity.ToTable("ai_extract_usage", table =>
+            {
+                table.HasCheckConstraint("ck_ai_extract_usage_count_non_negative", "count >= 0");
+            });
+
+            entity.HasKey(x => new { x.PtId, x.UsageDate });
+
+            entity.Property(x => x.PtId)
+                .HasColumnName("pt_id");
+
+            entity.Property(x => x.UsageDate)
+                .HasColumnName("usage_date");
+
+            entity.Property(x => x.Count)
+                .HasColumnName("count")
+                .HasDefaultValue(0)
+                .IsRequired();
+
+            entity.HasOne(x => x.Pt)
+                .WithMany()
+                .HasForeignKey(x => x.PtId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }
