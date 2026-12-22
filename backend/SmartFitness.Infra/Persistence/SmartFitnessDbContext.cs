@@ -22,6 +22,10 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<FreezeRecord> FreezeRecords => Set<FreezeRecord>();
     public DbSet<PtReassignment> PtReassignments => Set<PtReassignment>();
     public DbSet<CheckinLog> CheckinLogs => Set<CheckinLog>();
+    public DbSet<PtWeeklyAvailability> PtWeeklyAvailabilities => Set<PtWeeklyAvailability>();
+    public DbSet<PtBlockedSlot> PtBlockedSlots => Set<PtBlockedSlot>();
+    public DbSet<PtBooking> PtBookings => Set<PtBooking>();
+    public DbSet<BookingStatusHistory> BookingStatusHistories => Set<BookingStatusHistory>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1146,6 +1150,258 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
                 .WithMany()
                 .HasForeignKey(x => x.StaffId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<PtWeeklyAvailability>(entity =>
+        {
+            entity.ToTable("pt_weekly_availabilities", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_pt_weekly_availabilities_day_of_week",
+                    "day_of_week >= 0 AND day_of_week <= 6");
+                table.HasCheckConstraint(
+                    "ck_pt_weekly_availabilities_end_after_start",
+                    "end_time > start_time");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.PtId)
+                .HasColumnName("pt_id")
+                .IsRequired();
+
+            entity.Property(x => x.DayOfWeek)
+                .HasColumnName("day_of_week")
+                .IsRequired();
+
+            entity.Property(x => x.StartTime)
+                .HasColumnName("start_time")
+                .IsRequired();
+
+            entity.Property(x => x.EndTime)
+                .HasColumnName("end_time")
+                .IsRequired();
+
+            entity.Property(x => x.IsActive)
+                .HasColumnName("is_active")
+                .HasDefaultValue(true)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.PtId, x.DayOfWeek })
+                .HasDatabaseName("ix_pt_weekly_availabilities_pt_id_day_of_week");
+
+            entity.HasOne(x => x.Pt)
+                .WithMany()
+                .HasForeignKey(x => x.PtId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PtBlockedSlot>(entity =>
+        {
+            entity.ToTable("pt_blocked_slots", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_pt_blocked_slots_end_after_start",
+                    "end_at > start_at");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.PtId)
+                .HasColumnName("pt_id")
+                .IsRequired();
+
+            entity.Property(x => x.StartAt)
+                .HasColumnName("start_at")
+                .IsRequired();
+
+            entity.Property(x => x.EndAt)
+                .HasColumnName("end_at")
+                .IsRequired();
+
+            entity.Property(x => x.Reason)
+                .HasColumnName("reason")
+                .HasMaxLength(256);
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.PtId, x.StartAt })
+                .HasDatabaseName("ix_pt_blocked_slots_pt_id_start_at");
+
+            entity.HasOne(x => x.Pt)
+                .WithMany()
+                .HasForeignKey(x => x.PtId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PtBooking>(entity =>
+        {
+            entity.ToTable("pt_bookings", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_pt_bookings_end_after_start",
+                    "end_at > start_at");
+                table.HasCheckConstraint(
+                    "ck_pt_bookings_session_rate_non_negative",
+                    "session_rate_snapshot_vnd >= 0");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.PtId)
+                .HasColumnName("pt_id")
+                .IsRequired();
+
+            entity.Property(x => x.SubscriptionId)
+                .HasColumnName("subscription_id")
+                .IsRequired();
+
+            entity.Property(x => x.StartAt)
+                .HasColumnName("start_at")
+                .IsRequired();
+
+            entity.Property(x => x.EndAt)
+                .HasColumnName("end_at")
+                .IsRequired();
+
+            entity.Property(x => x.Status)
+                .HasColumnName("status")
+                .HasConversion<string>()
+                .HasMaxLength(40)
+                .IsRequired();
+
+            entity.Property(x => x.SessionRateSnapshotVnd)
+                .HasColumnName("session_rate_snapshot_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.HoldSessionActive)
+                .HasColumnName("hold_session_active")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.CancelReason)
+                .HasColumnName("cancel_reason")
+                .HasMaxLength(500);
+
+            entity.Property(x => x.CancelledByUserId)
+                .HasColumnName("cancelled_by_user_id");
+
+            entity.Property(x => x.PtCompletedAt)
+                .HasColumnName("pt_completed_at");
+
+            entity.Property(x => x.MemberConfirmDeadlineAt)
+                .HasColumnName("member_confirm_deadline_at");
+
+            entity.Property(x => x.DisputeReason)
+                .HasColumnName("dispute_reason")
+                .HasMaxLength(500);
+
+            entity.Property(x => x.DisputeDeadlineAt)
+                .HasColumnName("dispute_deadline_at");
+
+            entity.Property(x => x.AdminResolutionNote)
+                .HasColumnName("admin_resolution_note")
+                .HasMaxLength(500);
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.PtId, x.StartAt })
+                .HasDatabaseName("ix_pt_bookings_pt_id_start_at");
+
+            entity.HasIndex(x => new { x.MemberId, x.StartAt })
+                .HasDatabaseName("ix_pt_bookings_member_id_start_at");
+
+            entity.HasIndex(x => new { x.Status, x.StartAt })
+                .HasDatabaseName("ix_pt_bookings_status_start_at");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Pt)
+                .WithMany()
+                .HasForeignKey(x => x.PtId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Subscription)
+                .WithMany()
+                .HasForeignKey(x => x.SubscriptionId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<BookingStatusHistory>(entity =>
+        {
+            entity.ToTable("booking_status_history");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.BookingId)
+                .HasColumnName("booking_id")
+                .IsRequired();
+
+            entity.Property(x => x.FromStatus)
+                .HasColumnName("from_status")
+                .HasConversion<string>()
+                .HasMaxLength(40);
+
+            entity.Property(x => x.ToStatus)
+                .HasColumnName("to_status")
+                .HasConversion<string>()
+                .HasMaxLength(40)
+                .IsRequired();
+
+            entity.Property(x => x.ActorId)
+                .HasColumnName("actor_id");
+
+            entity.Property(x => x.Note)
+                .HasColumnName("note")
+                .HasMaxLength(500);
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.BookingId, x.CreatedAt })
+                .HasDatabaseName("ix_booking_status_history_booking_id_created_at");
+
+            entity.HasOne(x => x.Booking)
+                .WithMany()
+                .HasForeignKey(x => x.BookingId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

@@ -186,6 +186,11 @@ public static class DependencyInjection
         services.AddScoped<ISubscriptionActionService, SubscriptionActionService>();
         services.AddScoped<ICheckinService, CheckinService>();
         services.AddSingleton<ICheckinTokenStore, RedisCheckinTokenStore>();
+        services.AddScoped<IPtAvailabilityService, PtAvailabilityService>();
+        services.AddScoped<IPtBookingService, PtBookingService>();
+        services.AddScoped<IMemberLockHook, PtBookingMemberLockHook>();
+        services.AddScoped<ISubscriptionFreezeHook, PtBookingFreezeHook>();
+        services.AddScoped<BookingBackgroundJobs>();
         services.AddScoped<IVnPayQueryClient, HttpVnPayQueryClient>();
         services.AddScoped<VnPayBackgroundJobs>();
         services.AddScoped<IUserLockCache, UserLockCache>();

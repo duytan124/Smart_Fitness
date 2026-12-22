@@ -175,6 +175,10 @@ if (DependencyInjection.IsHangfireEnabled(app.Configuration, app.Environment))
             "VnPayQueryDrJob",
             job => job.QueryPendingVnPayOrdersAsync(CancellationToken.None),
             "*/5 * * * *");
+        recurringJobManager.AddOrUpdate<BookingBackgroundJobs>(
+            "ExpireUnapprovedBookingsJob",
+            job => job.ExpireUnapprovedBookingsAsync(CancellationToken.None),
+            "*/10 * * * *");
     }
     catch (Exception ex)
     {

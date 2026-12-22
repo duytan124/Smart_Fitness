@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   Activity,
+  CalendarDays,
   Download,
   RefreshCw,
   Server,
@@ -35,6 +36,10 @@ const description = computed<string>(() =>
   typeof route.meta.description === 'string'
     ? route.meta.description
     : 'Khung giao diện M0 đã sẵn sàng. Các chức năng nghiệp vụ sẽ được bổ sung ở các giai đoạn tiếp theo.',
+)
+
+const isMemberShortcutVisible = computed<boolean>(
+  () => route.path === '/member' || route.path === '/member/workouts',
 )
 
 const apiBaseUrl = getApiBaseUrl()
@@ -99,6 +104,12 @@ async function onProbeHealth(): Promise<void> {
           <UiButton size="mobile" :disabled="probing" @click="onProbeHealth">
             <RefreshCw :class="['h-4.5 w-4.5', probing && 'animate-spin']" aria-hidden="true" />
             <span>{{ probing ? 'Đang kiểm tra...' : 'Kiểm tra kết nối máy chủ' }}</span>
+          </UiButton>
+          <UiButton v-if="isMemberShortcutVisible" as-child variant="outline" size="mobile">
+            <RouterLink to="/member/bookings">
+              <CalendarDays class="h-4.5 w-4.5 text-emerald-600" aria-hidden="true" />
+              <span>Đặt lịch PT 120 phút</span>
+            </RouterLink>
           </UiButton>
           <UiButton as-child variant="outline" size="mobile">
             <RouterLink to="/install">
