@@ -98,8 +98,13 @@ public static class DependencyInjection
         var jwtOptions = ResolveJwtOptions(configuration, environment);
         services.AddSingleton(jwtOptions);
 
+        services.AddMemoryCache();
+
         services.AddScoped<IEventLogService, EventLogService>();
         services.AddScoped<ISubscriptionGateService, DefaultSubscriptionGateService>();
+        services.AddScoped<IUserLockCache, UserLockCache>();
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IMemberAccountService, MemberAccountService>();
         services.AddSingleton<IJwtTokenService, JwtTokenService>();
         services.AddSingleton<IEmailSender, ConsoleEmailSender>();
         services.AddSingleton<IFileStorage, MinioFileStorage>();

@@ -5,15 +5,17 @@ import {
   Download,
   Dumbbell,
   Home,
+  LogOut,
   MessageSquare,
   Users,
   Wallet,
 } from 'lucide-vue-next'
 import { computed, type Component } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import { cn } from '@/lib/utils'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 
 interface NavItem {
   label: string
@@ -22,7 +24,14 @@ interface NavItem {
 }
 
 const route = useRoute()
+const router = useRouter()
 const appStore = useAppStore()
+const authStore = useAuthStore()
+
+async function handleLogout(): Promise<void> {
+  await authStore.logout()
+  await router.replace('/login')
+}
 
 const navItems: NavItem[] = [
   { label: 'Lịch dạy', to: '/pt/schedule', icon: CalendarDays },
@@ -98,6 +107,14 @@ function isActive(to: string): boolean {
           <Home class="h-5 w-5 shrink-0" aria-hidden="true" />
           <span>Cổng xem trước</span>
         </RouterLink>
+        <button
+          type="button"
+          class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-red-300 transition-colors hover:bg-slate-800 hover:text-red-200"
+          @click="handleLogout"
+        >
+          <LogOut class="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span>Đăng xuất</span>
+        </button>
       </div>
     </aside>
 
@@ -120,6 +137,12 @@ function isActive(to: string): boolean {
         </div>
 
         <div class="flex shrink-0 items-center gap-2">
+          <span
+            v-if="authStore.user?.fullName"
+            class="hidden max-w-40 truncate text-sm font-medium text-slate-700 lg:inline"
+          >
+            {{ authStore.user.fullName }}
+          </span>
           <UiBadge :variant="appStore.isOnline ? 'success' : 'warning'">
             {{ appStore.isOnline ? 'Trực tuyến' : 'Ngoại tuyến' }}
           </UiBadge>
@@ -131,6 +154,15 @@ function isActive(to: string): boolean {
             <Download class="h-5 w-5 text-emerald-600 md:h-4 md:w-4" aria-hidden="true" />
             <span class="hidden md:inline">Cài đặt PWA</span>
           </RouterLink>
+          <button
+            type="button"
+            class="flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-medium text-red-600 hover:bg-red-50 md:min-h-10 md:rounded-lg md:px-3"
+            aria-label="Đăng xuất"
+            @click="handleLogout"
+          >
+            <LogOut class="h-4 w-4" aria-hidden="true" />
+            <span class="hidden sm:inline">Đăng xuất</span>
+          </button>
         </div>
       </header>
 

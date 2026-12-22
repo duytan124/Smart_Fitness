@@ -1,5 +1,15 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
+import {
+  getMeApi,
+  loginApi,
+  logoutApi,
+  refreshApi,
+  registerApi,
+  type AuthResponseDto,
+  type RegisterPayload,
+  type UserInfoDto,
+} from '@/services/authApi'
 
 export const USER_ROLES = {
   Admin: 'Admin',
@@ -16,6 +26,10 @@ export interface AuthUser {
   email?: string | null
   phone?: string | null
   role: UserRole
+  isLocked?: boolean
+  lockedReason?: string | null
+  lockedAt?: string | null
+  createdAt?: string
 }
 
 interface StoredSession {
@@ -61,6 +75,21 @@ export function labelForRole(role: UserRole): string {
   }
 }
 
+function mapUserDto(dto: UserInfoDto): AuthUser {
+  const role = isValidUserRole(dto.role) ? dto.role : USER_ROLES.Member
+  return {
+    id: dto.id,
+    fullName: dto.fullName,
+    email: dto.email ?? null,
+    phone: dto.phone ?? null,
+    role,
+    isLocked: dto.isLocked,
+    lockedReason: dto.lockedReason ?? null,
+    lockedAt: dto.lockedAt ?? null,
+    createdAt: dto.createdAt,
+  }
+}
+
 function readStoredSession(): StoredSession {
   if (typeof window === 'undefined') {
     return { user: null, accessToken: null, refreshToken: null }
@@ -83,6 +112,10 @@ function readStoredSession(): StoredSession {
             email: parsedUser.email ?? null,
             phone: parsedUser.phone ?? null,
             role: parsedUser.role,
+            isLocked: parsedUser.isLocked,
+            lockedReason: parsedUser.lockedReason ?? null,
+            lockedAt: parsedUser.lockedAt ?? null,
+            createdAt: parsedUser.createdAt,
           }
         : null
 
@@ -136,6 +169,16 @@ export const useAuthStore = defineStore('auth', () => {
     })
   }
 
+  function applyAuthResponse(response: AuthResponseDto): AuthUser {
+    const mappedUser = mapUserDto(response.user)
+    setSession({
+      user: mappedUser,
+      accessToken: response.accessToken,
+      refreshToken: response.refreshToken,
+    })
+    return mappedUser
+  }
+
   function clearSession(): void {
     user.value = null
     accessToken.value = null
@@ -147,6 +190,59 @@ export const useAuthStore = defineStore('auth', () => {
     })
   }
 
+  async function login(identifier: string, password: string): Promise<AuthUser> {
+    const response = await loginApi({ identifier, password })
+    return applyAuthResponse(response)
+  }
+
+  async function register(payload: RegisterPayload): Promise<AuthUser> {
+    const response = await registerApi(payload)
+    return applyAuthResponse(response)
+  }
+
+  async function tryRefreshToken(): Promise<string | null> {
+    const currentRefreshToken = refreshToken.value
+    if (!currentRefreshToken) {
+      clearSession()
+      return null
+    }
+    try {
+      const response = await refreshApi(currentRefreshToken)
+      applyAuthResponse(response)
+      return response.accessToken
+    } catch {
+      clearSession()
+      return null
+    }
+  }
+
+  async function fetchMe(): Promise<AuthUser | null> {
+    if (!accessToken.value) {
+      return null
+    }
+    const dto = await getMeApi()
+    const mappedUser = mapUserDto(dto)
+    setSession({
+      user: mappedUser,
+      accessToken: accessToken.value,
+      refreshToken: refreshToken.value,
+    })
+    return mappedUser
+  }
+
+  async function logout(): Promise<void> {
+    const tokenToRevoke = refreshToken.value
+    try {
+      if (tokenToRevoke) {
+        await logoutApi(tokenToRevoke)
+      }
+    } catch {
+      // Luôn xóa phiên cục bộ ngay cả khi máy chủ không phản hồi.
+    } finally {
+      clearSession()
+    }
+  }
+
   return {
     user,
     accessToken,
@@ -156,5 +252,10 @@ export const useAuthStore = defineStore('auth', () => {
     homeRouteForRole,
     setSession,
     clearSession,
+    login,
+    register,
+    tryRefreshToken,
+    fetchMe,
+    logout,
   }
 })

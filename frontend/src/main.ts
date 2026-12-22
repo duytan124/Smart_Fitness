@@ -4,7 +4,7 @@ import './style.css'
 import App from './App.vue'
 import { initPwaListeners, registerServiceWorker } from './platform/pwa'
 import router from './router'
-import { setAccessTokenGetter } from './services/api'
+import { setAccessTokenGetter, setRefreshHandler } from './services/api'
 import { useAppStore } from './stores/app'
 import { useAuthStore } from './stores/auth'
 
@@ -15,6 +15,7 @@ app.use(pinia)
 
 const authStore = useAuthStore(pinia)
 setAccessTokenGetter(() => authStore.accessToken)
+setRefreshHandler(() => authStore.tryRefreshToken())
 
 const appStore = useAppStore(pinia)
 appStore.initNetworkListeners()

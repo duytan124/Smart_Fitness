@@ -5,6 +5,7 @@ import {
   Download,
   Home,
   LayoutDashboard,
+  LogOut,
   Menu,
   PauseCircle,
   QrCode,
@@ -12,11 +13,12 @@ import {
   X,
 } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref, type Component } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import { cn } from '@/lib/utils'
 import { formatDateVi, formatTimeVi } from '@/platform/format'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 
 interface NavItem {
   label: string
@@ -26,8 +28,16 @@ interface NavItem {
 }
 
 const route = useRoute()
+const router = useRouter()
 const appStore = useAppStore()
+const authStore = useAuthStore()
 const mobileMenuOpen = ref(false)
+
+async function handleLogout(): Promise<void> {
+  mobileMenuOpen.value = false
+  await authStore.logout()
+  await router.replace('/login')
+}
 const now = ref(new Date())
 let clockTimer: ReturnType<typeof setInterval> | null = null
 
@@ -123,6 +133,14 @@ onUnmounted(() => {
           <Home class="h-5 w-5 shrink-0" aria-hidden="true" />
           <span>Cổng xem trước</span>
         </RouterLink>
+        <button
+          type="button"
+          class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
+          @click="handleLogout"
+        >
+          <LogOut class="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span>Đăng xuất</span>
+        </button>
       </div>
     </aside>
 
@@ -188,6 +206,14 @@ onUnmounted(() => {
             <Home class="h-5 w-5 shrink-0" aria-hidden="true" />
             <span>Cổng xem trước</span>
           </RouterLink>
+          <button
+            type="button"
+            class="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-red-600 hover:bg-red-50"
+            @click="handleLogout"
+          >
+            <LogOut class="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span>Đăng xuất</span>
+          </button>
         </div>
       </aside>
     </div>
@@ -215,6 +241,12 @@ onUnmounted(() => {
         </div>
 
         <div class="flex shrink-0 items-center gap-2.5">
+          <span
+            v-if="authStore.user?.fullName"
+            class="hidden max-w-44 truncate text-sm font-medium text-slate-700 md:inline"
+          >
+            {{ authStore.user.fullName }}
+          </span>
           <UiBadge :variant="appStore.isOnline ? 'success' : 'warning'">
             {{ appStore.isOnline ? 'Sẵn sàng quét' : 'Ngoại tuyến' }}
           </UiBadge>
@@ -225,6 +257,14 @@ onUnmounted(() => {
             <Download class="h-4 w-4 text-emerald-600" aria-hidden="true" />
             <span>Cài đặt PWA</span>
           </RouterLink>
+          <button
+            type="button"
+            class="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
+            @click="handleLogout"
+          >
+            <LogOut class="h-4 w-4" aria-hidden="true" />
+            <span class="hidden sm:inline">Đăng xuất</span>
+          </button>
         </div>
       </header>
 
