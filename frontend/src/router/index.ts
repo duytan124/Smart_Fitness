@@ -20,6 +20,8 @@ import StaffFreezeView from '@/modules/m2-billing/StaffFreezeView.vue'
 import StaffReconciliationView from '@/modules/m2-billing/StaffReconciliationView.vue'
 import MemberCheckinView from '@/modules/m3-checkin/MemberCheckinView.vue'
 import StaffCheckinView from '@/modules/m3-checkin/StaffCheckinView.vue'
+import MemberBookingView from '@/modules/m4-booking/MemberBookingView.vue'
+import PtScheduleView from '@/modules/m4-booking/PtScheduleView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
 
 declare module 'vue-router' {
@@ -244,11 +246,11 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'schedule',
         name: 'pt-schedule',
-        component: RoleDashboardPlaceholderView,
+        component: PtScheduleView,
         meta: {
           title: 'Lịch dạy',
           roleLabel: 'Huấn luyện viên (PT)',
-          description: 'Quản lý khung rảnh hàng tuần, xác nhận ca dạy và xử lý vắng mặt (M4).',
+          description: 'Quản lý khung rảnh hàng tuần, khung bận đột xuất và duyệt ca dạy 120 phút (M4).',
         },
       },
       {
@@ -365,6 +367,17 @@ const routes: RouteRecordRaw[] = [
           roleLabel: 'Hội viên (Member)',
           description:
             'Xem gói hội viên/PT hiện tại, lịch sử đăng ký, danh sách gói đang mở bán và áp thử mã khuyến mãi.',
+        },
+      },
+      {
+        path: 'bookings',
+        name: 'member-bookings',
+        component: MemberBookingView,
+        meta: {
+          title: 'Đặt lịch PT',
+          roleLabel: 'Hội viên (Member)',
+          description:
+            'Xem lịch trống của huấn luyện viên phụ trách và đặt buổi tập PT cố định 120 phút (M4).',
         },
       },
     ],

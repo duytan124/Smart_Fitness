@@ -88,6 +88,49 @@ namespace SmartFitness.Infra.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.BookingStatusHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<Guid>("BookingId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("booking_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("FromStatus")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("from_status");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("ToStatus")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("to_status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookingId", "CreatedAt")
+                        .HasDatabaseName("ix_booking_status_history_booking_id_created_at");
+
+                    b.ToTable("booking_status_history", (string)null);
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.CheckinLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -704,6 +747,149 @@ namespace SmartFitness.Infra.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.PtBlockedSlot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("EndAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("end_at");
+
+                    b.Property<Guid>("PtId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pt_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("StartAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("start_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PtId", "StartAt")
+                        .HasDatabaseName("ix_pt_blocked_slots_pt_id_start_at");
+
+                    b.ToTable("pt_blocked_slots", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_pt_blocked_slots_end_after_start", "end_at > start_at");
+                        });
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.PtBooking", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AdminResolutionNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("admin_resolution_note");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cancel_reason");
+
+                    b.Property<Guid?>("CancelledByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cancelled_by_user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DisputeDeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("dispute_deadline_at");
+
+                    b.Property<string>("DisputeReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("dispute_reason");
+
+                    b.Property<DateTimeOffset>("EndAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("end_at");
+
+                    b.Property<bool>("HoldSessionActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("hold_session_active");
+
+                    b.Property<DateTimeOffset?>("MemberConfirmDeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("member_confirm_deadline_at");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<DateTimeOffset?>("PtCompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pt_completed_at");
+
+                    b.Property<Guid>("PtId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pt_id");
+
+                    b.Property<decimal>("SessionRateSnapshotVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("session_rate_snapshot_vnd");
+
+                    b.Property<DateTimeOffset>("StartAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("start_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("SubscriptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subscription_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubscriptionId");
+
+                    b.HasIndex("MemberId", "StartAt")
+                        .HasDatabaseName("ix_pt_bookings_member_id_start_at");
+
+                    b.HasIndex("PtId", "StartAt")
+                        .HasDatabaseName("ix_pt_bookings_pt_id_start_at");
+
+                    b.HasIndex("Status", "StartAt")
+                        .HasDatabaseName("ix_pt_bookings_status_start_at");
+
+                    b.ToTable("pt_bookings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_pt_bookings_end_after_start", "end_at > start_at");
+
+                            t.HasCheckConstraint("ck_pt_bookings_session_rate_non_negative", "session_rate_snapshot_vnd >= 0");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.PtPackage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -880,6 +1066,56 @@ namespace SmartFitness.Infra.Migrations
                         .HasDatabaseName("ix_pt_reassignments_subscription_id");
 
                     b.ToTable("pt_reassignments", (string)null);
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.PtWeeklyAvailability", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DayOfWeek")
+                        .HasColumnType("integer")
+                        .HasColumnName("day_of_week");
+
+                    b.Property<TimeOnly>("EndTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("end_time");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid>("PtId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pt_id");
+
+                    b.Property<TimeOnly>("StartTime")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("start_time");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PtId", "DayOfWeek")
+                        .HasDatabaseName("ix_pt_weekly_availabilities_pt_id_day_of_week");
+
+                    b.ToTable("pt_weekly_availabilities", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_pt_weekly_availabilities_day_of_week", "day_of_week >= 0 AND day_of_week <= 6");
+
+                            t.HasCheckConstraint("ck_pt_weekly_availabilities_end_after_start", "end_time > start_time");
+                        });
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.RefreshToken", b =>
@@ -1185,6 +1421,17 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("Member");
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.BookingStatusHistory", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.PtBooking", "Booking")
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.CheckinLog", b =>
                 {
                     b.HasOne("SmartFitness.Core.Entities.User", "Member")
@@ -1279,6 +1526,44 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.PtBlockedSlot", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Pt")
+                        .WithMany()
+                        .HasForeignKey("PtId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Pt");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.PtBooking", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.User", "Pt")
+                        .WithMany()
+                        .HasForeignKey("PtId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.Subscription", "Subscription")
+                        .WithMany()
+                        .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Member");
+
+                    b.Navigation("Pt");
+
+                    b.Navigation("Subscription");
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.PtProfile", b =>
                 {
                     b.HasOne("SmartFitness.Core.Entities.User", "User")
@@ -1299,6 +1584,17 @@ namespace SmartFitness.Infra.Migrations
                         .IsRequired();
 
                     b.Navigation("Subscription");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.PtWeeklyAvailability", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Pt")
+                        .WithMany()
+                        .HasForeignKey("PtId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Pt");
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.RefreshToken", b =>
