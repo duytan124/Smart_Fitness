@@ -48,6 +48,9 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<AiChatMessage> AiChatMessages => Set<AiChatMessage>();
     public DbSet<DirectChatThread> DirectChatThreads => Set<DirectChatThread>();
     public DbSet<DirectChatMessage> DirectChatMessages => Set<DirectChatMessage>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<PushSubscriptionRecord> PushSubscriptionRecords => Set<PushSubscriptionRecord>();
+    public DbSet<RetentionDispatchLog> RetentionDispatchLogs => Set<RetentionDispatchLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -2808,6 +2811,163 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
                 .WithMany()
                 .HasForeignKey(x => x.SenderId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Notification>(entity =>
+        {
+            entity.ToTable("notifications");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id")
+                .UseIdentityByDefaultColumn();
+
+            entity.Property(x => x.UserId)
+                .HasColumnName("user_id")
+                .IsRequired();
+
+            entity.Property(x => x.Type)
+                .HasColumnName("type")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.Title)
+                .HasColumnName("title")
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(x => x.Body)
+                .HasColumnName("body")
+                .HasMaxLength(1000)
+                .IsRequired();
+
+            entity.Property(x => x.DeepLink)
+                .HasColumnName("deep_link")
+                .HasMaxLength(300);
+
+            entity.Property(x => x.DedupeKey)
+                .HasColumnName("dedupe_key")
+                .HasMaxLength(128);
+
+            entity.Property(x => x.IsRead)
+                .HasColumnName("is_read")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.ReadAt)
+                .HasColumnName("read_at");
+
+            entity.Property(x => x.ExpiresAt)
+                .HasColumnName("expires_at")
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.DedupeKey)
+                .IsUnique()
+                .HasFilter("dedupe_key IS NOT NULL")
+                .HasDatabaseName("ix_notifications_dedupe_key");
+
+            entity.HasIndex(x => new { x.UserId, x.IsRead, x.CreatedAt })
+                .IsDescending(false, false, true)
+                .HasDatabaseName("ix_notifications_user_id_is_read_created_at");
+
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PushSubscriptionRecord>(entity =>
+        {
+            entity.ToTable("push_subscriptions");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.UserId)
+                .HasColumnName("user_id")
+                .IsRequired();
+
+            entity.Property(x => x.Endpoint)
+                .HasColumnName("endpoint")
+                .HasMaxLength(1000)
+                .IsRequired();
+
+            entity.Property(x => x.P256dh)
+                .HasColumnName("p256dh")
+                .HasMaxLength(256)
+                .IsRequired();
+
+            entity.Property(x => x.Auth)
+                .HasColumnName("auth")
+                .HasMaxLength(128)
+                .IsRequired();
+
+            entity.Property(x => x.UserAgent)
+                .HasColumnName("user_agent")
+                .HasMaxLength(300);
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.Endpoint)
+                .IsUnique()
+                .HasDatabaseName("ix_push_subscriptions_endpoint");
+
+            entity.HasIndex(x => x.UserId)
+                .HasDatabaseName("ix_push_subscriptions_user_id");
+
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RetentionDispatchLog>(entity =>
+        {
+            entity.ToTable("retention_dispatch_logs");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.DispatchedAt)
+                .HasColumnName("dispatched_at")
+                .IsRequired();
+
+            entity.Property(x => x.Channel)
+                .HasColumnName("channel")
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.ApprovedByUserId)
+                .HasColumnName("approved_by_user_id");
+
+            entity.Property(x => x.Note)
+                .HasColumnName("note")
+                .HasMaxLength(500);
+
+            entity.HasIndex(x => new { x.MemberId, x.DispatchedAt })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_retention_dispatch_logs_member_id_dispatched_at");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }
