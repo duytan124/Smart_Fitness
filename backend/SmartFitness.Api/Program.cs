@@ -176,6 +176,34 @@ if (args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
     }
 }
 
+if (args.Contains("--seed-demo", StringComparer.OrdinalIgnoreCase))
+{
+    try
+    {
+        await DemoScenarioSeeder.SeedAsync(app.Services, app.Logger);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(
+            ex,
+            "Không thể khởi tạo dữ liệu kịch bản demo khi khởi động (bỏ qua nếu CSDL chưa sẵn sàng).");
+    }
+}
+
+if (args.Contains("--seed-perf", StringComparer.OrdinalIgnoreCase))
+{
+    try
+    {
+        await PerfBenchmarkSeeder.SeedAsync(app.Services, app.Logger);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(
+            ex,
+            "Không thể khởi tạo dữ liệu kiểm thử hiệu năng (perf) khi khởi động (bỏ qua nếu CSDL chưa sẵn sàng).");
+    }
+}
+
 if (DependencyInjection.IsHangfireEnabled(app.Configuration, app.Environment))
 {
     app.UseHangfireDashboard("/hangfire", new DashboardOptions
