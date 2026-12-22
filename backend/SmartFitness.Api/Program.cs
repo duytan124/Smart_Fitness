@@ -17,6 +17,8 @@ using SmartFitness.Infra;
 using SmartFitness.Infra.BackgroundJobs;
 using SmartFitness.Infra.Persistence;
 
+LoadDotEnvFiles();
+
 var builder = WebApplication.CreateBuilder(args);
 
 var errorJsonOptions = new JsonSerializerOptions
@@ -295,6 +297,54 @@ static string[] ResolveAllowedOrigins(IConfiguration configuration)
     }
 
     return [];
+}
+
+static void LoadDotEnvFiles()
+{
+    var currentDir = Directory.GetCurrentDirectory();
+    var candidates = new[]
+    {
+        Path.Combine(currentDir, "backend", ".env"),
+        Path.Combine(currentDir, ".env"),
+        Path.Combine(AppContext.BaseDirectory, ".env")
+    };
+
+    foreach (var filePath in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+    {
+        if (!File.Exists(filePath))
+        {
+            continue;
+        }
+
+        foreach (var rawLine in File.ReadAllLines(filePath))
+        {
+            var line = rawLine.Trim();
+            if (line.Length == 0 || line.StartsWith('#'))
+            {
+                continue;
+            }
+
+            var separatorIndex = line.IndexOf('=');
+            if (separatorIndex <= 0)
+            {
+                continue;
+            }
+
+            var key = line[..separatorIndex].Trim();
+            var value = line[(separatorIndex + 1)..].Trim();
+            if (value.Length >= 2 &&
+                ((value.StartsWith('"') && value.EndsWith('"')) ||
+                 (value.StartsWith('\'') && value.EndsWith('\''))))
+            {
+                value = value[1..^1];
+            }
+
+            if (!string.IsNullOrEmpty(key) && Environment.GetEnvironmentVariable(key) is null)
+            {
+                Environment.SetEnvironmentVariable(key, value);
+            }
+        }
+    }
 }
 
 public partial class Program { }

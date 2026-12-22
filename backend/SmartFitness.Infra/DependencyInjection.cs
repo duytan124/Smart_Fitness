@@ -191,13 +191,41 @@ public static class DependencyInjection
         };
     }
 
+    private const string DevFallbackPostgresConnection =
+        "Host=localhost;Port=5432;Database=smart_fitness;Username=postgres;Password=password123";
+
+    public static string ResolveDefaultConnectionString(
+        IConfiguration configuration,
+        IHostEnvironment environment)
+    {
+        var configured = configuration.GetConnectionString("DefaultConnection");
+        var isDevOrTesting = environment.IsDevelopment() || environment.IsEnvironment("Testing");
+
+        if (string.IsNullOrWhiteSpace(configured))
+        {
+            return isDevOrTesting
+                ? DevFallbackPostgresConnection
+                : throw new InvalidOperationException(
+                    "ConnectionStrings:DefaultConnection chưa được cấu hình trong môi trường Production.");
+        }
+
+        if (configured.Contains("Password=CHANGE_ME", StringComparison.OrdinalIgnoreCase))
+        {
+            return isDevOrTesting
+                ? configured.Replace("Password=CHANGE_ME", "Password=password123", StringComparison.OrdinalIgnoreCase)
+                : throw new InvalidOperationException(
+                    "ConnectionStrings:DefaultConnection vẫn chứa giá trị mẫu CHANGE_ME trong môi trường Production.");
+        }
+
+        return configured;
+    }
+
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration,
         IHostEnvironment environment)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? "Host=localhost;Port=5432;Database=smart_fitness;Username=postgres;Password=password123";
+        var connectionString = ResolveDefaultConnectionString(configuration, environment);
 
         if (!environment.IsEnvironment("Testing"))
         {

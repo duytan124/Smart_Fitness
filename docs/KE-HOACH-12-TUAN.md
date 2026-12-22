@@ -64,7 +64,7 @@
 | **Frontend / PWA** | Vue 3.5, TypeScript, Vite 8, `vue-router`, `pinia`, **Tailwind CSS v4** (`@tailwindcss/vite`), **shadcn-vue** (Reka UI) + `lucide-vue-next`, `vite-plugin-pwa` (Workbox), `@microsoft/signalr`, `idb` | 1 codebase hợp nhất 4 role; shadcn-vue tối ưu bundle cho FCP `< 2,5s` và nút bấm mobile `≥ 48×48 dp` |
 | **Backend Core** | ASP.NET Core 10 LTS, EF Core 10 + Npgsql (PostgreSQL 16), StackExchange.Redis (Redis 7), SignalR, JWT Bearer + BCrypt, **Hangfire.PostgreSql**, MinIO SDK / AWSSDK.S3, ClosedXML (xuất `.xlsx`), WebPush (VAPID), xUnit | Giữ đúng scaffold sẵn có; Hangfire quản lý cron bền vững; SignalR đáp ứng chat `< 500ms` |
 | **AI / ML Service** | Python FastAPI, `python-docx`, `pypdf`, `google-genai` (hoặc httpx REST gọi Gemini qua Proxy), `lightgbm` + `shap` (chỉ bật khi đạt gate TBD-05), `pytest` | Chỉ giao tiếp nội bộ qua `X-Internal-Key`, không mở thẳng ra internet |
-| **Hạ tầng & Demo** | Docker Compose (`postgres:16-alpine`, `redis:7-alpine`, `minio/minio`), Cloudflare Tunnel / ngrok (HTTPS public cho PWA + Camera + VNPay IPN) | Chi phí 0 đồng, tái lập môi trường bằng 1 lệnh |
+| **Hạ tầng & Demo** | Docker Compose (`postgres:16-alpine`, `redis:7-alpine`, `cgr.dev/chainguard/minio:latest`), Cloudflare Tunnel / ngrok (HTTPS public cho PWA + Camera + VNPay IPN) | Chi phí 0 đồng, tái lập môi trường bằng 1 lệnh |
 | **Khuôn mặt (P1)** | On-device (`@vladmandic/face-api` / MediaPipe FaceLandmarker) + liveness EAR; chỉ gửi vector mã hóa AES-256-GCM lên backend | Tách sang Phase mở rộng P1 để đảm bảo đường găng 12 tuần |
 
 ### 1.3 Cấu trúc thư mục Monorepo

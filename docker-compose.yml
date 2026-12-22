@@ -33,7 +33,8 @@ services:
       retries: 5
 
   minio:
-    image: minio/minio:latest
+    # Chainguard MinIO image public thay thế minio/minio:latest đã gỡ khỏi Docker Hub
+    image: cgr.dev/chainguard/minio:latest
     container_name: smart_fitness_minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
