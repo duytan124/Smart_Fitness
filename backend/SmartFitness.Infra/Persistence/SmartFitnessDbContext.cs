@@ -39,6 +39,8 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<AiExtractUsage> AiExtractUsages => Set<AiExtractUsage>();
     public DbSet<WorkoutSession> WorkoutSessions => Set<WorkoutSession>();
     public DbSet<WorkoutSet> WorkoutSets => Set<WorkoutSet>();
+    public DbSet<DailyNutritionTarget> DailyNutritionTargets => Set<DailyNutritionTarget>();
+    public DbSet<DailyIntakeLog> DailyIntakeLogs => Set<DailyIntakeLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -2240,6 +2242,176 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
                 .WithMany()
                 .HasForeignKey(x => x.SubstitutedFromExerciseId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<DailyNutritionTarget>(entity =>
+        {
+            entity.ToTable("daily_nutrition_targets", table =>
+            {
+                table.HasCheckConstraint("ck_daily_nutrition_targets_water_positive", "water_ml > 0");
+                table.HasCheckConstraint("ck_daily_nutrition_targets_pal_positive", "pal > 0");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.TargetDate)
+                .HasColumnName("target_date")
+                .IsRequired();
+
+            entity.Property(x => x.IsTrainingDay)
+                .HasColumnName("is_training_day")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.IsUnder18)
+                .HasColumnName("is_under_18")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.Pal)
+                .HasColumnName("pal")
+                .HasPrecision(4, 2)
+                .IsRequired();
+
+            entity.Property(x => x.GoalSnapshot)
+                .HasColumnName("goal_snapshot")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.TargetKcal)
+                .HasColumnName("target_kcal")
+                .HasPrecision(8, 2);
+
+            entity.Property(x => x.ProteinG)
+                .HasColumnName("protein_g")
+                .HasPrecision(7, 2);
+
+            entity.Property(x => x.CarbG)
+                .HasColumnName("carb_g")
+                .HasPrecision(7, 2);
+
+            entity.Property(x => x.FatG)
+                .HasColumnName("fat_g")
+                .HasPrecision(7, 2);
+
+            entity.Property(x => x.WaterMl)
+                .HasColumnName("water_ml")
+                .IsRequired();
+
+            entity.Property(x => x.BmiAdjustedClampApplied)
+                .HasColumnName("bmi_adjusted_clamp_applied")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.FormulaVersion)
+                .HasColumnName("formula_version")
+                .HasMaxLength(64)
+                .IsRequired();
+
+            entity.Property(x => x.SourcesJson)
+                .HasColumnName("sources_json")
+                .HasColumnType("jsonb")
+                .HasDefaultValue("[]")
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.MemberId, x.TargetDate })
+                .IsUnique()
+                .HasDatabaseName("ix_daily_nutrition_targets_member_id_target_date");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DailyIntakeLog>(entity =>
+        {
+            entity.ToTable("daily_intake_logs", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_daily_intake_logs_servings_range",
+                    "servings > 0 AND servings <= 20");
+                table.HasCheckConstraint(
+                    "ck_daily_intake_logs_macros_non_negative",
+                    "kcal >= 0 AND protein_g >= 0 AND carb_g >= 0 AND fat_g >= 0");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.LogDate)
+                .HasColumnName("log_date")
+                .IsRequired();
+
+            entity.Property(x => x.MealType)
+                .HasColumnName("meal_type")
+                .HasConversion<string>()
+                .HasMaxLength(24)
+                .IsRequired();
+
+            entity.Property(x => x.FoodItemId)
+                .HasColumnName("food_item_id")
+                .IsRequired();
+
+            entity.Property(x => x.Servings)
+                .HasColumnName("servings")
+                .HasPrecision(6, 2)
+                .IsRequired();
+
+            entity.Property(x => x.Kcal)
+                .HasColumnName("kcal")
+                .HasPrecision(8, 2)
+                .IsRequired();
+
+            entity.Property(x => x.ProteinG)
+                .HasColumnName("protein_g")
+                .HasPrecision(7, 2)
+                .IsRequired();
+
+            entity.Property(x => x.CarbG)
+                .HasColumnName("carb_g")
+                .HasPrecision(7, 2)
+                .IsRequired();
+
+            entity.Property(x => x.FatG)
+                .HasColumnName("fat_g")
+                .HasPrecision(7, 2)
+                .IsRequired();
+
+            entity.Property(x => x.LoggedAt)
+                .HasColumnName("logged_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.MemberId, x.LogDate })
+                .HasDatabaseName("ix_daily_intake_logs_member_id_log_date");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.FoodItem)
+                .WithMany()
+                .HasForeignKey(x => x.FoodItemId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

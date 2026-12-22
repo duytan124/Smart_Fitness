@@ -227,6 +227,7 @@ public static class DependencyInjection
         services.AddScoped<IAiExtractClient, HttpAiExtractClient>();
         services.AddScoped<IWorkoutPlanService, WorkoutPlanService>();
         services.AddScoped<IWorkoutSessionService, WorkoutSessionService>();
+        services.AddScoped<INutritionService, NutritionService>();
         services.AddScoped<IMemberLockHook, PtBookingMemberLockHook>();
         services.AddScoped<ISubscriptionFreezeHook, PtBookingFreezeHook>();
         services.AddScoped<BookingBackgroundJobs>();
