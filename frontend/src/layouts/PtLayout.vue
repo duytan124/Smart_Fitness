@@ -12,6 +12,7 @@ import {
 } from 'lucide-vue-next'
 import { computed, type Component } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import NotificationBell from '@/components/NotificationBell.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import { cn } from '@/lib/utils'
 import { useAppStore } from '@/stores/app'
@@ -146,6 +147,7 @@ function isActive(to: string): boolean {
           <UiBadge :variant="appStore.isOnline ? 'success' : 'warning'">
             {{ appStore.isOnline ? 'Trực tuyến' : 'Ngoại tuyến' }}
           </UiBadge>
+          <NotificationBell />
           <RouterLink
             to="/install"
             class="flex min-h-12 min-w-12 items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 md:min-h-10 md:min-w-0 md:gap-2 md:border md:border-slate-200 md:px-3 md:text-sm md:font-medium"

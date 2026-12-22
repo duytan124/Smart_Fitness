@@ -14,6 +14,7 @@ import {
 } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref, type Component } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import NotificationBell from '@/components/NotificationBell.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import { cn } from '@/lib/utils'
 import { formatDateVi, formatTimeVi } from '@/platform/format'
@@ -250,6 +251,7 @@ onUnmounted(() => {
           <UiBadge :variant="appStore.isOnline ? 'success' : 'warning'">
             {{ appStore.isOnline ? 'Sẵn sàng quét' : 'Ngoại tuyến' }}
           </UiBadge>
+          <NotificationBell />
           <RouterLink
             to="/install"
             class="hidden min-h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 sm:inline-flex"

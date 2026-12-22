@@ -293,6 +293,10 @@ public static class DependencyInjection
         services.AddScoped<IAiChatbotService, AiChatbotService>();
         services.TryAddSingleton<IChatRealtimeNotifier, NullChatRealtimeNotifier>();
         services.AddScoped<IDirectChatService, DirectChatService>();
+        services.TryAddSingleton<INotificationRealtimeNotifier, NullNotificationRealtimeNotifier>();
+        services.AddSingleton<IWebPushClient, NoOpWebPushClient>();
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<MaintenanceBackgroundJobs>();
         services.AddScoped<IWorkoutPlanService, WorkoutPlanService>();
         services.AddScoped<IWorkoutSessionService, WorkoutSessionService>();
         services.AddScoped<INutritionService, NutritionService>();

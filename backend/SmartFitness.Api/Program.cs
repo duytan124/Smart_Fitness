@@ -37,6 +37,7 @@ builder.Services.AddSignalR();
 
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
 builder.Services.AddSingleton<IChatRealtimeNotifier, SignalRChatRealtimeNotifier>();
+builder.Services.AddSingleton<INotificationRealtimeNotifier, SignalRNotificationRealtimeNotifier>();
 
 var allowedOrigins = ResolveAllowedOrigins(builder.Configuration);
 builder.Services.AddCors(options =>
@@ -197,10 +198,31 @@ if (DependencyInjection.IsHangfireEnabled(app.Configuration, app.Environment))
             "ExpireUnapprovedBookingsJob",
             job => job.ExpireUnapprovedBookingsAsync(CancellationToken.None),
             "*/10 * * * *");
+        var vnJobOptions = new RecurringJobOptions { TimeZone = VietnamTime.TimeZone };
         recurringJobManager.AddOrUpdate<BookingBackgroundJobs>(
             "AutoCompleteBookings24hJob",
             job => job.AutoCompleteBookings24hAsync(CancellationToken.None),
             "*/10 * * * *");
+        recurringJobManager.AddOrUpdate<MaintenanceBackgroundJobs>(
+            "PtRemindersJob",
+            job => job.SendPtRemindersAsync(CancellationToken.None),
+            "*/15 * * * *",
+            vnJobOptions);
+        recurringJobManager.AddOrUpdate<MaintenanceBackgroundJobs>(
+            "ExpiringSubscriptionRemindersJob",
+            job => job.SendExpiringSubscriptionRemindersAsync(CancellationToken.None),
+            "0 8 * * *",
+            vnJobOptions);
+        recurringJobManager.AddOrUpdate<MaintenanceBackgroundJobs>(
+            "SubscriptionLifecycleDailyJob",
+            job => job.RunSubscriptionLifecycleDailyAsync(CancellationToken.None),
+            "5 0 * * *",
+            vnJobOptions);
+        recurringJobManager.AddOrUpdate<MaintenanceBackgroundJobs>(
+            "NotificationCleanupJob",
+            job => job.CleanupNotificationsAsync(CancellationToken.None),
+            "0 3 * * *",
+            vnJobOptions);
     }
     catch (Exception ex)
     {
@@ -213,6 +235,7 @@ if (DependencyInjection.IsHangfireEnabled(app.Configuration, app.Environment))
 app.MapControllers();
 app.MapHub<SystemHub>("/hubs/system");
 app.MapHub<ChatHub>("/hubs/chat");
+app.MapHub<NotificationsHub>("/hubs/notifications");
 
 app.Run();
 
