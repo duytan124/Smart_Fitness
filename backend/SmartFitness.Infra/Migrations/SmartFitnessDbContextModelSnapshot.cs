@@ -195,6 +195,57 @@ namespace SmartFitness.Infra.Migrations
                     b.ToTable("checkin_logs", (string)null);
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.EquipmentMaintenanceLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("EquipmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("equipment_id");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("StatusAfter")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status_after");
+
+                    b.Property<string>("StatusBefore")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status_before");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EquipmentId", "CreatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_equipment_maintenance_logs_equipment_id_created_at");
+
+                    b.ToTable("equipment_maintenance_logs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_equipment_maintenance_logs_status_after_valid", "status_after IN ('Available', 'Maintenance', 'Broken', 'Decommissioned')");
+
+                            t.HasCheckConstraint("ck_equipment_maintenance_logs_status_before_valid", "status_before IN ('Available', 'Maintenance', 'Broken', 'Decommissioned')");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.EventLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -314,6 +365,68 @@ namespace SmartFitness.Infra.Migrations
                             t.HasCheckConstraint("ck_freeze_records_actual_days_range", "actual_days >= 0 AND actual_days <= 30");
 
                             t.HasCheckConstraint("ck_freeze_records_end_on_or_after_start", "end_date >= start_date");
+                        });
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.GymEquipment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("Zone")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_gym_equipment_code");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_gym_equipment_status");
+
+                    b.HasIndex("Zone")
+                        .HasDatabaseName("ix_gym_equipment_zone");
+
+                    b.ToTable("gym_equipment", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_gym_equipment_status_valid", "status IN ('Available', 'Maintenance', 'Broken', 'Decommissioned')");
                         });
                 });
 
@@ -1660,6 +1773,17 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("Staff");
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.EquipmentMaintenanceLog", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.GymEquipment", "Equipment")
+                        .WithMany("MaintenanceLogs")
+                        .HasForeignKey("EquipmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Equipment");
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.FreezeRecord", b =>
                 {
                     b.HasOne("SmartFitness.Core.Entities.Subscription", "Subscription")
@@ -1892,6 +2016,11 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("MembershipPlan");
 
                     b.Navigation("PtPackage");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.GymEquipment", b =>
+                {
+                    b.Navigation("MaintenanceLogs");
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.PayrollPeriod", b =>

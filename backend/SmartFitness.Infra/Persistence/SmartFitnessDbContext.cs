@@ -29,6 +29,8 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<PayrollPeriod> PayrollPeriods => Set<PayrollPeriod>();
     public DbSet<PayrollLine> PayrollLines => Set<PayrollLine>();
     public DbSet<PtViolationLedger> PtViolationLedger => Set<PtViolationLedger>();
+    public DbSet<GymEquipment> GymEquipments => Set<GymEquipment>();
+    public DbSet<EquipmentMaintenanceLog> EquipmentMaintenanceLogs => Set<EquipmentMaintenanceLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1621,6 +1623,120 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
                 .WithMany()
                 .HasForeignKey(x => x.WaivedByUserId)
                 .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<GymEquipment>(entity =>
+        {
+            entity.ToTable("gym_equipment", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_gym_equipment_status_valid",
+                    "status IN ('Available', 'Maintenance', 'Broken', 'Decommissioned')");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.Code)
+                .HasColumnName("code")
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.Name)
+                .HasColumnName("name")
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(x => x.Zone)
+                .HasColumnName("zone")
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(x => x.Description)
+                .HasColumnName("description")
+                .HasMaxLength(1000);
+
+            entity.Property(x => x.Status)
+                .HasColumnName("status")
+                .HasConversion<string>()
+                .HasMaxLength(24)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.Code)
+                .IsUnique()
+                .HasDatabaseName("ix_gym_equipment_code");
+
+            entity.HasIndex(x => x.Status)
+                .HasDatabaseName("ix_gym_equipment_status");
+
+            entity.HasIndex(x => x.Zone)
+                .HasDatabaseName("ix_gym_equipment_zone");
+        });
+
+        modelBuilder.Entity<EquipmentMaintenanceLog>(entity =>
+        {
+            entity.ToTable("equipment_maintenance_logs", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_equipment_maintenance_logs_status_before_valid",
+                    "status_before IN ('Available', 'Maintenance', 'Broken', 'Decommissioned')");
+                table.HasCheckConstraint(
+                    "ck_equipment_maintenance_logs_status_after_valid",
+                    "status_after IN ('Available', 'Maintenance', 'Broken', 'Decommissioned')");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.EquipmentId)
+                .HasColumnName("equipment_id")
+                .IsRequired();
+
+            entity.Property(x => x.StatusBefore)
+                .HasColumnName("status_before")
+                .HasConversion<string>()
+                .HasMaxLength(24)
+                .IsRequired();
+
+            entity.Property(x => x.StatusAfter)
+                .HasColumnName("status_after")
+                .HasConversion<string>()
+                .HasMaxLength(24)
+                .IsRequired();
+
+            entity.Property(x => x.Note)
+                .HasColumnName("note")
+                .HasMaxLength(1000)
+                .IsRequired();
+
+            entity.Property(x => x.ActorId)
+                .HasColumnName("actor_id")
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.EquipmentId, x.CreatedAt })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_equipment_maintenance_logs_equipment_id_created_at");
+
+            entity.HasOne(x => x.Equipment)
+                .WithMany(e => e.MaintenanceLogs)
+                .HasForeignKey(x => x.EquipmentId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

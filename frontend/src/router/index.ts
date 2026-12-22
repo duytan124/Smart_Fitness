@@ -24,6 +24,7 @@ import AdminPayrollView from '@/modules/m4-booking/AdminPayrollView.vue'
 import MemberBookingView from '@/modules/m4-booking/MemberBookingView.vue'
 import PtEarningsView from '@/modules/m4-booking/PtEarningsView.vue'
 import PtScheduleView from '@/modules/m4-booking/PtScheduleView.vue'
+import AdminEquipmentView from '@/modules/m5-library/AdminEquipmentView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
 
 declare module 'vue-router' {
@@ -144,7 +145,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'equipment',
         name: 'admin-equipment',
-        component: RoleDashboardPlaceholderView,
+        component: AdminEquipmentView,
         meta: {
           title: 'Thiết bị',
           roleLabel: 'Quản trị viên (Admin)',
