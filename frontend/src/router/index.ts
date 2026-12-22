@@ -1,37 +1,39 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
-import AdminLayout from '@/layouts/AdminLayout.vue'
-import MemberLayout from '@/layouts/MemberLayout.vue'
-import PtLayout from '@/layouts/PtLayout.vue'
-import StaffLayout from '@/layouts/StaffLayout.vue'
-import InstallPwaView from '@/modules/m0-shell/InstallPwaView.vue'
-import RoleDashboardPlaceholderView from '@/modules/m0-shell/RoleDashboardPlaceholderView.vue'
-import WelcomeHubView from '@/modules/m0-shell/WelcomeHubView.vue'
-import AdminMembersView from '@/modules/m1-auth/AdminMembersView.vue'
-import ForgotPasswordView from '@/modules/m1-auth/ForgotPasswordView.vue'
-import LoginView from '@/modules/m1-auth/LoginView.vue'
-import RegisterView from '@/modules/m1-auth/RegisterView.vue'
-import AdminStaffPtView from '@/modules/m1-profiles/AdminStaffPtView.vue'
-import MemberProfileView from '@/modules/m1-profiles/MemberProfileView.vue'
-import AdminPlansView from '@/modules/m2-billing/AdminPlansView.vue'
-import MemberPlansView from '@/modules/m2-billing/MemberPlansView.vue'
-import PaymentReturnView from '@/modules/m2-billing/PaymentReturnView.vue'
-import StaffCashierView from '@/modules/m2-billing/StaffCashierView.vue'
-import StaffFreezeView from '@/modules/m2-billing/StaffFreezeView.vue'
-import StaffReconciliationView from '@/modules/m2-billing/StaffReconciliationView.vue'
-import MemberCheckinView from '@/modules/m3-checkin/MemberCheckinView.vue'
-import StaffCheckinView from '@/modules/m3-checkin/StaffCheckinView.vue'
-import AdminPayrollView from '@/modules/m4-booking/AdminPayrollView.vue'
-import MemberBookingView from '@/modules/m4-booking/MemberBookingView.vue'
-import PtEarningsView from '@/modules/m4-booking/PtEarningsView.vue'
-import PtScheduleView from '@/modules/m4-booking/PtScheduleView.vue'
-import AdminEquipmentView from '@/modules/m5-library/AdminEquipmentView.vue'
-import EquipmentScannerView from '@/modules/m5-library/EquipmentScannerView.vue'
-import MemberWorkoutPlayerView from '@/modules/m6-workout/MemberWorkoutPlayerView.vue'
-import PtWorkoutPlansView from '@/modules/m6-workout/PtWorkoutPlansView.vue'
-import DirectChatView from '@/modules/m7-ai/DirectChatView.vue'
-import MemberNutritionView from '@/modules/m7-ai/MemberNutritionView.vue'
-import AdminDashboardView from '@/modules/m8-admin/AdminDashboardView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
+
+const AdminLayout = () => import('@/layouts/AdminLayout.vue')
+const MemberLayout = () => import('@/layouts/MemberLayout.vue')
+const PtLayout = () => import('@/layouts/PtLayout.vue')
+const StaffLayout = () => import('@/layouts/StaffLayout.vue')
+const InstallPwaView = () => import('@/modules/m0-shell/InstallPwaView.vue')
+const RoleDashboardPlaceholderView = () =>
+  import('@/modules/m0-shell/RoleDashboardPlaceholderView.vue')
+const WelcomeHubView = () => import('@/modules/m0-shell/WelcomeHubView.vue')
+const AdminMembersView = () => import('@/modules/m1-auth/AdminMembersView.vue')
+const ForgotPasswordView = () => import('@/modules/m1-auth/ForgotPasswordView.vue')
+const LoginView = () => import('@/modules/m1-auth/LoginView.vue')
+const RegisterView = () => import('@/modules/m1-auth/RegisterView.vue')
+const AdminStaffPtView = () => import('@/modules/m1-profiles/AdminStaffPtView.vue')
+const MemberProfileView = () => import('@/modules/m1-profiles/MemberProfileView.vue')
+const AdminPlansView = () => import('@/modules/m2-billing/AdminPlansView.vue')
+const MemberPlansView = () => import('@/modules/m2-billing/MemberPlansView.vue')
+const PaymentReturnView = () => import('@/modules/m2-billing/PaymentReturnView.vue')
+const StaffCashierView = () => import('@/modules/m2-billing/StaffCashierView.vue')
+const StaffFreezeView = () => import('@/modules/m2-billing/StaffFreezeView.vue')
+const StaffReconciliationView = () => import('@/modules/m2-billing/StaffReconciliationView.vue')
+const MemberCheckinView = () => import('@/modules/m3-checkin/MemberCheckinView.vue')
+const StaffCheckinView = () => import('@/modules/m3-checkin/StaffCheckinView.vue')
+const AdminPayrollView = () => import('@/modules/m4-booking/AdminPayrollView.vue')
+const MemberBookingView = () => import('@/modules/m4-booking/MemberBookingView.vue')
+const PtEarningsView = () => import('@/modules/m4-booking/PtEarningsView.vue')
+const PtScheduleView = () => import('@/modules/m4-booking/PtScheduleView.vue')
+const AdminEquipmentView = () => import('@/modules/m5-library/AdminEquipmentView.vue')
+const EquipmentScannerView = () => import('@/modules/m5-library/EquipmentScannerView.vue')
+const MemberWorkoutPlayerView = () => import('@/modules/m6-workout/MemberWorkoutPlayerView.vue')
+const PtWorkoutPlansView = () => import('@/modules/m6-workout/PtWorkoutPlansView.vue')
+const DirectChatView = () => import('@/modules/m7-ai/DirectChatView.vue')
+const MemberNutritionView = () => import('@/modules/m7-ai/MemberNutritionView.vue')
+const AdminDashboardView = () => import('@/modules/m8-admin/AdminDashboardView.vue')
 
 declare module 'vue-router' {
   interface RouteMeta {
