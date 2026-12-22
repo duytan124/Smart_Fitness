@@ -21,6 +21,7 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<FreezeRecord> FreezeRecords => Set<FreezeRecord>();
     public DbSet<PtReassignment> PtReassignments => Set<PtReassignment>();
+    public DbSet<CheckinLog> CheckinLogs => Set<CheckinLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1078,6 +1079,73 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
                 .WithMany()
                 .HasForeignKey(x => x.SubscriptionId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<CheckinLog>(entity =>
+        {
+            entity.ToTable("checkin_logs");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.Method)
+                .HasColumnName("method")
+                .HasConversion<string>()
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.StaffId)
+                .HasColumnName("staff_id");
+
+            entity.Property(x => x.Status)
+                .HasColumnName("status")
+                .HasConversion<string>()
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.RejectReason)
+                .HasColumnName("reject_reason")
+                .HasMaxLength(256);
+
+            entity.Property(x => x.IsFirstCheckinToday)
+                .HasColumnName("is_first_checkin_today")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.VietnamDate)
+                .HasColumnName("vietnam_date")
+                .IsRequired();
+
+            entity.Property(x => x.CheckedInAt)
+                .HasColumnName("checked_in_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.MemberId, x.CheckedInAt })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_checkin_logs_member_id_checked_in_at");
+
+            entity.HasIndex(x => new { x.MemberId, x.VietnamDate })
+                .HasDatabaseName("ix_checkin_logs_member_id_vietnam_date");
+
+            entity.HasIndex(x => x.CheckedInAt)
+                .IsDescending()
+                .HasDatabaseName("ix_checkin_logs_checked_in_at");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Staff)
+                .WithMany()
+                .HasForeignKey(x => x.StaffId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

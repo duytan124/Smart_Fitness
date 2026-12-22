@@ -88,6 +88,70 @@ namespace SmartFitness.Infra.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.CheckinLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CheckedInAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_in_at");
+
+                    b.Property<bool>("IsFirstCheckinToday")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_first_checkin_today");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("method");
+
+                    b.Property<string>("RejectReason")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("reject_reason");
+
+                    b.Property<Guid?>("StaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateOnly>("VietnamDate")
+                        .HasColumnType("date")
+                        .HasColumnName("vietnam_date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CheckedInAt")
+                        .IsDescending()
+                        .HasDatabaseName("ix_checkin_logs_checked_in_at");
+
+                    b.HasIndex("StaffId");
+
+                    b.HasIndex("MemberId", "CheckedInAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_checkin_logs_member_id_checked_in_at");
+
+                    b.HasIndex("MemberId", "VietnamDate")
+                        .HasDatabaseName("ix_checkin_logs_member_id_vietnam_date");
+
+                    b.ToTable("checkin_logs", (string)null);
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.EventLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1119,6 +1183,24 @@ namespace SmartFitness.Infra.Migrations
                         .IsRequired();
 
                     b.Navigation("Member");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.CheckinLog", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.User", "Staff")
+                        .WithMany()
+                        .HasForeignKey("StaffId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Member");
+
+                    b.Navigation("Staff");
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.FreezeRecord", b =>

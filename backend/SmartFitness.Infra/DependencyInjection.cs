@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using Hangfire;
 using Hangfire.PostgreSql;
@@ -6,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using SmartFitness.Core.Interfaces;
+using SmartFitness.Core.Rules;
 using SmartFitness.Infra.BackgroundJobs;
 using SmartFitness.Infra.External;
 using SmartFitness.Infra.Persistence;
@@ -95,6 +97,34 @@ public static class DependencyInjection
         };
     }
 
+    public static QrCheckinOptions ResolveQrCheckinOptions(
+        IConfiguration configuration,
+        IHostEnvironment environment)
+    {
+        var section = configuration.GetSection(QrCheckinOptions.SectionName);
+        var secretKey = section["SecretKey"];
+        var ttlSeconds = int.TryParse(section["TtlSeconds"], out var configuredTtl)
+            ? DynamicQrSigner.NormalizeTtlSeconds(configuredTtl)
+            : DynamicQrSigner.DefaultTtlSeconds;
+
+        if (string.IsNullOrWhiteSpace(secretKey) ||
+            Encoding.UTF8.GetByteCount(secretKey) < QrCheckinOptions.MinimumSecretKeyBytes)
+        {
+            // Tách miền khóa từ khóa JWT để không tái sử dụng nguyên văn vật liệu ký JWT.
+            var jwtOptions = ResolveJwtOptions(configuration, environment);
+            var derived = HMACSHA256.HashData(
+                Encoding.UTF8.GetBytes(jwtOptions.SecretKey),
+                Encoding.UTF8.GetBytes("smart-fitness:qr-checkin:v1"));
+            secretKey = Convert.ToHexString(derived);
+        }
+
+        return new QrCheckinOptions
+        {
+            SecretKey = secretKey.Trim(),
+            TtlSeconds = ttlSeconds
+        };
+    }
+
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration,
@@ -137,6 +167,9 @@ public static class DependencyInjection
         var vnPayOptions = ResolveVnPayOptions(configuration, environment);
         services.AddSingleton(vnPayOptions);
 
+        var qrCheckinOptions = ResolveQrCheckinOptions(configuration, environment);
+        services.AddSingleton(qrCheckinOptions);
+
         services.AddHttpClient(HttpVnPayQueryClient.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
@@ -151,6 +184,8 @@ public static class DependencyInjection
         services.AddScoped<IOrderPaymentService, OrderPaymentService>();
         services.AddScoped<ICashPaymentService, CashPaymentService>();
         services.AddScoped<ISubscriptionActionService, SubscriptionActionService>();
+        services.AddScoped<ICheckinService, CheckinService>();
+        services.AddSingleton<ICheckinTokenStore, RedisCheckinTokenStore>();
         services.AddScoped<IVnPayQueryClient, HttpVnPayQueryClient>();
         services.AddScoped<VnPayBackgroundJobs>();
         services.AddScoped<IUserLockCache, UserLockCache>();
