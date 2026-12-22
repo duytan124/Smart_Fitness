@@ -73,6 +73,136 @@ public sealed class BookingsController(IPtBookingService bookingService) : Contr
         return Ok(result);
     }
 
+    /// <summary>
+    /// Hủy lịch tập PT theo quy tắc 3 giờ (BR-17): Hội viên hủy &lt; 3 giờ sẽ chuyển LateCancelled và trừ 1 buổi.
+    /// </summary>
+    [HttpPost("{id:guid}/cancel")]
+    public async Task<ActionResult<PtBookingDto>> CancelBooking(
+        Guid id,
+        [FromBody] CancelBookingRequest? request,
+        CancellationToken ct)
+    {
+        var actorId = GetCurrentUserId();
+        var role = ResolveActorRole();
+        var result = await bookingService.CancelAsync(actorId, role, id, request?.Reason, GetIpAddress(), ct);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Hội viên đổi lịch tập PT (chỉ khi trước giờ bắt đầu tối thiểu 3 giờ, BR-17).
+    /// </summary>
+    [Authorize(Policy = "MemberOnly")]
+    [HttpPost("{id:guid}/reschedule")]
+    public async Task<ActionResult<PtBookingDto>> RescheduleBooking(
+        Guid id,
+        [FromBody] RescheduleBookingRequest request,
+        CancellationToken ct)
+    {
+        var memberId = GetCurrentUserId();
+        var result = await bookingService.RescheduleAsync(memberId, id, request.NewStartAt, GetIpAddress(), ct);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// PT báo hội viên vắng mặt sau 15 phút kể từ giờ bắt đầu (BR-18).
+    /// </summary>
+    [Authorize(Policy = "PtOrAdmin")]
+    [HttpPost("{id:guid}/report-member-noshow")]
+    public async Task<ActionResult<PtBookingDto>> ReportMemberNoShow(
+        Guid id,
+        [FromBody] BookingNoteRequest? request,
+        CancellationToken ct)
+    {
+        var actorId = GetCurrentUserId();
+        var result = await bookingService.ReportMemberNoShowAsync(actorId, id, request?.Note, GetIpAddress(), ct);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// PT báo hoàn thành buổi tập trong vòng 24 giờ sau EndAt (BR-19).
+    /// </summary>
+    [Authorize(Policy = "PtOrAdmin")]
+    [HttpPost("{id:guid}/pt-complete")]
+    public async Task<ActionResult<PtBookingDto>> PtComplete(
+        Guid id,
+        [FromBody] BookingNoteRequest? request,
+        CancellationToken ct)
+    {
+        var actorId = GetCurrentUserId();
+        var result = await bookingService.PtCompleteAsync(actorId, id, request?.Note, GetIpAddress(), ct);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Hội viên xác nhận hoàn thành buổi tập (BR-19).
+    /// </summary>
+    [Authorize(Policy = "MemberOnly")]
+    [HttpPost("{id:guid}/member-confirm")]
+    public async Task<ActionResult<PtBookingDto>> MemberConfirm(
+        Guid id,
+        CancellationToken ct)
+    {
+        var memberId = GetCurrentUserId();
+        var result = await bookingService.MemberConfirmAsync(memberId, id, GetIpAddress(), ct);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Hội viên khiếu nại trạng thái chờ xác nhận hoặc hội viên vắng mặt trong vòng 24 giờ (BR-18, BR-19).
+    /// </summary>
+    [Authorize(Policy = "MemberOnly")]
+    [HttpPost("{id:guid}/dispute")]
+    public async Task<ActionResult<PtBookingDto>> Dispute(
+        Guid id,
+        [FromBody] DisputeBookingRequest request,
+        CancellationToken ct)
+    {
+        var memberId = GetCurrentUserId();
+        var result = await bookingService.DisputeAsync(memberId, id, request.Reason, GetIpAddress(), ct);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Hội viên báo PT vắng mặt sau 15 phút kể từ giờ bắt đầu (BR-18).
+    /// </summary>
+    [Authorize(Policy = "MemberOnly")]
+    [HttpPost("{id:guid}/report-pt-noshow")]
+    public async Task<ActionResult<PtBookingDto>> ReportPtNoShow(
+        Guid id,
+        [FromBody] DisputeBookingRequest request,
+        CancellationToken ct)
+    {
+        var memberId = GetCurrentUserId();
+        var result = await bookingService.ReportPtNoShowAsync(memberId, id, request.Reason, GetIpAddress(), ct);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Quản trị viên phân xử khiếu nại hoặc báo cáo PT vắng mặt (BR-18, BR-19, BR-35).
+    /// </summary>
+    [Authorize(Policy = "AdminOnly")]
+    [HttpPost("{id:guid}/admin-resolve")]
+    public async Task<ActionResult<PtBookingDto>> AdminResolve(
+        Guid id,
+        [FromBody] AdminResolveBookingRequest request,
+        CancellationToken ct)
+    {
+        var adminId = GetCurrentUserId();
+        var result = await bookingService.AdminResolveAsync(adminId, id, request, GetIpAddress(), ct);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Quản trị viên xem danh sách các buổi tập đang khiếu nại hoặc chờ xử lý PT vắng mặt.
+    /// </summary>
+    [Authorize(Policy = "AdminOnly")]
+    [HttpGet("/api/v1/admin/bookings/disputes")]
+    public async Task<ActionResult<IReadOnlyList<PtBookingDto>>> ListDisputedBookings(CancellationToken ct)
+    {
+        var result = await bookingService.ListDisputedBookingsAsync(ct);
+        return Ok(result);
+    }
+
     private Guid GetCurrentUserId()
     {
         var raw = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
@@ -82,6 +212,37 @@ public sealed class BookingsController(IPtBookingService bookingService) : Contr
         }
 
         return userId;
+    }
+
+    private UserRole ResolveActorRole()
+    {
+        if (User.IsInRole(nameof(UserRole.Admin)))
+        {
+            return UserRole.Admin;
+        }
+
+        if (User.IsInRole(nameof(UserRole.PT)))
+        {
+            return UserRole.PT;
+        }
+
+        if (User.IsInRole(nameof(UserRole.Member)))
+        {
+            return UserRole.Member;
+        }
+
+        if (User.IsInRole(nameof(UserRole.Staff)))
+        {
+            return UserRole.Staff;
+        }
+
+        var roleClaim = User.FindFirstValue(ClaimTypes.Role);
+        if (Enum.TryParse<UserRole>(roleClaim, ignoreCase: true, out var parsed))
+        {
+            return parsed;
+        }
+
+        throw new DomainException("FORBIDDEN", "Bạn không có quyền thực hiện thao tác này.", 403);
     }
 
     private string ResolveViewerRole()

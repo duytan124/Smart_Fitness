@@ -5,6 +5,7 @@ using SmartFitness.Core.Enums;
 using SmartFitness.Core.Interfaces;
 using SmartFitness.Core.Rules;
 using SmartFitness.Infra.Persistence;
+using SmartFitness.Infra.Services;
 
 namespace SmartFitness.Infra.BackgroundJobs;
 
@@ -55,13 +56,7 @@ public sealed class BookingBackgroundJobs(
             {
                 var subscription = booking.Subscription ??
                     await dbContext.Subscriptions.FirstOrDefaultAsync(s => s.Id == booking.SubscriptionId, ct);
-                if (subscription is not null)
-                {
-                    subscription.HeldSessions = Math.Max(0, subscription.HeldSessions - 1);
-                    subscription.UpdatedAt = nowUtc;
-                }
-
-                booking.HoldSessionActive = false;
+                PtBookingService.ReleaseHeldSession(booking, subscription, nowUtc);
                 refundedCount++;
             }
 
@@ -97,5 +92,78 @@ public sealed class BookingBackgroundJobs(
             ct: ct);
 
         return expiredIds.Count;
+    }
+
+    /// <summary>
+    /// BR-19: Tự động hoàn tất các buổi tập PT đã quá hạn 24 giờ hội viên không xác nhận hoặc khiếu nại,
+    /// đồng thời tiêu thụ buổi đang tạm giữ (UsedSessions += 1, chuyển Depleted nếu đã hết buổi).
+    /// </summary>
+    public async Task<int> AutoCompleteBookings24hAsync(CancellationToken ct = default)
+    {
+        var nowUtc = VietnamTime.NowUtc;
+
+        var expiredCompletions = await dbContext.PtBookings
+            .Include(b => b.Subscription)
+            .Where(b =>
+                b.Status == PtBookingStatus.PtCompletedPendingMember &&
+                b.MemberConfirmDeadlineAt != null &&
+                b.MemberConfirmDeadlineAt <= nowUtc)
+            .OrderBy(b => b.MemberConfirmDeadlineAt)
+            .Take(BatchSize)
+            .ToListAsync(ct);
+
+        if (expiredCompletions.Count == 0)
+        {
+            return 0;
+        }
+
+        var consumedCount = 0;
+        var completedIds = new List<Guid>(expiredCompletions.Count);
+
+        foreach (var booking in expiredCompletions)
+        {
+            booking.Status = PtBookingStatus.Completed;
+            booking.UpdatedAt = nowUtc;
+
+            if (booking.HoldSessionActive)
+            {
+                var subscription = booking.Subscription ??
+                    await dbContext.Subscriptions.FirstOrDefaultAsync(s => s.Id == booking.SubscriptionId, ct);
+                PtBookingService.ConsumeHeldSession(booking, subscription, nowUtc);
+                consumedCount++;
+            }
+
+            dbContext.BookingStatusHistories.Add(new BookingStatusHistory
+            {
+                Id = Guid.NewGuid(),
+                BookingId = booking.Id,
+                FromStatus = PtBookingStatus.PtCompletedPendingMember,
+                ToStatus = PtBookingStatus.Completed,
+                ActorId = null,
+                Note = "Tự động hoàn tất sau 24 giờ hội viên không phản hồi theo BR-19",
+                CreatedAt = nowUtc
+            });
+
+            completedIds.Add(booking.Id);
+        }
+
+        await dbContext.SaveChangesAsync(ct);
+
+        await eventLogService.LogAsync(
+            actorId: null,
+            actorRole: "System",
+            action: "BOOKINGS_AUTO_COMPLETED_24H_BATCH",
+            entity: "pt_bookings",
+            entityId: null,
+            metadata: new
+            {
+                completedCount = completedIds.Count,
+                consumedSessionCount = consumedCount,
+                bookingIds = completedIds
+            },
+            ipAddress: null,
+            ct: ct);
+
+        return completedIds.Count;
     }
 }

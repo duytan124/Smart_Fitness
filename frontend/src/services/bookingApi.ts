@@ -31,6 +31,12 @@ export const PT_BOOKING_STATUS_LABELS: Record<string, string> = {
 
 export const FIXED_PT_SESSION_MINUTES = 120 as const
 export const MAX_FREE_SLOT_RANGE_DAYS = 14 as const
+export const CANCEL_THRESHOLD_HOURS = 3 as const
+export const NOSHOW_GRACE_MINUTES = 15 as const
+export const PT_COMPLETE_WINDOW_HOURS = 24 as const
+
+export const ADMIN_RESOLVE_OUTCOMES = ['CompleteSession', 'RefundMember'] as const
+export type AdminResolveOutcome = (typeof ADMIN_RESOLVE_OUTCOMES)[number]
 
 export const WEEKDAY_ORDER = [
   { dayOfWeek: 1, label: 'Thứ hai' },
@@ -128,6 +134,12 @@ export interface ListBookingsParams {
   status?: string
   ptId?: string
   memberId?: string
+}
+
+export interface AdminResolveBookingPayload {
+  outcome: AdminResolveOutcome
+  recordPtNoShowViolation: boolean
+  note: string
 }
 
 export function getBookingStatusLabelVi(status: string): string {
@@ -236,6 +248,97 @@ export function rejectBookingApi(bookingId: string, reason?: string | null): Pro
   return apiPost<PtBookingDto>(`/api/v1/bookings/${encodeURIComponent(bookingId)}/reject`, {
     reason: reason ?? null,
   })
+}
+
+export function cancelBookingApi(bookingId: string, reason?: string | null): Promise<PtBookingDto> {
+  return apiPost<PtBookingDto>(`/api/v1/bookings/${encodeURIComponent(bookingId)}/cancel`, {
+    reason: reason ?? null,
+  })
+}
+
+export function rescheduleBookingApi(
+  bookingId: string,
+  newStartAt: string,
+): Promise<PtBookingDto> {
+  return apiPost<PtBookingDto>(`/api/v1/bookings/${encodeURIComponent(bookingId)}/reschedule`, {
+    newStartAt,
+  })
+}
+
+export function reportMemberNoShowApi(
+  bookingId: string,
+  note?: string | null,
+): Promise<PtBookingDto> {
+  return apiPost<PtBookingDto>(
+    `/api/v1/bookings/${encodeURIComponent(bookingId)}/report-member-noshow`,
+    { note: note ?? null },
+  )
+}
+
+export function ptCompleteBookingApi(
+  bookingId: string,
+  note?: string | null,
+): Promise<PtBookingDto> {
+  return apiPost<PtBookingDto>(`/api/v1/bookings/${encodeURIComponent(bookingId)}/pt-complete`, {
+    note: note ?? null,
+  })
+}
+
+export function memberConfirmBookingApi(bookingId: string): Promise<PtBookingDto> {
+  return apiPost<PtBookingDto>(
+    `/api/v1/bookings/${encodeURIComponent(bookingId)}/member-confirm`,
+  )
+}
+
+export function disputeBookingApi(bookingId: string, reason: string): Promise<PtBookingDto> {
+  return apiPost<PtBookingDto>(`/api/v1/bookings/${encodeURIComponent(bookingId)}/dispute`, {
+    reason,
+  })
+}
+
+export function reportPtNoShowApi(bookingId: string, reason: string): Promise<PtBookingDto> {
+  return apiPost<PtBookingDto>(
+    `/api/v1/bookings/${encodeURIComponent(bookingId)}/report-pt-noshow`,
+    { reason },
+  )
+}
+
+export function adminResolveBookingApi(
+  bookingId: string,
+  payload: AdminResolveBookingPayload,
+): Promise<PtBookingDto> {
+  return apiPost<PtBookingDto>(
+    `/api/v1/bookings/${encodeURIComponent(bookingId)}/admin-resolve`,
+    {
+      outcome: payload.outcome,
+      recordPtNoShowViolation: payload.recordPtNoShowViolation,
+      note: payload.note,
+    },
+  )
+}
+
+export function listDisputedBookingsApi(): Promise<PtBookingDto[]> {
+  return apiGet<PtBookingDto[]>('/api/v1/admin/bookings/disputes')
+}
+
+export function canEarlyCancelOrReschedule(startAt: string, nowMs = Date.now()): boolean {
+  const startMs = new Date(startAt).getTime()
+  return startMs - nowMs >= CANCEL_THRESHOLD_HOURS * 3_600_000
+}
+
+export function canReportNoShow(startAt: string, nowMs = Date.now()): boolean {
+  const startMs = new Date(startAt).getTime()
+  return nowMs >= startMs + NOSHOW_GRACE_MINUTES * 60_000
+}
+
+export function canPtCompleteBooking(endAt: string, nowMs = Date.now()): boolean {
+  const endMs = new Date(endAt).getTime()
+  return nowMs >= endMs && nowMs <= endMs + PT_COMPLETE_WINDOW_HOURS * 3_600_000
+}
+
+export function canDisputeWithinDeadline(deadlineAt: string | null, nowMs = Date.now()): boolean {
+  if (!deadlineAt) return false
+  return nowMs <= new Date(deadlineAt).getTime()
 }
 
 /**

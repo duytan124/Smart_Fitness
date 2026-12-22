@@ -13,9 +13,18 @@ namespace SmartFitness.Infra.Services;
 public sealed class PtBookingService(
     SmartFitnessDbContext dbContext,
     ISubscriptionGateService subscriptionGateService,
-    IEventLogService eventLogService) : IPtBookingService
+    IEventLogService eventLogService,
+    IEnumerable<IPtViolationRecorder>? violationRecorders = null) : IPtBookingService
 {
     public const int MaxReasonLength = 500;
+    public const string OutcomeCompleteSession = "CompleteSession";
+    public const string OutcomeRefundMember = "RefundMember";
+    public const string ViolationCancelGe3h = "CancelGe3h";
+    public const string ViolationCancelLt3h = "CancelLt3h";
+    public const string ViolationPtNoShow = "PtNoShow";
+
+    private readonly IReadOnlyList<IPtViolationRecorder> _violationRecorders =
+        violationRecorders?.ToList() ?? [];
 
     public async Task<PtBookingDto> CreateBookingAsync(
         Guid memberId,
@@ -411,13 +420,7 @@ public sealed class PtBookingService(
             {
                 var subscription = booking.Subscription ??
                     await dbContext.Subscriptions.FirstOrDefaultAsync(s => s.Id == booking.SubscriptionId, ct);
-                if (subscription is not null)
-                {
-                    subscription.HeldSessions = Math.Max(0, subscription.HeldSessions - 1);
-                    subscription.UpdatedAt = nowUtc;
-                }
-
-                booking.HoldSessionActive = false;
+                ReleaseHeldSession(booking, subscription, nowUtc);
                 refundedHeld = true;
             }
 
@@ -470,6 +473,1263 @@ public sealed class PtBookingService(
             }
             throw;
         }
+    }
+
+    public async Task<PtBookingDto> CancelAsync(
+        Guid actorId,
+        UserRole role,
+        Guid bookingId,
+        string? reason,
+        string? ipAddress = null,
+        CancellationToken ct = default)
+    {
+        var trimmedReason = NormalizeOptionalText(reason, "CANCEL_REASON_TOO_LONG", "Lý do hủy lịch");
+        var nowUtc = VietnamTime.NowUtc;
+
+        var isRelational = dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
+
+        try
+        {
+            var booking = await dbContext.PtBookings
+                .Include(b => b.Member)
+                .Include(b => b.Pt)
+                .Include(b => b.Subscription)
+                .FirstOrDefaultAsync(b => b.Id == bookingId, ct)
+                ?? throw new DomainException("BOOKING_NOT_FOUND", "Không tìm thấy lịch tập PT.", 404);
+
+            var fromStatus = booking.Status;
+            PtBookingStatus toStatus;
+            var consumedSession = false;
+            var releasedHeldSession = false;
+            string? violationType = null;
+            string historyNote;
+
+            var subscription = booking.Subscription ??
+                await dbContext.Subscriptions.FirstOrDefaultAsync(s => s.Id == booking.SubscriptionId, ct);
+
+            switch (role)
+            {
+                case UserRole.Member:
+                {
+                    if (booking.MemberId != actorId)
+                    {
+                        throw new DomainException(
+                            "BOOKING_NOT_OWNER",
+                            "Bạn chỉ có thể hủy lịch tập PT của chính mình.",
+                            403);
+                    }
+
+                    if (booking.Status is not (PtBookingStatus.Pending or PtBookingStatus.Approved))
+                    {
+                        throw new DomainException(
+                            "BOOKING_INVALID_STATUS",
+                            $"Không thể hủy lịch đang ở trạng thái '{booking.Status.ToVietnameseLabel()}'.",
+                            409);
+                    }
+
+                    if (booking.Status == PtBookingStatus.Pending ||
+                        PtBookingStateMachine.IsEarlyCancel(booking.StartAt, nowUtc))
+                    {
+                        toStatus = PtBookingStatus.Cancelled;
+                        if (booking.HoldSessionActive)
+                        {
+                            ReleaseHeldSession(booking, subscription, nowUtc);
+                            releasedHeldSession = true;
+                        }
+                        historyNote = trimmedReason ?? "Hội viên hủy lịch trước giờ tập tối thiểu 3 giờ (không mất buổi)";
+                    }
+                    else
+                    {
+                        toStatus = PtBookingStatus.LateCancelled;
+                        if (booking.HoldSessionActive)
+                        {
+                            ConsumeHeldSession(booking, subscription, nowUtc);
+                            consumedSession = true;
+                        }
+                        historyNote = trimmedReason ?? "Hội viên hủy lịch muộn trong vòng 3 giờ (trừ 1 buổi)";
+                    }
+                    break;
+                }
+                case UserRole.PT:
+                {
+                    if (booking.PtId != actorId)
+                    {
+                        throw new DomainException(
+                            "BOOKING_NOT_OWNER",
+                            "Chỉ huấn luyện viên phụ trách buổi tập này mới có thể hủy lịch.",
+                            403);
+                    }
+
+                    if (booking.Status != PtBookingStatus.Approved)
+                    {
+                        throw new DomainException(
+                            "BOOKING_INVALID_STATUS",
+                            $"Huấn luyện viên chỉ có thể hủy lịch đã duyệt (trạng thái hiện tại: '{booking.Status.ToVietnameseLabel()}').",
+                            409);
+                    }
+
+                    if (string.IsNullOrWhiteSpace(trimmedReason))
+                    {
+                        throw new DomainException(
+                            "CANCEL_REASON_REQUIRED",
+                            "Huấn luyện viên bắt buộc phải nhập lý do hủy lịch.",
+                            400);
+                    }
+
+                    toStatus = PtBookingStatus.Cancelled;
+                    if (booking.HoldSessionActive)
+                    {
+                        ReleaseHeldSession(booking, subscription, nowUtc);
+                        releasedHeldSession = true;
+                    }
+
+                    violationType = PtBookingStateMachine.IsEarlyCancel(booking.StartAt, nowUtc)
+                        ? ViolationCancelGe3h
+                        : ViolationCancelLt3h;
+                    historyNote = trimmedReason;
+                    break;
+                }
+                case UserRole.Admin:
+                {
+                    if (booking.Status is not (PtBookingStatus.Pending or PtBookingStatus.Approved))
+                    {
+                        throw new DomainException(
+                            "BOOKING_INVALID_STATUS",
+                            $"Không thể hủy lịch đang ở trạng thái '{booking.Status.ToVietnameseLabel()}'.",
+                            409);
+                    }
+
+                    if (string.IsNullOrWhiteSpace(trimmedReason))
+                    {
+                        throw new DomainException(
+                            "CANCEL_REASON_REQUIRED",
+                            "Quản trị viên bắt buộc phải nhập lý do hủy lịch.",
+                            400);
+                    }
+
+                    toStatus = PtBookingStatus.Cancelled;
+                    if (booking.HoldSessionActive)
+                    {
+                        ReleaseHeldSession(booking, subscription, nowUtc);
+                        releasedHeldSession = true;
+                    }
+                    historyNote = trimmedReason;
+                    break;
+                }
+                default:
+                    throw new DomainException(
+                        "FORBIDDEN",
+                        "Bạn không có quyền hủy lịch tập PT.",
+                        403);
+            }
+
+            booking.Status = toStatus;
+            booking.CancelReason = trimmedReason;
+            booking.CancelledByUserId = actorId;
+            booking.UpdatedAt = nowUtc;
+
+            dbContext.BookingStatusHistories.Add(new BookingStatusHistory
+            {
+                Id = Guid.NewGuid(),
+                BookingId = booking.Id,
+                FromStatus = fromStatus,
+                ToStatus = toStatus,
+                ActorId = actorId,
+                Note = historyNote,
+                CreatedAt = nowUtc
+            });
+
+            await dbContext.SaveChangesAsync(ct);
+
+            if (violationType is not null && trimmedReason is not null)
+            {
+                await RecordPtViolationAsync(booking.PtId, booking.Id, violationType, trimmedReason, nowUtc, ct);
+            }
+
+            await eventLogService.LogAsync(
+                actorId: actorId,
+                actorRole: role.ToString(),
+                action: toStatus == PtBookingStatus.LateCancelled ? "BOOKING_LATE_CANCELLED" : "BOOKING_CANCELLED",
+                entity: "pt_bookings",
+                entityId: booking.Id.ToString(),
+                metadata: new
+                {
+                    bookingId = booking.Id,
+                    memberId = booking.MemberId,
+                    ptId = booking.PtId,
+                    subscriptionId = booking.SubscriptionId,
+                    fromStatus = fromStatus.ToString(),
+                    toStatus = toStatus.ToString(),
+                    consumedSession,
+                    releasedHeldSession,
+                    violationType,
+                    reason = trimmedReason
+                },
+                ipAddress: ipAddress,
+                ct: ct);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+
+            return MapBooking(
+                booking,
+                booking.Member?.FullName ?? string.Empty,
+                booking.Pt?.FullName ?? string.Empty);
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+            throw;
+        }
+    }
+
+    public async Task<PtBookingDto> RescheduleAsync(
+        Guid memberId,
+        Guid bookingId,
+        DateTimeOffset newStartAt,
+        string? ipAddress = null,
+        CancellationToken ct = default)
+    {
+        var nowUtc = VietnamTime.NowUtc;
+        var newStartUtc = newStartAt.ToUniversalTime();
+        var newEndUtc = BookingSlotRules.ComputeEndAt(newStartUtc);
+
+        var isRelational = dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
+
+        try
+        {
+            var booking = await dbContext.PtBookings
+                .Include(b => b.Member)
+                .Include(b => b.Pt)
+                .FirstOrDefaultAsync(b => b.Id == bookingId, ct)
+                ?? throw new DomainException("BOOKING_NOT_FOUND", "Không tìm thấy lịch tập PT.", 404);
+
+            if (booking.MemberId != memberId)
+            {
+                throw new DomainException(
+                    "BOOKING_NOT_OWNER",
+                    "Bạn chỉ có thể đổi lịch tập PT của chính mình.",
+                    403);
+            }
+
+            if (booking.Status is not (PtBookingStatus.Pending or PtBookingStatus.Approved))
+            {
+                throw new DomainException(
+                    "BOOKING_INVALID_STATUS",
+                    $"Không thể đổi lịch đang ở trạng thái '{booking.Status.ToVietnameseLabel()}'.",
+                    409);
+            }
+
+            if (!PtBookingStateMachine.IsEarlyCancel(booking.StartAt, nowUtc))
+            {
+                throw new DomainException(
+                    "RESCHEDULE_TOO_LATE",
+                    "Chỉ có thể đổi lịch trước giờ bắt đầu tối thiểu 3 giờ.",
+                    400);
+            }
+
+            var earliestBookableStart = nowUtc.AddHours(BookingSlotRules.ApprovalCutoffBeforeStartHours);
+            if (newStartUtc <= earliestBookableStart)
+            {
+                throw new DomainException(
+                    "RESCHEDULE_TOO_SOON",
+                    "Khung giờ mới phải cách thời điểm hiện tại ít nhất 1 giờ để huấn luyện viên có thời gian duyệt.",
+                    400);
+            }
+
+            var ptProfile = await dbContext.PtProfiles
+                .AsNoTracking()
+                .Include(p => p.User)
+                .FirstOrDefaultAsync(p => p.UserId == booking.PtId, ct);
+
+            if (ptProfile is null ||
+                !ptProfile.IsActive ||
+                ptProfile.User is null ||
+                ptProfile.User.Role != UserRole.PT ||
+                ptProfile.User.IsLocked)
+            {
+                throw new DomainException(
+                    "PT_NOT_AVAILABLE",
+                    "Huấn luyện viên hiện không khả dụng để đổi lịch tập.",
+                    400);
+            }
+
+            var availabilities = await dbContext.PtWeeklyAvailabilities
+                .AsNoTracking()
+                .Where(a => a.PtId == booking.PtId && a.IsActive)
+                .ToListAsync(ct);
+
+            if (!BookingSlotRules.IsWithinWeeklyAvailability(newStartUtc, newEndUtc, availabilities))
+            {
+                throw new DomainException(
+                    "BOOKING_OUTSIDE_AVAILABILITY",
+                    "Khung giờ mới nằm ngoài lịch rảnh hàng tuần của huấn luyện viên.",
+                    400);
+            }
+
+            var hasBlockedConflict = await dbContext.PtBlockedSlots
+                .AsNoTracking()
+                .AnyAsync(s =>
+                    s.PtId == booking.PtId &&
+                    s.StartAt < newEndUtc &&
+                    newStartUtc < s.EndAt, ct);
+
+            if (hasBlockedConflict)
+            {
+                throw new DomainException(
+                    "BOOKING_SLOT_BLOCKED",
+                    "Huấn luyện viên đang bận trong khung giờ mới này. Vui lòng chọn khung giờ khác.",
+                    409);
+            }
+
+            var hasPtConflict = await dbContext.PtBookings
+                .AsNoTracking()
+                .AnyAsync(b =>
+                    b.Id != booking.Id &&
+                    b.PtId == booking.PtId &&
+                    (b.Status == PtBookingStatus.Pending || b.Status == PtBookingStatus.Approved) &&
+                    b.StartAt < newEndUtc &&
+                    newStartUtc < b.EndAt, ct);
+
+            if (hasPtConflict)
+            {
+                throw new DomainException(
+                    "BOOKING_SLOT_TAKEN",
+                    "Khung giờ mới đã có người đặt. Vui lòng chọn khung giờ khác.",
+                    409);
+            }
+
+            var hasMemberConflict = await dbContext.PtBookings
+                .AsNoTracking()
+                .AnyAsync(b =>
+                    b.Id != booking.Id &&
+                    b.MemberId == memberId &&
+                    (b.Status == PtBookingStatus.Pending || b.Status == PtBookingStatus.Approved) &&
+                    b.StartAt < newEndUtc &&
+                    newStartUtc < b.EndAt, ct);
+
+            if (hasMemberConflict)
+            {
+                throw new DomainException(
+                    "MEMBER_BOOKING_CONFLICT",
+                    "Bạn đã có một buổi tập PT khác trùng khung giờ mới này.",
+                    409);
+            }
+
+            var oldStartAt = booking.StartAt;
+            var oldEndAt = booking.EndAt;
+            var fromStatus = booking.Status;
+
+            booking.StartAt = newStartUtc;
+            booking.EndAt = newEndUtc;
+            booking.Status = PtBookingStatus.Pending;
+            booking.HoldSessionActive = true;
+            booking.UpdatedAt = nowUtc;
+
+            var oldLabel = $"{VietnamTime.FormatDate(oldStartAt)} {VietnamTime.FormatTime(oldStartAt)}-{VietnamTime.FormatTime(oldEndAt)}";
+            var newLabel = $"{VietnamTime.FormatDate(newStartUtc)} {VietnamTime.FormatTime(newStartUtc)}-{VietnamTime.FormatTime(newEndUtc)}";
+
+            dbContext.BookingStatusHistories.Add(new BookingStatusHistory
+            {
+                Id = Guid.NewGuid(),
+                BookingId = booking.Id,
+                FromStatus = fromStatus,
+                ToStatus = PtBookingStatus.Pending,
+                ActorId = memberId,
+                Note = $"Hội viên đổi lịch từ {oldLabel} sang {newLabel} (chờ PT duyệt lại)",
+                CreatedAt = nowUtc
+            });
+
+            await dbContext.SaveChangesAsync(ct);
+
+            await eventLogService.LogAsync(
+                actorId: memberId,
+                actorRole: nameof(UserRole.Member),
+                action: "BOOKING_RESCHEDULED",
+                entity: "pt_bookings",
+                entityId: booking.Id.ToString(),
+                metadata: new
+                {
+                    bookingId = booking.Id,
+                    memberId,
+                    ptId = booking.PtId,
+                    fromStatus = fromStatus.ToString(),
+                    toStatus = PtBookingStatus.Pending.ToString(),
+                    oldStartAt,
+                    oldEndAt,
+                    newStartAt = newStartUtc,
+                    newEndAt = newEndUtc
+                },
+                ipAddress: ipAddress,
+                ct: ct);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+
+            return MapBooking(
+                booking,
+                booking.Member?.FullName ?? string.Empty,
+                booking.Pt?.FullName ?? ptProfile.User.FullName);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg &&
+                                           pg.SqlState == PostgresErrorCodes.ExclusionViolation)
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+
+            throw new DomainException(
+                "BOOKING_SLOT_TAKEN",
+                "Khung giờ mới đã có người đặt. Vui lòng chọn khung giờ khác.",
+                409,
+                ex);
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+            throw;
+        }
+    }
+
+    public async Task<PtBookingDto> ReportMemberNoShowAsync(
+        Guid ptId,
+        Guid bookingId,
+        string? note,
+        string? ipAddress = null,
+        CancellationToken ct = default)
+    {
+        var trimmedNote = NormalizeOptionalText(note, "NOSHOW_NOTE_TOO_LONG", "Ghi chú vắng mặt");
+        var nowUtc = VietnamTime.NowUtc;
+
+        var isRelational = dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
+
+        try
+        {
+            var booking = await dbContext.PtBookings
+                .Include(b => b.Member)
+                .Include(b => b.Pt)
+                .Include(b => b.Subscription)
+                .FirstOrDefaultAsync(b => b.Id == bookingId, ct)
+                ?? throw new DomainException("BOOKING_NOT_FOUND", "Không tìm thấy lịch tập PT.", 404);
+
+            if (booking.PtId != ptId)
+            {
+                throw new DomainException(
+                    "BOOKING_NOT_OWNER",
+                    "Chỉ huấn luyện viên phụ trách buổi tập này mới có thể báo hội viên vắng mặt.",
+                    403);
+            }
+
+            if (booking.Status != PtBookingStatus.Approved)
+            {
+                throw new DomainException(
+                    "BOOKING_INVALID_STATUS",
+                    $"Chỉ có thể báo hội viên vắng mặt khi lịch đang ở trạng thái đã duyệt (hiện tại: '{booking.Status.ToVietnameseLabel()}').",
+                    409);
+            }
+
+            if (!PtBookingStateMachine.CanReportNoShow(booking.StartAt, nowUtc))
+            {
+                throw new DomainException(
+                    "NOSHOW_TOO_EARLY",
+                    "Chỉ có thể báo hội viên vắng mặt sau giờ bắt đầu ít nhất 15 phút.",
+                    400);
+            }
+
+            var fromStatus = booking.Status;
+            booking.Status = PtBookingStatus.MemberNoShow;
+            booking.DisputeDeadlineAt = nowUtc.AddHours(PtBookingStateMachine.DisputeWindowHours);
+            booking.UpdatedAt = nowUtc;
+
+            var consumedSession = false;
+            if (booking.HoldSessionActive)
+            {
+                var subscription = booking.Subscription ??
+                    await dbContext.Subscriptions.FirstOrDefaultAsync(s => s.Id == booking.SubscriptionId, ct);
+                ConsumeHeldSession(booking, subscription, nowUtc);
+                consumedSession = true;
+            }
+
+            dbContext.BookingStatusHistories.Add(new BookingStatusHistory
+            {
+                Id = Guid.NewGuid(),
+                BookingId = booking.Id,
+                FromStatus = fromStatus,
+                ToStatus = PtBookingStatus.MemberNoShow,
+                ActorId = ptId,
+                Note = trimmedNote ?? "Huấn luyện viên báo hội viên vắng mặt (mở hạn khiếu nại 24 giờ)",
+                CreatedAt = nowUtc
+            });
+
+            await dbContext.SaveChangesAsync(ct);
+
+            await eventLogService.LogAsync(
+                actorId: ptId,
+                actorRole: nameof(UserRole.PT),
+                action: "BOOKING_MEMBER_NOSHOW",
+                entity: "pt_bookings",
+                entityId: booking.Id.ToString(),
+                metadata: new
+                {
+                    bookingId = booking.Id,
+                    memberId = booking.MemberId,
+                    ptId = booking.PtId,
+                    subscriptionId = booking.SubscriptionId,
+                    consumedSession,
+                    disputeDeadlineAt = booking.DisputeDeadlineAt,
+                    note = trimmedNote
+                },
+                ipAddress: ipAddress,
+                ct: ct);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+
+            return MapBooking(
+                booking,
+                booking.Member?.FullName ?? string.Empty,
+                booking.Pt?.FullName ?? string.Empty);
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+            throw;
+        }
+    }
+
+    public async Task<PtBookingDto> PtCompleteAsync(
+        Guid ptId,
+        Guid bookingId,
+        string? note,
+        string? ipAddress = null,
+        CancellationToken ct = default)
+    {
+        var trimmedNote = NormalizeOptionalText(note, "COMPLETE_NOTE_TOO_LONG", "Ghi chú hoàn thành");
+        var nowUtc = VietnamTime.NowUtc;
+
+        var isRelational = dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
+
+        try
+        {
+            var booking = await dbContext.PtBookings
+                .Include(b => b.Member)
+                .Include(b => b.Pt)
+                .FirstOrDefaultAsync(b => b.Id == bookingId, ct)
+                ?? throw new DomainException("BOOKING_NOT_FOUND", "Không tìm thấy lịch tập PT.", 404);
+
+            if (booking.PtId != ptId)
+            {
+                throw new DomainException(
+                    "BOOKING_NOT_OWNER",
+                    "Chỉ huấn luyện viên phụ trách buổi tập này mới có thể báo hoàn thành.",
+                    403);
+            }
+
+            if (booking.Status != PtBookingStatus.Approved)
+            {
+                throw new DomainException(
+                    "BOOKING_INVALID_STATUS",
+                    $"Chỉ có thể báo hoàn thành khi lịch đang ở trạng thái đã duyệt (hiện tại: '{booking.Status.ToVietnameseLabel()}').",
+                    409);
+            }
+
+            if (nowUtc < booking.EndAt.ToUniversalTime())
+            {
+                throw new DomainException(
+                    "PT_COMPLETE_TOO_EARLY",
+                    "Chưa đến giờ kết thúc buổi tập nên chưa thể báo hoàn thành.",
+                    400);
+            }
+
+            if (!PtBookingStateMachine.CanPtComplete(booking.EndAt, nowUtc))
+            {
+                throw new DomainException(
+                    "PT_COMPLETE_WINDOW_EXPIRED",
+                    "Đã quá thời hạn 24 giờ sau khi kết thúc buổi tập để báo hoàn thành.",
+                    400);
+            }
+
+            var fromStatus = booking.Status;
+            booking.Status = PtBookingStatus.PtCompletedPendingMember;
+            booking.PtCompletedAt = nowUtc;
+            booking.MemberConfirmDeadlineAt = nowUtc.AddHours(PtBookingStateMachine.MemberConfirmWindowHours);
+            booking.UpdatedAt = nowUtc;
+
+            dbContext.BookingStatusHistories.Add(new BookingStatusHistory
+            {
+                Id = Guid.NewGuid(),
+                BookingId = booking.Id,
+                FromStatus = fromStatus,
+                ToStatus = PtBookingStatus.PtCompletedPendingMember,
+                ActorId = ptId,
+                Note = trimmedNote ?? "Huấn luyện viên báo hoàn thành buổi tập (chờ hội viên xác nhận 24 giờ)",
+                CreatedAt = nowUtc
+            });
+
+            await dbContext.SaveChangesAsync(ct);
+
+            await eventLogService.LogAsync(
+                actorId: ptId,
+                actorRole: nameof(UserRole.PT),
+                action: "BOOKING_PT_COMPLETED",
+                entity: "pt_bookings",
+                entityId: booking.Id.ToString(),
+                metadata: new
+                {
+                    bookingId = booking.Id,
+                    memberId = booking.MemberId,
+                    ptId = booking.PtId,
+                    ptCompletedAt = booking.PtCompletedAt,
+                    memberConfirmDeadlineAt = booking.MemberConfirmDeadlineAt,
+                    note = trimmedNote
+                },
+                ipAddress: ipAddress,
+                ct: ct);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+
+            return MapBooking(
+                booking,
+                booking.Member?.FullName ?? string.Empty,
+                booking.Pt?.FullName ?? string.Empty);
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+            throw;
+        }
+    }
+
+    public async Task<PtBookingDto> MemberConfirmAsync(
+        Guid memberId,
+        Guid bookingId,
+        string? ipAddress = null,
+        CancellationToken ct = default)
+    {
+        var nowUtc = VietnamTime.NowUtc;
+
+        var isRelational = dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
+
+        try
+        {
+            var booking = await dbContext.PtBookings
+                .Include(b => b.Member)
+                .Include(b => b.Pt)
+                .Include(b => b.Subscription)
+                .FirstOrDefaultAsync(b => b.Id == bookingId, ct)
+                ?? throw new DomainException("BOOKING_NOT_FOUND", "Không tìm thấy lịch tập PT.", 404);
+
+            if (booking.MemberId != memberId)
+            {
+                throw new DomainException(
+                    "BOOKING_NOT_OWNER",
+                    "Bạn chỉ có thể xác nhận hoàn thành buổi tập của chính mình.",
+                    403);
+            }
+
+            if (!PtBookingStateMachine.CanDisputeOrConfirmCompletion(booking.Status))
+            {
+                throw new DomainException(
+                    "BOOKING_INVALID_STATUS",
+                    $"Chỉ có thể xác nhận khi lịch đang chờ hội viên xác nhận (trạng thái hiện tại: '{booking.Status.ToVietnameseLabel()}').",
+                    409);
+            }
+
+            var fromStatus = booking.Status;
+            booking.Status = PtBookingStatus.Completed;
+            booking.UpdatedAt = nowUtc;
+
+            var consumedSession = false;
+            if (booking.HoldSessionActive)
+            {
+                var subscription = booking.Subscription ??
+                    await dbContext.Subscriptions.FirstOrDefaultAsync(s => s.Id == booking.SubscriptionId, ct);
+                ConsumeHeldSession(booking, subscription, nowUtc);
+                consumedSession = true;
+            }
+
+            dbContext.BookingStatusHistories.Add(new BookingStatusHistory
+            {
+                Id = Guid.NewGuid(),
+                BookingId = booking.Id,
+                FromStatus = fromStatus,
+                ToStatus = PtBookingStatus.Completed,
+                ActorId = memberId,
+                Note = "Hội viên xác nhận hoàn thành buổi tập",
+                CreatedAt = nowUtc
+            });
+
+            await dbContext.SaveChangesAsync(ct);
+
+            await eventLogService.LogAsync(
+                actorId: memberId,
+                actorRole: nameof(UserRole.Member),
+                action: "BOOKING_MEMBER_CONFIRMED",
+                entity: "pt_bookings",
+                entityId: booking.Id.ToString(),
+                metadata: new
+                {
+                    bookingId = booking.Id,
+                    memberId,
+                    ptId = booking.PtId,
+                    subscriptionId = booking.SubscriptionId,
+                    consumedSession
+                },
+                ipAddress: ipAddress,
+                ct: ct);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+
+            return MapBooking(
+                booking,
+                booking.Member?.FullName ?? string.Empty,
+                booking.Pt?.FullName ?? string.Empty);
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+            throw;
+        }
+    }
+
+    public async Task<PtBookingDto> DisputeAsync(
+        Guid memberId,
+        Guid bookingId,
+        string reason,
+        string? ipAddress = null,
+        CancellationToken ct = default)
+    {
+        var trimmedReason = NormalizeRequiredText(
+            reason,
+            "DISPUTE_REASON_REQUIRED",
+            "Vui lòng nhập lý do khiếu nại.",
+            "DISPUTE_REASON_TOO_LONG",
+            "Lý do khiếu nại");
+
+        var nowUtc = VietnamTime.NowUtc;
+        var isRelational = dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
+
+        try
+        {
+            var booking = await dbContext.PtBookings
+                .Include(b => b.Member)
+                .Include(b => b.Pt)
+                .FirstOrDefaultAsync(b => b.Id == bookingId, ct)
+                ?? throw new DomainException("BOOKING_NOT_FOUND", "Không tìm thấy lịch tập PT.", 404);
+
+            if (booking.MemberId != memberId)
+            {
+                throw new DomainException(
+                    "BOOKING_NOT_OWNER",
+                    "Bạn chỉ có thể khiếu nại lịch tập PT của chính mình.",
+                    403);
+            }
+
+            if (booking.Status == PtBookingStatus.PtCompletedPendingMember)
+            {
+                if (!PtBookingStateMachine.CanDisputeCompletion(booking.Status, booking.MemberConfirmDeadlineAt, nowUtc))
+                {
+                    throw new DomainException(
+                        "DISPUTE_WINDOW_EXPIRED",
+                        "Đã hết thời hạn khiếu nại 24 giờ.",
+                        400);
+                }
+            }
+            else if (booking.Status == PtBookingStatus.MemberNoShow)
+            {
+                if (!PtBookingStateMachine.CanDisputeMemberNoShow(booking.DisputeDeadlineAt, nowUtc))
+                {
+                    throw new DomainException(
+                        "DISPUTE_WINDOW_EXPIRED",
+                        "Đã hết thời hạn khiếu nại 24 giờ.",
+                        400);
+                }
+            }
+            else
+            {
+                throw new DomainException(
+                    "BOOKING_INVALID_STATUS",
+                    $"Không thể khiếu nại lịch đang ở trạng thái '{booking.Status.ToVietnameseLabel()}'.",
+                    409);
+            }
+
+            var fromStatus = booking.Status;
+            booking.Status = PtBookingStatus.DisputedPendingResolution;
+            booking.DisputeReason = trimmedReason;
+            booking.UpdatedAt = nowUtc;
+
+            dbContext.BookingStatusHistories.Add(new BookingStatusHistory
+            {
+                Id = Guid.NewGuid(),
+                BookingId = booking.Id,
+                FromStatus = fromStatus,
+                ToStatus = PtBookingStatus.DisputedPendingResolution,
+                ActorId = memberId,
+                Note = trimmedReason,
+                CreatedAt = nowUtc
+            });
+
+            await dbContext.SaveChangesAsync(ct);
+
+            await eventLogService.LogAsync(
+                actorId: memberId,
+                actorRole: nameof(UserRole.Member),
+                action: "BOOKING_DISPUTED",
+                entity: "pt_bookings",
+                entityId: booking.Id.ToString(),
+                metadata: new
+                {
+                    bookingId = booking.Id,
+                    memberId,
+                    ptId = booking.PtId,
+                    fromStatus = fromStatus.ToString(),
+                    reason = trimmedReason
+                },
+                ipAddress: ipAddress,
+                ct: ct);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+
+            return MapBooking(
+                booking,
+                booking.Member?.FullName ?? string.Empty,
+                booking.Pt?.FullName ?? string.Empty);
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+            throw;
+        }
+    }
+
+    public async Task<PtBookingDto> ReportPtNoShowAsync(
+        Guid memberId,
+        Guid bookingId,
+        string reason,
+        string? ipAddress = null,
+        CancellationToken ct = default)
+    {
+        var trimmedReason = NormalizeRequiredText(
+            reason,
+            "PT_NOSHOW_REASON_REQUIRED",
+            "Vui lòng nhập lý do báo huấn luyện viên vắng mặt.",
+            "PT_NOSHOW_REASON_TOO_LONG",
+            "Lý do báo PT vắng mặt");
+
+        var nowUtc = VietnamTime.NowUtc;
+        var isRelational = dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
+
+        try
+        {
+            var booking = await dbContext.PtBookings
+                .Include(b => b.Member)
+                .Include(b => b.Pt)
+                .FirstOrDefaultAsync(b => b.Id == bookingId, ct)
+                ?? throw new DomainException("BOOKING_NOT_FOUND", "Không tìm thấy lịch tập PT.", 404);
+
+            if (booking.MemberId != memberId)
+            {
+                throw new DomainException(
+                    "BOOKING_NOT_OWNER",
+                    "Bạn chỉ có thể báo huấn luyện viên vắng mặt cho buổi tập của chính mình.",
+                    403);
+            }
+
+            if (booking.Status != PtBookingStatus.Approved)
+            {
+                throw new DomainException(
+                    "BOOKING_INVALID_STATUS",
+                    $"Chỉ có thể báo huấn luyện viên vắng mặt khi lịch đang ở trạng thái đã duyệt (hiện tại: '{booking.Status.ToVietnameseLabel()}').",
+                    409);
+            }
+
+            if (!PtBookingStateMachine.CanReportNoShow(booking.StartAt, nowUtc))
+            {
+                throw new DomainException(
+                    "NOSHOW_TOO_EARLY",
+                    "Chỉ có thể báo huấn luyện viên vắng mặt sau giờ bắt đầu ít nhất 15 phút.",
+                    400);
+            }
+
+            var fromStatus = booking.Status;
+            booking.Status = PtBookingStatus.PtNoShowPendingResolution;
+            booking.DisputeReason = trimmedReason;
+            booking.UpdatedAt = nowUtc;
+
+            dbContext.BookingStatusHistories.Add(new BookingStatusHistory
+            {
+                Id = Guid.NewGuid(),
+                BookingId = booking.Id,
+                FromStatus = fromStatus,
+                ToStatus = PtBookingStatus.PtNoShowPendingResolution,
+                ActorId = memberId,
+                Note = trimmedReason,
+                CreatedAt = nowUtc
+            });
+
+            await dbContext.SaveChangesAsync(ct);
+
+            await eventLogService.LogAsync(
+                actorId: memberId,
+                actorRole: nameof(UserRole.Member),
+                action: "BOOKING_PT_NOSHOW_REPORTED",
+                entity: "pt_bookings",
+                entityId: booking.Id.ToString(),
+                metadata: new
+                {
+                    bookingId = booking.Id,
+                    memberId,
+                    ptId = booking.PtId,
+                    reason = trimmedReason
+                },
+                ipAddress: ipAddress,
+                ct: ct);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+
+            return MapBooking(
+                booking,
+                booking.Member?.FullName ?? string.Empty,
+                booking.Pt?.FullName ?? string.Empty);
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+            throw;
+        }
+    }
+
+    public async Task<PtBookingDto> AdminResolveAsync(
+        Guid adminId,
+        Guid bookingId,
+        AdminResolveBookingRequest request,
+        string? ipAddress = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var trimmedNote = NormalizeRequiredText(
+            request.Note,
+            "ADMIN_NOTE_REQUIRED",
+            "Quản trị viên bắt buộc phải nhập ghi chú xử lý.",
+            "ADMIN_NOTE_TOO_LONG",
+            "Ghi chú xử lý");
+
+        var normalizedOutcome = request.Outcome?.Trim();
+        var isComplete = string.Equals(normalizedOutcome, OutcomeCompleteSession, StringComparison.OrdinalIgnoreCase);
+        var isRefund = string.Equals(normalizedOutcome, OutcomeRefundMember, StringComparison.OrdinalIgnoreCase);
+        if (!isComplete && !isRefund)
+        {
+            throw new DomainException(
+                "ADMIN_OUTCOME_INVALID",
+                "Kết quả phân xử không hợp lệ. Chỉ chấp nhận 'CompleteSession' hoặc 'RefundMember'.",
+                400);
+        }
+
+        var canonicalOutcome = isComplete ? OutcomeCompleteSession : OutcomeRefundMember;
+        var nowUtc = VietnamTime.NowUtc;
+
+        var isRelational = dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
+
+        try
+        {
+            var booking = await dbContext.PtBookings
+                .Include(b => b.Member)
+                .Include(b => b.Pt)
+                .Include(b => b.Subscription)
+                .FirstOrDefaultAsync(b => b.Id == bookingId, ct)
+                ?? throw new DomainException("BOOKING_NOT_FOUND", "Không tìm thấy lịch tập PT.", 404);
+
+            if (booking.Status is not (PtBookingStatus.DisputedPendingResolution or PtBookingStatus.PtNoShowPendingResolution))
+            {
+                throw new DomainException(
+                    "BOOKING_INVALID_STATUS",
+                    $"Chỉ có thể phân xử lịch đang khiếu nại hoặc chờ xử lý PT vắng mặt (trạng thái hiện tại: '{booking.Status.ToVietnameseLabel()}').",
+                    409);
+            }
+
+            var fromStatus = booking.Status;
+            var subscription = booking.Subscription ??
+                await dbContext.Subscriptions.FirstOrDefaultAsync(s => s.Id == booking.SubscriptionId, ct);
+
+            var cameFromMemberNoShow = fromStatus == PtBookingStatus.DisputedPendingResolution &&
+                await dbContext.BookingStatusHistories
+                    .AsNoTracking()
+                    .Where(h => h.BookingId == booking.Id && h.ToStatus == PtBookingStatus.DisputedPendingResolution)
+                    .OrderByDescending(h => h.CreatedAt)
+                    .Select(h => h.FromStatus)
+                    .FirstOrDefaultAsync(ct) == PtBookingStatus.MemberNoShow;
+
+            var consumedSession = false;
+            var refundedSession = false;
+
+            if (isComplete)
+            {
+                booking.Status = PtBookingStatus.Completed;
+                if (booking.HoldSessionActive)
+                {
+                    ConsumeHeldSession(booking, subscription, nowUtc);
+                    consumedSession = true;
+                }
+            }
+            else
+            {
+                booking.Status = PtBookingStatus.Cancelled;
+                if (booking.HoldSessionActive)
+                {
+                    ReleaseHeldSession(booking, subscription, nowUtc);
+                    refundedSession = true;
+                }
+                else if (cameFromMemberNoShow && subscription is not null)
+                {
+                    subscription.UsedSessions = Math.Max(0, subscription.UsedSessions - 1);
+                    if (subscription.Status == SubscriptionRecordStatus.Depleted &&
+                        subscription.TotalSessions.HasValue &&
+                        subscription.UsedSessions < subscription.TotalSessions.Value &&
+                        subscription.EndAt > nowUtc)
+                    {
+                        subscription.Status = SubscriptionRecordStatus.Active;
+                    }
+                    subscription.UpdatedAt = nowUtc;
+                    refundedSession = true;
+                }
+            }
+
+            booking.AdminResolutionNote = trimmedNote;
+            booking.UpdatedAt = nowUtc;
+
+            dbContext.BookingStatusHistories.Add(new BookingStatusHistory
+            {
+                Id = Guid.NewGuid(),
+                BookingId = booking.Id,
+                FromStatus = fromStatus,
+                ToStatus = booking.Status,
+                ActorId = adminId,
+                Note = trimmedNote,
+                CreatedAt = nowUtc
+            });
+
+            await dbContext.SaveChangesAsync(ct);
+
+            if (request.RecordPtNoShowViolation)
+            {
+                await RecordPtViolationAsync(booking.PtId, booking.Id, ViolationPtNoShow, trimmedNote, nowUtc, ct);
+            }
+
+            await eventLogService.LogAsync(
+                actorId: adminId,
+                actorRole: nameof(UserRole.Admin),
+                action: "BOOKING_ADMIN_RESOLVED",
+                entity: "pt_bookings",
+                entityId: booking.Id.ToString(),
+                metadata: new
+                {
+                    bookingId = booking.Id,
+                    memberId = booking.MemberId,
+                    ptId = booking.PtId,
+                    subscriptionId = booking.SubscriptionId,
+                    fromStatus = fromStatus.ToString(),
+                    toStatus = booking.Status.ToString(),
+                    outcome = canonicalOutcome,
+                    consumedSession,
+                    refundedSession,
+                    recordedPtNoShowViolation = request.RecordPtNoShowViolation,
+                    note = trimmedNote
+                },
+                ipAddress: ipAddress,
+                ct: ct);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+
+            return MapBooking(
+                booking,
+                booking.Member?.FullName ?? string.Empty,
+                booking.Pt?.FullName ?? string.Empty);
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+            throw;
+        }
+    }
+
+    public async Task<IReadOnlyList<PtBookingDto>> ListDisputedBookingsAsync(CancellationToken ct = default)
+    {
+        var bookings = await dbContext.PtBookings
+            .AsNoTracking()
+            .Include(b => b.Member)
+            .Include(b => b.Pt)
+            .Where(b =>
+                b.Status == PtBookingStatus.DisputedPendingResolution ||
+                b.Status == PtBookingStatus.PtNoShowPendingResolution)
+            .OrderByDescending(b => b.UpdatedAt)
+            .ToListAsync(ct);
+
+        return bookings
+            .Select(b => MapBooking(
+                b,
+                b.Member?.FullName ?? string.Empty,
+                b.Pt?.FullName ?? string.Empty))
+            .ToList();
+    }
+
+    internal static void ConsumeHeldSession(
+        PtBooking booking,
+        Subscription? subscription,
+        DateTimeOffset nowUtc)
+    {
+        if (!booking.HoldSessionActive)
+        {
+            return;
+        }
+
+        if (subscription is not null)
+        {
+            subscription.HeldSessions = Math.Max(0, subscription.HeldSessions - 1);
+            subscription.UsedSessions += 1;
+            if (subscription.TotalSessions.HasValue &&
+                subscription.UsedSessions >= subscription.TotalSessions.Value &&
+                subscription.Status == SubscriptionRecordStatus.Active)
+            {
+                subscription.Status = SubscriptionRecordStatus.Depleted;
+            }
+            subscription.UpdatedAt = nowUtc;
+        }
+
+        booking.HoldSessionActive = false;
+    }
+
+    internal static void ReleaseHeldSession(
+        PtBooking booking,
+        Subscription? subscription,
+        DateTimeOffset nowUtc)
+    {
+        if (!booking.HoldSessionActive)
+        {
+            return;
+        }
+
+        if (subscription is not null)
+        {
+            subscription.HeldSessions = Math.Max(0, subscription.HeldSessions - 1);
+            subscription.UpdatedAt = nowUtc;
+        }
+
+        booking.HoldSessionActive = false;
+    }
+
+    private async Task RecordPtViolationAsync(
+        Guid ptId,
+        Guid bookingId,
+        string violationType,
+        string reason,
+        DateTimeOffset occurredAtUtc,
+        CancellationToken ct)
+    {
+        foreach (var recorder in _violationRecorders)
+        {
+            await recorder.RecordAsync(ptId, bookingId, violationType, reason, occurredAtUtc, ct);
+        }
+    }
+
+    private static string? NormalizeOptionalText(string? value, string tooLongCode, string fieldLabel)
+    {
+        var trimmed = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        if (trimmed is not null && trimmed.Length > MaxReasonLength)
+        {
+            throw new DomainException(
+                tooLongCode,
+                $"{fieldLabel} không được vượt quá {MaxReasonLength} ký tự.",
+                400);
+        }
+
+        return trimmed;
+    }
+
+    private static string NormalizeRequiredText(
+        string? value,
+        string requiredCode,
+        string requiredMessage,
+        string tooLongCode,
+        string fieldLabel)
+    {
+        var trimmed = NormalizeOptionalText(value, tooLongCode, fieldLabel);
+        if (trimmed is null)
+        {
+            throw new DomainException(requiredCode, requiredMessage, 400);
+        }
+
+        return trimmed;
     }
 
     public async Task<IReadOnlyList<PtBookingDto>> ListBookingsAsync(
