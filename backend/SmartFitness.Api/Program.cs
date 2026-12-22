@@ -223,6 +223,11 @@ if (DependencyInjection.IsHangfireEnabled(app.Configuration, app.Environment))
             job => job.CleanupNotificationsAsync(CancellationToken.None),
             "0 3 * * *",
             vnJobOptions);
+        recurringJobManager.AddOrUpdate<IChurnService>(
+            "ChurnRuleDailyJob",
+            job => job.RunDailyRuleAssessmentAsync(null, CancellationToken.None),
+            "0 6 * * *",
+            vnJobOptions);
     }
     catch (Exception ex)
     {

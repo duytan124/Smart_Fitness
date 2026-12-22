@@ -452,6 +452,76 @@ namespace SmartFitness.Infra.Migrations
                     b.ToTable("checkin_logs", (string)null);
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.ChurnRiskAssessment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("AdminApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("admin_approved_at");
+
+                    b.Property<Guid?>("AdminApprovedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("admin_approved_by_user_id");
+
+                    b.Property<DateOnly>("AssessmentDate")
+                        .HasColumnType("date")
+                        .HasColumnName("assessment_date");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DaysSinceLastActivity")
+                        .HasColumnType("integer")
+                        .HasColumnName("days_since_last_activity");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("mode");
+
+                    b.Property<string>("RiskLevel")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("risk_level");
+
+                    b.Property<decimal>("RiskScore")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("risk_score");
+
+                    b.Property<string>("TopReasonsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("top_reasons_json");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssessmentDate", "RiskLevel")
+                        .HasDatabaseName("ix_churn_risk_assessments_assessment_date_risk_level");
+
+                    b.HasIndex("MemberId", "AssessmentDate")
+                        .IsUnique()
+                        .HasDatabaseName("ux_churn_risk_assessments_member_id_assessment_date");
+
+                    b.ToTable("churn_risk_assessments", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_churn_risk_assessments_days_non_negative", "days_since_last_activity >= 0");
+
+                            t.HasCheckConstraint("ck_churn_risk_assessments_score_range", "risk_score >= 0 AND risk_score <= 100");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.DailyIntakeLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3030,6 +3100,17 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("Member");
 
                     b.Navigation("Staff");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.ChurnRiskAssessment", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Member");
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.DailyIntakeLog", b =>

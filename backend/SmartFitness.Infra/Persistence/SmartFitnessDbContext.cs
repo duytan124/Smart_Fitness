@@ -51,6 +51,7 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<PushSubscriptionRecord> PushSubscriptionRecords => Set<PushSubscriptionRecord>();
     public DbSet<RetentionDispatchLog> RetentionDispatchLogs => Set<RetentionDispatchLog>();
+    public DbSet<ChurnRiskAssessment> ChurnRiskAssessments => Set<ChurnRiskAssessment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -2963,6 +2964,80 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
             entity.HasIndex(x => new { x.MemberId, x.DispatchedAt })
                 .IsDescending(false, true)
                 .HasDatabaseName("ix_retention_dispatch_logs_member_id_dispatched_at");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ChurnRiskAssessment>(entity =>
+        {
+            entity.ToTable("churn_risk_assessments", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_churn_risk_assessments_score_range",
+                    "risk_score >= 0 AND risk_score <= 100");
+                table.HasCheckConstraint(
+                    "ck_churn_risk_assessments_days_non_negative",
+                    "days_since_last_activity >= 0");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.AssessmentDate)
+                .HasColumnName("assessment_date")
+                .IsRequired();
+
+            entity.Property(x => x.Mode)
+                .HasColumnName("mode")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.RiskScore)
+                .HasColumnName("risk_score")
+                .HasPrecision(5, 2)
+                .IsRequired();
+
+            entity.Property(x => x.RiskLevel)
+                .HasColumnName("risk_level")
+                .HasConversion<string>()
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.DaysSinceLastActivity)
+                .HasColumnName("days_since_last_activity")
+                .IsRequired();
+
+            entity.Property(x => x.TopReasonsJson)
+                .HasColumnName("top_reasons_json")
+                .HasColumnType("jsonb")
+                .IsRequired();
+
+            entity.Property(x => x.AdminApprovedAt)
+                .HasColumnName("admin_approved_at");
+
+            entity.Property(x => x.AdminApprovedByUserId)
+                .HasColumnName("admin_approved_by_user_id");
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.MemberId, x.AssessmentDate })
+                .IsUnique()
+                .HasDatabaseName("ux_churn_risk_assessments_member_id_assessment_date");
+
+            entity.HasIndex(x => new { x.AssessmentDate, x.RiskLevel })
+                .HasDatabaseName("ix_churn_risk_assessments_assessment_date_risk_level");
 
             entity.HasOne(x => x.Member)
                 .WithMany()

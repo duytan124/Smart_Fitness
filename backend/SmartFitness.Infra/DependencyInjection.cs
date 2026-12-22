@@ -296,6 +296,8 @@ public static class DependencyInjection
         services.TryAddSingleton<INotificationRealtimeNotifier, NullNotificationRealtimeNotifier>();
         services.AddSingleton<IWebPushClient, NoOpWebPushClient>();
         services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<IChurnService, ChurnService>();
+        services.AddScoped<IAdminDashboardService, AdminDashboardService>();
         services.AddScoped<MaintenanceBackgroundJobs>();
         services.AddScoped<IWorkoutPlanService, WorkoutPlanService>();
         services.AddScoped<IWorkoutSessionService, WorkoutSessionService>();

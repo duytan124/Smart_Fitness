@@ -30,6 +30,7 @@ import MemberWorkoutPlayerView from '@/modules/m6-workout/MemberWorkoutPlayerVie
 import PtWorkoutPlansView from '@/modules/m6-workout/PtWorkoutPlansView.vue'
 import DirectChatView from '@/modules/m7-ai/DirectChatView.vue'
 import MemberNutritionView from '@/modules/m7-ai/MemberNutritionView.vue'
+import AdminDashboardView from '@/modules/m8-admin/AdminDashboardView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
 
 declare module 'vue-router' {
@@ -119,12 +120,12 @@ const routes: RouteRecordRaw[] = [
       {
         path: '',
         name: 'admin-overview',
-        component: RoleDashboardPlaceholderView,
+        component: AdminDashboardView,
         meta: {
           title: 'Tổng quan',
           roleLabel: 'Quản trị viên (Admin)',
           description:
-            'Bảng điều khiển KPI doanh thu, mật độ giờ cao điểm, tỷ lệ gia hạn và cảnh báo nguy cơ rời bỏ sẽ được triển khai ở M8.',
+            'Bảng điều khiển KPI doanh thu thực thu, mật độ giờ cao điểm, tỷ lệ gia hạn, xuất báo cáo và cảnh báo nguy cơ bỏ tập Rule-based (M8).',
         },
       },
       {

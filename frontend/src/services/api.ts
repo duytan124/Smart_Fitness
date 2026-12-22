@@ -235,6 +235,108 @@ export function apiDelete<T>(path: string, options?: ApiRequestOptions): Promise
   return apiRequest<T>(path, { ...options, method: 'DELETE' })
 }
 
+export interface BlobDownloadResult {
+  blob: Blob
+  fileName: string
+  contentType: string
+}
+
+function parseContentDispositionFileName(headerValue: string | null): string | null {
+  if (!headerValue) {
+    return null
+  }
+  const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(headerValue)
+  if (utf8Match?.[1]) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim().replace(/^"|"$/g, ''))
+    } catch {
+      return utf8Match[1].trim().replace(/^"|"$/g, '')
+    }
+  }
+  const plainMatch = /filename=([^;]+)/i.exec(headerValue)
+  if (plainMatch?.[1]) {
+    return plainMatch[1].trim().replace(/^"|"$/g, '')
+  }
+  return null
+}
+
+export async function apiDownloadBlob(
+  path: string,
+  fallbackFileName: string,
+  options: ApiRequestOptions = {},
+): Promise<BlobDownloadResult> {
+  const { body, headers: inputHeaders, skipAuth = false, skipRefresh = false, ...rest } = options
+  const headers = new Headers(inputHeaders)
+
+  let preparedBody: BodyInit | undefined
+  if (isPlainJsonBody(body)) {
+    if (!headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json')
+    }
+    preparedBody = JSON.stringify(body)
+  } else if (body !== null && body !== undefined) {
+    preparedBody = body
+  }
+
+  if (!skipAuth) {
+    const token = accessTokenGetter()
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`)
+    }
+  }
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new ApiError({
+      status: 0,
+      code: 'NETWORK_OFFLINE',
+      message: OFFLINE_ERROR_MESSAGE,
+      isNetworkError: true,
+    })
+  }
+
+  let response: Response
+  try {
+    response = await fetch(buildUrl(path), {
+      ...rest,
+      method: rest.method ?? 'GET',
+      headers,
+      body: preparedBody,
+    })
+  } catch {
+    throw new ApiError({
+      status: 0,
+      code: 'NETWORK_OFFLINE',
+      message: OFFLINE_ERROR_MESSAGE,
+      isNetworkError: true,
+    })
+  }
+
+  if (response.status === 401 && !skipAuth && !skipRefresh && refreshTokenHandler) {
+    const newToken = await runSingleFlightRefresh()
+    if (newToken) {
+      const retryHeaders = new Headers(headers)
+      retryHeaders.set('Authorization', `Bearer ${newToken}`)
+      return apiDownloadBlob(path, fallbackFileName, {
+        ...options,
+        headers: retryHeaders,
+        skipRefresh: true,
+      })
+    }
+  }
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response)
+  }
+
+  const blob = await response.blob()
+  const fileName =
+    parseContentDispositionFileName(response.headers.get('content-disposition')) ??
+    fallbackFileName
+  const contentType = response.headers.get('content-type') ?? blob.type ?? 'application/octet-stream'
+
+  return { blob, fileName, contentType }
+}
+
 export interface HealthProbeResult {
   ok: boolean
   status: number
