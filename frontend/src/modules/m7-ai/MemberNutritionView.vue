@@ -1159,7 +1159,7 @@ onBeforeUnmount(() => {
         </p>
         <div class="pt-1">
           <UiButton as-child variant="outline" size="sm" class="border-amber-400 bg-white text-amber-950 hover:bg-amber-100">
-            <RouterLink to="/member/bookings">
+            <RouterLink to="/member/chat">
               <UserCheck class="h-4 w-4 text-amber-800" aria-hidden="true" />
               <span>Chuyển sang PT / Hỗ trợ con người</span>
             </RouterLink>
@@ -1454,7 +1454,7 @@ onBeforeUnmount(() => {
             size="sm"
             class="border-amber-400 bg-white text-amber-950 hover:bg-amber-100"
           >
-            <RouterLink to="/member/bookings">
+            <RouterLink to="/member/chat">
               <UserCheck class="h-4 w-4 text-amber-800" aria-hidden="true" />
               <span>Chuyển sang PT / Hỗ trợ con người</span>
             </RouterLink>

@@ -8,6 +8,7 @@ import {
   Clock,
   Info,
   Loader2,
+  MessageSquare,
   RefreshCw,
   Search,
   UserCheck,
@@ -381,10 +382,18 @@ onMounted(() => {
           Chọn huấn luyện viên phụ trách và khung giờ trống phù hợp (múi giờ Asia/Ho_Chi_Minh).
         </p>
       </div>
-      <UiButton variant="outline" size="sm" :disabled="loading" @click="loadAll">
-        <RefreshCw :class="['h-4 w-4', loading && 'animate-spin']" aria-hidden="true" />
-        <span>Làm mới</span>
-      </UiButton>
+      <div class="flex flex-wrap items-center gap-2">
+        <UiButton as-child variant="outline" size="sm">
+          <RouterLink to="/member/chat">
+            <MessageSquare class="h-4 w-4" aria-hidden="true" />
+            <span>Chat với PT</span>
+          </RouterLink>
+        </UiButton>
+        <UiButton variant="outline" size="sm" :disabled="loading" @click="loadAll">
+          <RefreshCw :class="['h-4 w-4', loading && 'animate-spin']" aria-hidden="true" />
+          <span>Làm mới</span>
+        </UiButton>
+      </div>
     </div>
 
     <UiAlert variant="info" title="Quy định thời lượng buổi tập">

@@ -620,6 +620,107 @@ namespace SmartFitness.Infra.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.DirectChatMessage", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("ImageUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("image_url");
+
+                    b.Property<Guid>("SenderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("sender_id");
+
+                    b.Property<string>("Text")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("text");
+
+                    b.Property<Guid>("ThreadId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("thread_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SenderId");
+
+                    b.HasIndex("ThreadId", "Id")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_direct_chat_messages_thread_id_id");
+
+                    b.ToTable("direct_chat_messages", (string)null);
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.DirectChatThread", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsReadOnly")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_read_only");
+
+                    b.Property<DateTimeOffset?>("LastMessageAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_message_at");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<Guid>("PtId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pt_id");
+
+                    b.Property<string>("ReadOnlyReason")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("read_only_reason");
+
+                    b.Property<Guid>("SubscriptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subscription_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MemberId", "UpdatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_direct_chat_threads_member_id_updated_at");
+
+                    b.HasIndex("PtId", "UpdatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_direct_chat_threads_pt_id_updated_at");
+
+                    b.HasIndex("SubscriptionId", "PtId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_direct_chat_threads_subscription_id_pt_id");
+
+                    b.ToTable("direct_chat_threads", (string)null);
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.EquipmentMaintenanceLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2797,6 +2898,52 @@ namespace SmartFitness.Infra.Migrations
                         .IsRequired();
 
                     b.Navigation("Member");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.DirectChatMessage", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Sender")
+                        .WithMany()
+                        .HasForeignKey("SenderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.DirectChatThread", "Thread")
+                        .WithMany()
+                        .HasForeignKey("ThreadId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Sender");
+
+                    b.Navigation("Thread");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.DirectChatThread", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.User", "Pt")
+                        .WithMany()
+                        .HasForeignKey("PtId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.Subscription", "Subscription")
+                        .WithMany()
+                        .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Member");
+
+                    b.Navigation("Pt");
+
+                    b.Navigation("Subscription");
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.EquipmentMaintenanceLog", b =>

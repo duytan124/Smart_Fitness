@@ -46,6 +46,8 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<AiRoadmapUsage> AiRoadmapUsages => Set<AiRoadmapUsage>();
     public DbSet<KnowledgeDoc> KnowledgeDocs => Set<KnowledgeDoc>();
     public DbSet<AiChatMessage> AiChatMessages => Set<AiChatMessage>();
+    public DbSet<DirectChatThread> DirectChatThreads => Set<DirectChatThread>();
+    public DbSet<DirectChatMessage> DirectChatMessages => Set<DirectChatMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -2692,6 +2694,120 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
                 .WithMany()
                 .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DirectChatThread>(entity =>
+        {
+            entity.ToTable("direct_chat_threads");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.PtId)
+                .HasColumnName("pt_id")
+                .IsRequired();
+
+            entity.Property(x => x.SubscriptionId)
+                .HasColumnName("subscription_id")
+                .IsRequired();
+
+            entity.Property(x => x.IsReadOnly)
+                .HasColumnName("is_read_only")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.ReadOnlyReason)
+                .HasColumnName("read_only_reason")
+                .HasMaxLength(256);
+
+            entity.Property(x => x.LastMessageAt)
+                .HasColumnName("last_message_at");
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.SubscriptionId, x.PtId })
+                .IsUnique()
+                .HasDatabaseName("ix_direct_chat_threads_subscription_id_pt_id");
+
+            entity.HasIndex(x => new { x.MemberId, x.UpdatedAt })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_direct_chat_threads_member_id_updated_at");
+
+            entity.HasIndex(x => new { x.PtId, x.UpdatedAt })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_direct_chat_threads_pt_id_updated_at");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Pt)
+                .WithMany()
+                .HasForeignKey(x => x.PtId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Subscription)
+                .WithMany()
+                .HasForeignKey(x => x.SubscriptionId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DirectChatMessage>(entity =>
+        {
+            entity.ToTable("direct_chat_messages");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id")
+                .UseIdentityByDefaultColumn();
+
+            entity.Property(x => x.ThreadId)
+                .HasColumnName("thread_id")
+                .IsRequired();
+
+            entity.Property(x => x.SenderId)
+                .HasColumnName("sender_id")
+                .IsRequired();
+
+            entity.Property(x => x.Text)
+                .HasColumnName("text")
+                .HasMaxLength(2000);
+
+            entity.Property(x => x.ImageUrl)
+                .HasColumnName("image_url")
+                .HasMaxLength(500);
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.ThreadId, x.Id })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_direct_chat_messages_thread_id_id");
+
+            entity.HasOne(x => x.Thread)
+                .WithMany()
+                .HasForeignKey(x => x.ThreadId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Sender)
+                .WithMany()
+                .HasForeignKey(x => x.SenderId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

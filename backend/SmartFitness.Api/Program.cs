@@ -9,8 +9,10 @@ using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 using SmartFitness.Api.Hubs;
 using SmartFitness.Api.Middlewares;
+using SmartFitness.Api.Services;
 using SmartFitness.Core.Common;
 using SmartFitness.Core.Enums;
+using SmartFitness.Core.Interfaces;
 using SmartFitness.Infra;
 using SmartFitness.Infra.BackgroundJobs;
 using SmartFitness.Infra.Persistence;
@@ -34,6 +36,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddSignalR();
 
 builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+builder.Services.AddSingleton<IChatRealtimeNotifier, SignalRChatRealtimeNotifier>();
 
 var allowedOrigins = ResolveAllowedOrigins(builder.Configuration);
 builder.Services.AddCors(options =>
@@ -209,6 +212,7 @@ if (DependencyInjection.IsHangfireEnabled(app.Configuration, app.Environment))
 
 app.MapControllers();
 app.MapHub<SystemHub>("/hubs/system");
+app.MapHub<ChatHub>("/hubs/chat");
 
 app.Run();
 
