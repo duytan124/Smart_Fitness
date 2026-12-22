@@ -249,6 +249,70 @@ namespace SmartFitness.Infra.Migrations
                     b.ToTable("member_profiles", (string)null);
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.MembershipPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("description");
+
+                    b.Property<DateTimeOffset?>("DiscontinuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("discontinued_at");
+
+                    b.Property<int>("DurationDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_days");
+
+                    b.Property<int>("DurationMonths")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_months");
+
+                    b.Property<bool>("IsDiscontinued")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_discontinued");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<decimal>("PriceVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("price_vnd");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IsDiscontinued")
+                        .HasDatabaseName("ix_membership_plans_is_discontinued");
+
+                    b.ToTable("membership_plans", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_membership_plans_duration_days_positive", "duration_days > 0");
+
+                            t.HasCheckConstraint("ck_membership_plans_duration_months_non_negative", "duration_months >= 0");
+
+                            t.HasCheckConstraint("ck_membership_plans_price_non_negative", "price_vnd >= 0");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.PasswordResetOtp", b =>
                 {
                     b.Property<Guid>("Id")
@@ -290,6 +354,157 @@ namespace SmartFitness.Infra.Migrations
                         .HasDatabaseName("ix_password_reset_otps_user_id");
 
                     b.ToTable("password_reset_otps", (string)null);
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.Promotion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DiscountType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("discount_type");
+
+                    b.Property<decimal>("DiscountValue")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("discount_value");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<int?>("MaxUses")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_uses");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("UsedCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("used_count");
+
+                    b.Property<DateTimeOffset>("ValidFrom")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("valid_from");
+
+                    b.Property<DateTimeOffset>("ValidTo")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("valid_to");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_promotions_code");
+
+                    b.ToTable("promotions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_promotions_discount_value_positive", "discount_value > 0");
+
+                            t.HasCheckConstraint("ck_promotions_max_uses_positive", "max_uses IS NULL OR max_uses > 0");
+
+                            t.HasCheckConstraint("ck_promotions_used_count_non_negative", "used_count >= 0");
+
+                            t.HasCheckConstraint("ck_promotions_valid_window", "valid_to > valid_from");
+                        });
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.PtPackage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal?>("CommissionPercentOverride")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("commission_percent_override");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("description");
+
+                    b.Property<DateTimeOffset?>("DiscontinuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("discontinued_at");
+
+                    b.Property<bool>("IsDiscontinued")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_discontinued");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<decimal>("PriceVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("price_vnd");
+
+                    b.Property<int>("TotalSessions")
+                        .HasColumnType("integer")
+                        .HasColumnName("total_sessions");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("ValidityDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("validity_days");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IsDiscontinued")
+                        .HasDatabaseName("ix_pt_packages_is_discontinued");
+
+                    b.ToTable("pt_packages", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_pt_packages_commission_override_range", "commission_percent_override IS NULL OR (commission_percent_override >= 0 AND commission_percent_override <= 30)");
+
+                            t.HasCheckConstraint("ck_pt_packages_price_non_negative", "price_vnd >= 0");
+
+                            t.HasCheckConstraint("ck_pt_packages_total_sessions_positive", "total_sessions > 0");
+
+                            t.HasCheckConstraint("ck_pt_packages_validity_days_positive", "validity_days > 0");
+                        });
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.PtProfile", b =>
@@ -439,6 +654,131 @@ namespace SmartFitness.Infra.Migrations
                         .HasDatabaseName("ix_staff_profiles_employee_code");
 
                     b.ToTable("staff_profiles", (string)null);
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.Subscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AssignedPtId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_pt_id");
+
+                    b.Property<decimal>("CommissionRateSnapshot")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("commission_rate_snapshot");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DurationMonthsSnapshot")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("duration_months_snapshot");
+
+                    b.Property<DateTimeOffset>("EndAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("end_at");
+
+                    b.Property<bool>("FreezeUsed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("freeze_used");
+
+                    b.Property<DateTimeOffset?>("FrozenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("frozen_at");
+
+                    b.Property<int>("HeldSessions")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("held_sessions");
+
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<Guid?>("MembershipPlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("membership_plan_id");
+
+                    b.Property<Guid?>("PtPackageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pt_package_id");
+
+                    b.Property<Guid?>("SellerPtId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("seller_pt_id");
+
+                    b.Property<DateTimeOffset>("StartAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("start_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<int?>("TotalSessions")
+                        .HasColumnType("integer")
+                        .HasColumnName("total_sessions");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("UsedSessions")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("used_sessions");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AssignedPtId")
+                        .HasDatabaseName("ix_subscriptions_assigned_pt_id");
+
+                    b.HasIndex("EndAt")
+                        .HasDatabaseName("ix_subscriptions_end_at");
+
+                    b.HasIndex("MembershipPlanId");
+
+                    b.HasIndex("PtPackageId");
+
+                    b.HasIndex("MemberId", "Kind", "Status")
+                        .HasDatabaseName("ix_subscriptions_member_id_kind_status");
+
+                    b.ToTable("subscriptions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_subscriptions_commission_rate_range", "commission_rate_snapshot >= 0 AND commission_rate_snapshot <= 30");
+
+                            t.HasCheckConstraint("ck_subscriptions_duration_months_non_negative", "duration_months_snapshot >= 0");
+
+                            t.HasCheckConstraint("ck_subscriptions_end_after_start", "end_at > start_at");
+
+                            t.HasCheckConstraint("ck_subscriptions_held_sessions_non_negative", "held_sessions >= 0");
+
+                            t.HasCheckConstraint("ck_subscriptions_used_sessions_non_negative", "used_sessions >= 0");
+                        });
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.User", b =>
@@ -592,6 +932,31 @@ namespace SmartFitness.Infra.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.Subscription", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.MembershipPlan", "MembershipPlan")
+                        .WithMany()
+                        .HasForeignKey("MembershipPlanId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SmartFitness.Core.Entities.PtPackage", "PtPackage")
+                        .WithMany()
+                        .HasForeignKey("PtPackageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Member");
+
+                    b.Navigation("MembershipPlan");
+
+                    b.Navigation("PtPackage");
                 });
 #pragma warning restore 612, 618
         }

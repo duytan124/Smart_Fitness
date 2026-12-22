@@ -12,6 +12,8 @@ import LoginView from '@/modules/m1-auth/LoginView.vue'
 import RegisterView from '@/modules/m1-auth/RegisterView.vue'
 import AdminStaffPtView from '@/modules/m1-profiles/AdminStaffPtView.vue'
 import MemberProfileView from '@/modules/m1-profiles/MemberProfileView.vue'
+import AdminPlansView from '@/modules/m2-billing/AdminPlansView.vue'
+import MemberPlansView from '@/modules/m2-billing/MemberPlansView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
 
 declare module 'vue-router' {
@@ -113,7 +115,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'plans',
         name: 'admin-plans',
-        component: RoleDashboardPlaceholderView,
+        component: AdminPlansView,
         meta: {
           title: 'Gói tập',
           roleLabel: 'Quản trị viên (Admin)',
@@ -337,6 +339,17 @@ const routes: RouteRecordRaw[] = [
           roleLabel: 'Hội viên (Member)',
           description:
             'Quản lý thông tin cá nhân, chỉ số thể trạng, chấn thương, gói tập và hóa đơn (M1/M2).',
+        },
+      },
+      {
+        path: 'plans',
+        name: 'member-plans',
+        component: MemberPlansView,
+        meta: {
+          title: 'Gói tập & Khuyến mãi',
+          roleLabel: 'Hội viên (Member)',
+          description:
+            'Xem gói hội viên/PT hiện tại, lịch sử đăng ký, danh sách gói đang mở bán và áp thử mã khuyến mãi.',
         },
       },
     ],

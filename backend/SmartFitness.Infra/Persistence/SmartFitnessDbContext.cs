@@ -14,6 +14,10 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<MemberProfile> MemberProfiles => Set<MemberProfile>();
     public DbSet<BodyMeasurement> BodyMeasurements => Set<BodyMeasurement>();
     public DbSet<MemberInjury> MemberInjuries => Set<MemberInjury>();
+    public DbSet<MembershipPlan> MembershipPlans => Set<MembershipPlan>();
+    public DbSet<PtPackage> PtPackages => Set<PtPackage>();
+    public DbSet<Promotion> Promotions => Set<Promotion>();
+    public DbSet<Subscription> Subscriptions => Set<Subscription>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -503,6 +507,318 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
                 .WithMany()
                 .HasForeignKey(x => x.MemberId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MembershipPlan>(entity =>
+        {
+            entity.ToTable("membership_plans", table =>
+            {
+                table.HasCheckConstraint("ck_membership_plans_duration_days_positive", "duration_days > 0");
+                table.HasCheckConstraint("ck_membership_plans_duration_months_non_negative", "duration_months >= 0");
+                table.HasCheckConstraint("ck_membership_plans_price_non_negative", "price_vnd >= 0");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.Name)
+                .HasColumnName("name")
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(x => x.Description)
+                .HasColumnName("description")
+                .HasMaxLength(1000);
+
+            entity.Property(x => x.DurationDays)
+                .HasColumnName("duration_days")
+                .IsRequired();
+
+            entity.Property(x => x.DurationMonths)
+                .HasColumnName("duration_months")
+                .IsRequired();
+
+            entity.Property(x => x.PriceVnd)
+                .HasColumnName("price_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.IsDiscontinued)
+                .HasColumnName("is_discontinued")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.DiscontinuedAt)
+                .HasColumnName("discontinued_at");
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.IsDiscontinued)
+                .HasDatabaseName("ix_membership_plans_is_discontinued");
+        });
+
+        modelBuilder.Entity<PtPackage>(entity =>
+        {
+            entity.ToTable("pt_packages", table =>
+            {
+                table.HasCheckConstraint("ck_pt_packages_total_sessions_positive", "total_sessions > 0");
+                table.HasCheckConstraint("ck_pt_packages_validity_days_positive", "validity_days > 0");
+                table.HasCheckConstraint("ck_pt_packages_price_non_negative", "price_vnd >= 0");
+                table.HasCheckConstraint(
+                    "ck_pt_packages_commission_override_range",
+                    "commission_percent_override IS NULL OR (commission_percent_override >= 0 AND commission_percent_override <= 30)");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.Name)
+                .HasColumnName("name")
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(x => x.Description)
+                .HasColumnName("description")
+                .HasMaxLength(1000);
+
+            entity.Property(x => x.TotalSessions)
+                .HasColumnName("total_sessions")
+                .IsRequired();
+
+            entity.Property(x => x.ValidityDays)
+                .HasColumnName("validity_days")
+                .IsRequired();
+
+            entity.Property(x => x.PriceVnd)
+                .HasColumnName("price_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.CommissionPercentOverride)
+                .HasColumnName("commission_percent_override")
+                .HasPrecision(5, 2);
+
+            entity.Property(x => x.IsDiscontinued)
+                .HasColumnName("is_discontinued")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.DiscontinuedAt)
+                .HasColumnName("discontinued_at");
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.IsDiscontinued)
+                .HasDatabaseName("ix_pt_packages_is_discontinued");
+        });
+
+        modelBuilder.Entity<Promotion>(entity =>
+        {
+            entity.ToTable("promotions", table =>
+            {
+                table.HasCheckConstraint("ck_promotions_discount_value_positive", "discount_value > 0");
+                table.HasCheckConstraint("ck_promotions_max_uses_positive", "max_uses IS NULL OR max_uses > 0");
+                table.HasCheckConstraint("ck_promotions_used_count_non_negative", "used_count >= 0");
+                table.HasCheckConstraint("ck_promotions_valid_window", "valid_to > valid_from");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.Code)
+                .HasColumnName("code")
+                .HasMaxLength(64)
+                .IsRequired();
+
+            entity.Property(x => x.Name)
+                .HasColumnName("name")
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(x => x.DiscountType)
+                .HasColumnName("discount_type")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.DiscountValue)
+                .HasColumnName("discount_value")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.MaxUses)
+                .HasColumnName("max_uses");
+
+            entity.Property(x => x.UsedCount)
+                .HasColumnName("used_count")
+                .HasDefaultValue(0)
+                .IsRequired();
+
+            entity.Property(x => x.ValidFrom)
+                .HasColumnName("valid_from")
+                .IsRequired();
+
+            entity.Property(x => x.ValidTo)
+                .HasColumnName("valid_to")
+                .IsRequired();
+
+            entity.Property(x => x.IsActive)
+                .HasColumnName("is_active")
+                .HasDefaultValue(true)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.Code)
+                .IsUnique()
+                .HasDatabaseName("ix_promotions_code");
+        });
+
+        modelBuilder.Entity<Subscription>(entity =>
+        {
+            entity.ToTable("subscriptions", table =>
+            {
+                table.HasCheckConstraint("ck_subscriptions_end_after_start", "end_at > start_at");
+                table.HasCheckConstraint("ck_subscriptions_used_sessions_non_negative", "used_sessions >= 0");
+                table.HasCheckConstraint("ck_subscriptions_held_sessions_non_negative", "held_sessions >= 0");
+                table.HasCheckConstraint(
+                    "ck_subscriptions_commission_rate_range",
+                    "commission_rate_snapshot >= 0 AND commission_rate_snapshot <= 30");
+                table.HasCheckConstraint(
+                    "ck_subscriptions_duration_months_non_negative",
+                    "duration_months_snapshot >= 0");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.Kind)
+                .HasColumnName("kind")
+                .HasConversion<string>()
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.MembershipPlanId)
+                .HasColumnName("membership_plan_id");
+
+            entity.Property(x => x.PtPackageId)
+                .HasColumnName("pt_package_id");
+
+            entity.Property(x => x.InvoiceId)
+                .HasColumnName("invoice_id");
+
+            entity.Property(x => x.Status)
+                .HasColumnName("status")
+                .HasConversion<string>()
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.StartAt)
+                .HasColumnName("start_at")
+                .IsRequired();
+
+            entity.Property(x => x.EndAt)
+                .HasColumnName("end_at")
+                .IsRequired();
+
+            entity.Property(x => x.TotalSessions)
+                .HasColumnName("total_sessions");
+
+            entity.Property(x => x.UsedSessions)
+                .HasColumnName("used_sessions")
+                .HasDefaultValue(0)
+                .IsRequired();
+
+            entity.Property(x => x.HeldSessions)
+                .HasColumnName("held_sessions")
+                .HasDefaultValue(0)
+                .IsRequired();
+
+            entity.Property(x => x.AssignedPtId)
+                .HasColumnName("assigned_pt_id");
+
+            entity.Property(x => x.SellerPtId)
+                .HasColumnName("seller_pt_id");
+
+            entity.Property(x => x.CommissionRateSnapshot)
+                .HasColumnName("commission_rate_snapshot")
+                .HasPrecision(5, 2)
+                .IsRequired();
+
+            entity.Property(x => x.FreezeUsed)
+                .HasColumnName("freeze_used")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.FrozenAt)
+                .HasColumnName("frozen_at");
+
+            entity.Property(x => x.DurationMonthsSnapshot)
+                .HasColumnName("duration_months_snapshot")
+                .HasDefaultValue(0)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.MemberId, x.Kind, x.Status })
+                .HasDatabaseName("ix_subscriptions_member_id_kind_status");
+
+            entity.HasIndex(x => x.EndAt)
+                .HasDatabaseName("ix_subscriptions_end_at");
+
+            entity.HasIndex(x => x.AssignedPtId)
+                .HasDatabaseName("ix_subscriptions_assigned_pt_id");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.MembershipPlan)
+                .WithMany()
+                .HasForeignKey(x => x.MembershipPlanId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.PtPackage)
+                .WithMany()
+                .HasForeignKey(x => x.PtPackageId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }
