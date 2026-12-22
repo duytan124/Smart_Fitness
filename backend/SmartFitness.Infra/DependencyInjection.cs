@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using SmartFitness.Core.Interfaces;
+using SmartFitness.Infra.BackgroundJobs;
 using SmartFitness.Infra.External;
 using SmartFitness.Infra.Persistence;
 using SmartFitness.Infra.Services;
@@ -16,6 +17,8 @@ namespace SmartFitness.Infra;
 public static class DependencyInjection
 {
     private const string DevFallbackJwtSecret = "dev-only-smart-fitness-insecure-key-change-me-32b!";
+    private const string DevFallbackVnPayTmnCode = "VNPAYDEV01";
+    private const string DevFallbackVnPayHashSecret = "DEV_ONLY_VNPAY_HASH_SECRET_PLACEHOLDER";
 
     public static bool IsHangfireEnabled(IConfiguration configuration, IHostEnvironment environment)
     {
@@ -59,6 +62,39 @@ public static class DependencyInjection
         };
     }
 
+    public static VnPayOptions ResolveVnPayOptions(IConfiguration configuration, IHostEnvironment environment)
+    {
+        var section = configuration.GetSection(VnPayOptions.SectionName);
+        var tmnCode = section["TmnCode"];
+        var hashSecret = section["HashSecret"];
+        var baseUrl = section["BaseUrl"];
+        var queryUrl = section["QueryUrl"];
+        var returnUrl = section["ReturnUrl"];
+        var ipnUrl = section["IpnUrl"];
+
+        var isDevOrTesting = environment.IsDevelopment() || environment.IsEnvironment("Testing");
+
+        if (VnPayOptions.IsPlaceholderOrEmpty(tmnCode))
+        {
+            tmnCode = isDevOrTesting ? DevFallbackVnPayTmnCode : string.Empty;
+        }
+
+        if (VnPayOptions.IsPlaceholderOrEmpty(hashSecret))
+        {
+            hashSecret = isDevOrTesting ? DevFallbackVnPayHashSecret : string.Empty;
+        }
+
+        return new VnPayOptions
+        {
+            TmnCode = tmnCode!.Trim(),
+            HashSecret = hashSecret!.Trim(),
+            BaseUrl = string.IsNullOrWhiteSpace(baseUrl) ? VnPayOptions.DefaultSandboxBaseUrl : baseUrl.Trim(),
+            QueryUrl = string.IsNullOrWhiteSpace(queryUrl) ? VnPayOptions.DefaultSandboxQueryUrl : queryUrl.Trim(),
+            ReturnUrl = string.IsNullOrWhiteSpace(returnUrl) ? VnPayOptions.DefaultReturnUrl : returnUrl.Trim(),
+            IpnUrl = string.IsNullOrWhiteSpace(ipnUrl) ? VnPayOptions.DefaultIpnUrl : ipnUrl.Trim()
+        };
+    }
+
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration,
@@ -98,12 +134,23 @@ public static class DependencyInjection
         var jwtOptions = ResolveJwtOptions(configuration, environment);
         services.AddSingleton(jwtOptions);
 
+        var vnPayOptions = ResolveVnPayOptions(configuration, environment);
+        services.AddSingleton(vnPayOptions);
+
+        services.AddHttpClient(HttpVnPayQueryClient.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+
         services.AddMemoryCache();
 
         services.AddScoped<IEventLogService, EventLogService>();
         services.AddScoped<ISubscriptionGateService, DatabaseSubscriptionGateService>();
         services.AddScoped<IPlanPromotionService, PlanPromotionService>();
         services.AddScoped<ISubscriptionQueryService, SubscriptionQueryService>();
+        services.AddScoped<IOrderPaymentService, OrderPaymentService>();
+        services.AddScoped<IVnPayQueryClient, HttpVnPayQueryClient>();
+        services.AddScoped<VnPayBackgroundJobs>();
         services.AddScoped<IUserLockCache, UserLockCache>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IMemberAccountService, MemberAccountService>();

@@ -25,6 +25,24 @@ export const SUBSCRIPTION_STATUS_LABELS: Record<string, string> = {
   Depleted: 'Đã dùng hết buổi',
 }
 
+export const PAYMENT_METHODS = ['VnPay', 'Cash'] as const
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number]
+
+export const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  VnPay: 'VNPay',
+  Cash: 'Tiền mặt',
+}
+
+export const INVOICE_STATUSES = ['Pending', 'Paid', 'Failed', 'Expired'] as const
+export type InvoiceStatus = (typeof INVOICE_STATUSES)[number]
+
+export const INVOICE_STATUS_LABELS: Record<string, string> = {
+  Pending: 'Chờ thanh toán',
+  Paid: 'Đã thanh toán',
+  Failed: 'Thất bại',
+  Expired: 'Hết hạn',
+}
+
 export const MAX_PT_COMMISSION_PERCENT = 30 as const
 
 export interface MembershipPlanDto {
@@ -178,6 +196,58 @@ export interface MemberSubscriptionsOverviewDto {
   ptSubscriptions: SubscriptionDto[]
 }
 
+export interface InvoiceDto {
+  id: string
+  memberId: string
+  planKind: SubscriptionKind | string
+  membershipPlanId: string | null
+  ptPackageId: string | null
+  planName: string | null
+  assignedPtId: string | null
+  assignedPtName: string | null
+  sellerPtId: string | null
+  promotionId: string | null
+  promotionCode: string | null
+  originalAmountVnd: number
+  discountAmountVnd: number
+  finalAmountVnd: number
+  paymentMethod: PaymentMethod | string
+  status: InvoiceStatus | string
+  vnpTxnRef: string
+  vnpTransactionNo: string | null
+  vnpResponseCode: string | null
+  staffId: string | null
+  queryDrAttempts: number
+  lastQueryDrAt: string | null
+  paidAt: string | null
+  expiresAt: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface CreateOrderPayload {
+  planKind: SubscriptionKind
+  membershipPlanId?: string | null
+  ptPackageId?: string | null
+  assignedPtId?: string | null
+  promotionCode?: string | null
+}
+
+export interface CreateOrderResponse {
+  invoice: InvoiceDto
+  paymentUrl: string
+}
+
+export interface VnPayReturnResultDto {
+  signatureValid: boolean
+  orderId: string | null
+  vnpTxnRef: string | null
+  invoiceStatus: InvoiceStatus | string | null
+  vnpResponseCode: string | null
+  amountVnd: number | null
+  message: string
+}
+
 export function listMembershipPlansApi(
   includeDiscontinued = false,
 ): Promise<MembershipPlanDto[]> {
@@ -310,4 +380,37 @@ export function getMemberSubscriptionsByIdApi(
   return apiGet<MemberSubscriptionsOverviewDto>(
     `/api/v1/members/${encodeURIComponent(memberId)}/subscriptions`,
   )
+}
+
+export function createVnPayOrder(payload: CreateOrderPayload): Promise<CreateOrderResponse> {
+  return apiPost<CreateOrderResponse>('/api/v1/orders', {
+    planKind: payload.planKind,
+    membershipPlanId: payload.membershipPlanId ?? null,
+    ptPackageId: payload.ptPackageId ?? null,
+    assignedPtId: payload.assignedPtId ?? null,
+    promotionCode:
+      payload.promotionCode && payload.promotionCode.trim().length > 0
+        ? payload.promotionCode.trim().toUpperCase()
+        : null,
+  })
+}
+
+export function getOrder(orderId: string): Promise<InvoiceDto> {
+  return apiGet<InvoiceDto>(`/api/v1/orders/${encodeURIComponent(orderId)}`)
+}
+
+export function listMemberInvoices(): Promise<InvoiceDto[]> {
+  return apiGet<InvoiceDto[]>('/api/v1/member/invoices')
+}
+
+export function checkVnPayReturn(queryString: string): Promise<VnPayReturnResultDto> {
+  const normalized = queryString.startsWith('?')
+    ? queryString
+    : queryString.length > 0
+      ? `?${queryString}`
+      : ''
+  return apiGet<VnPayReturnResultDto>(`/api/v1/payments/vnpay/return${normalized}`, {
+    skipAuth: true,
+    skipRefresh: true,
+  })
 }

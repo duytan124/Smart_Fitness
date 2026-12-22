@@ -147,6 +147,147 @@ namespace SmartFitness.Infra.Migrations
                     b.ToTable("event_logs", (string)null);
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.Invoice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AssignedPtId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_pt_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<decimal>("DiscountAmountVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("discount_amount_vnd");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<decimal>("FinalAmountVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("final_amount_vnd");
+
+                    b.Property<DateTimeOffset?>("LastQueryDrAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_query_dr_at");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<Guid?>("MembershipPlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("membership_plan_id");
+
+                    b.Property<decimal>("OriginalAmountVnd")
+                        .HasPrecision(15, 2)
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("original_amount_vnd");
+
+                    b.Property<DateTimeOffset?>("PaidAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paid_at");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("payment_method");
+
+                    b.Property<string>("PlanKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("plan_kind");
+
+                    b.Property<Guid?>("PromotionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("promotion_id");
+
+                    b.Property<Guid?>("PtPackageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pt_package_id");
+
+                    b.Property<int>("QueryDrAttempts")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("query_dr_attempts");
+
+                    b.Property<Guid?>("SellerPtId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("seller_pt_id");
+
+                    b.Property<Guid?>("StaffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("VnpResponseCode")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("vnp_response_code");
+
+                    b.Property<string>("VnpTransactionNo")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("vnp_transaction_no");
+
+                    b.Property<string>("VnpTxnRef")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("vnp_txn_ref");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MembershipPlanId");
+
+                    b.HasIndex("PromotionId");
+
+                    b.HasIndex("PtPackageId");
+
+                    b.HasIndex("VnpTxnRef")
+                        .IsUnique()
+                        .HasDatabaseName("ix_invoices_vnp_txn_ref");
+
+                    b.HasIndex("MemberId", "CreatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_invoices_member_id_created_at");
+
+                    b.HasIndex("Status", "ExpiresAt")
+                        .HasDatabaseName("ix_invoices_status_expires_at");
+
+                    b.ToTable("invoices", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_invoices_discount_amount_non_negative", "discount_amount_vnd >= 0");
+
+                            t.HasCheckConstraint("ck_invoices_final_amount_non_negative", "final_amount_vnd >= 0");
+
+                            t.HasCheckConstraint("ck_invoices_original_amount_non_negative", "original_amount_vnd >= 0");
+
+                            t.HasCheckConstraint("ck_invoices_query_dr_attempts_non_negative", "query_dr_attempts >= 0");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.MemberInjury", b =>
                 {
                     b.Property<Guid>("Id")
@@ -866,6 +1007,38 @@ namespace SmartFitness.Infra.Migrations
                         .IsRequired();
 
                     b.Navigation("Member");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.Invoice", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.MembershipPlan", "MembershipPlan")
+                        .WithMany()
+                        .HasForeignKey("MembershipPlanId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SmartFitness.Core.Entities.Promotion", "Promotion")
+                        .WithMany()
+                        .HasForeignKey("PromotionId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("SmartFitness.Core.Entities.PtPackage", "PtPackage")
+                        .WithMany()
+                        .HasForeignKey("PtPackageId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Member");
+
+                    b.Navigation("MembershipPlan");
+
+                    b.Navigation("Promotion");
+
+                    b.Navigation("PtPackage");
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.MemberInjury", b =>

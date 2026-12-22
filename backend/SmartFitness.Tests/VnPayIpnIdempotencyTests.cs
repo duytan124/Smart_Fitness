@@ -1,0 +1,539 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using SmartFitness.Core.Common;
+using SmartFitness.Core.DTOs.Billing;
+using SmartFitness.Core.Entities;
+using SmartFitness.Core.Enums;
+using SmartFitness.Core.Interfaces;
+using SmartFitness.Core.Rules;
+using SmartFitness.Infra.BackgroundJobs;
+using SmartFitness.Infra.Persistence;
+using SmartFitness.Infra.Services;
+using Xunit;
+
+namespace SmartFitness.Tests;
+
+public class VnPayIpnIdempotencyTests
+{
+    private const string TestTmnCode = "SANDBOX01";
+    private const string TestHashSecret = "TEST_VNPAY_SECRET_FOR_IPN_TESTS_ONLY";
+
+    private sealed class FakeVnPayQueryClient : IVnPayQueryClient
+    {
+        public Func<Invoice, VnPayQueryDrResult> Handler { get; set; } = _ =>
+            new VnPayQueryDrResult(false, false, null, null, null, null, "not configured");
+
+        public int CallCount { get; private set; }
+
+        public Task<VnPayQueryDrResult> QueryTransactionAsync(Invoice invoice, CancellationToken ct = default)
+        {
+            CallCount++;
+            return Task.FromResult(Handler(invoice));
+        }
+    }
+
+    private static (SmartFitnessDbContext Db, OrderPaymentService Service, VnPayOptions Options) CreateFixture()
+    {
+        var dbOptions = new DbContextOptionsBuilder<SmartFitnessDbContext>()
+            .UseInMemoryDatabase($"vnpay_tests_{Guid.NewGuid():N}")
+            .Options;
+
+        var db = new SmartFitnessDbContext(dbOptions);
+        var options = new VnPayOptions
+        {
+            TmnCode = TestTmnCode,
+            HashSecret = TestHashSecret,
+            BaseUrl = VnPayOptions.DefaultSandboxBaseUrl,
+            QueryUrl = VnPayOptions.DefaultSandboxQueryUrl,
+            ReturnUrl = VnPayOptions.DefaultReturnUrl,
+            IpnUrl = VnPayOptions.DefaultIpnUrl
+        };
+        var eventLogService = new EventLogService(db);
+        var service = new OrderPaymentService(db, options, eventLogService);
+        return (db, service, options);
+    }
+
+    private static async Task<(User Member, User Pt, PtProfile PtProfile, MembershipPlan HvPlan, PtPackage PtPkg, Promotion Promo)> SeedCatalogAsync(
+        SmartFitnessDbContext db,
+        DateTimeOffset nowUtc)
+    {
+        var member = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "member@test.local",
+            FullName = "Hội Viên Kiểm Thử",
+            PasswordHash = "hash",
+            Role = UserRole.Member,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+
+        var pt = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "pt@test.local",
+            FullName = "HLV Kiểm Thử",
+            PasswordHash = "hash",
+            Role = UserRole.PT,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+
+        var ptProfile = new PtProfile
+        {
+            UserId = pt.Id,
+            Tier = PtTier.Senior,
+            BaseSalaryVnd = 8_000_000m,
+            SessionRateVnd = 250_000m,
+            CommissionPercent = 10m,
+            IsActive = true,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+
+        var hvPlan = new MembershipPlan
+        {
+            Id = Guid.NewGuid(),
+            Name = "Gói 1 tháng",
+            DurationDays = 30,
+            DurationMonths = 1,
+            PriceVnd = 1_000_000m,
+            IsDiscontinued = false,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+
+        var ptPkg = new PtPackage
+        {
+            Id = Guid.NewGuid(),
+            Name = "Gói PT 10 buổi",
+            TotalSessions = 10,
+            ValidityDays = 60,
+            PriceVnd = 5_000_000m,
+            CommissionPercentOverride = 12m,
+            IsDiscontinued = false,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+
+        var promo = new Promotion
+        {
+            Id = Guid.NewGuid(),
+            Code = "GIAM10",
+            Name = "Giảm 10%",
+            DiscountType = DiscountType.Percent,
+            DiscountValue = 10m,
+            MaxUses = 10,
+            UsedCount = 0,
+            ValidFrom = nowUtc.AddDays(-1),
+            ValidTo = nowUtc.AddDays(30),
+            IsActive = true,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+
+        db.Users.AddRange(member, pt);
+        db.PtProfiles.Add(ptProfile);
+        db.MembershipPlans.Add(hvPlan);
+        db.PtPackages.Add(ptPkg);
+        db.Promotions.Add(promo);
+        await db.SaveChangesAsync();
+
+        return (member, pt, ptProfile, hvPlan, ptPkg, promo);
+    }
+
+    private static Dictionary<string, string> BuildSignedCallbackParams(
+        string vnpTxnRef,
+        decimal amountVnd,
+        string responseCode = "00",
+        string transactionStatus = "00",
+        string transactionNo = "14567890",
+        string hashSecret = TestHashSecret)
+    {
+        var query = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["vnp_TmnCode"] = TestTmnCode,
+            ["vnp_Amount"] = VnPayHelper.ToVnPayAmount(amountVnd).ToString(),
+            ["vnp_BankCode"] = "NCB",
+            ["vnp_OrderInfo"] = $"Thanh toan don hang {vnpTxnRef}",
+            ["vnp_ResponseCode"] = responseCode,
+            ["vnp_TransactionStatus"] = transactionStatus,
+            ["vnp_TransactionNo"] = transactionNo,
+            ["vnp_TxnRef"] = vnpTxnRef
+        };
+
+        var signData = VnPayHelper.BuildSignedDataString(query);
+        query["vnp_SecureHash"] = VnPayHelper.ComputeHmacSha512(signData, hashSecret);
+        return query;
+    }
+
+    [Fact]
+    public async Task ReturnUrlBeforeIpn_WithCode00_DoesNotActivateSubscriptionOrMarkPaid()
+    {
+        var (db, service, _) = CreateFixture();
+        var nowUtc = VietnamTime.NowUtc;
+        var seed = await SeedCatalogAsync(db, nowUtc);
+
+        var order = await service.CreateVnPayOrderAsync(
+            seed.Member.Id,
+            new CreateOrderRequest("Hv", MembershipPlanId: seed.HvPlan.Id, PromotionCode: "GIAM10"),
+            "127.0.0.1");
+
+        var returnParams = BuildSignedCallbackParams(order.Invoice.VnpTxnRef, order.Invoice.FinalAmountVnd, "00", "00");
+        var returnResult = await service.ProcessVnPayReturnAsync(returnParams);
+
+        Assert.True(returnResult.SignatureValid);
+        Assert.Equal("Pending", returnResult.InvoiceStatus);
+        Assert.Contains("IPN", returnResult.Message);
+
+        var invoiceInDb = await db.Invoices.SingleAsync(i => i.Id == order.Invoice.Id);
+        Assert.Equal(InvoiceStatus.Pending, invoiceInDb.Status);
+        Assert.Null(invoiceInDb.PaidAt);
+        Assert.Empty(await db.Subscriptions.ToListAsync());
+
+        var promoInDb = await db.Promotions.SingleAsync(p => p.Id == seed.Promo.Id);
+        Assert.Equal(0, promoInDb.UsedCount);
+    }
+
+    [Fact]
+    public async Task Ipn_InvalidSignature_Returns97AndLeavesInvoicePendingWithoutLeakingSecret()
+    {
+        var (db, service, _) = CreateFixture();
+        var nowUtc = VietnamTime.NowUtc;
+        var seed = await SeedCatalogAsync(db, nowUtc);
+
+        var order = await service.CreateVnPayOrderAsync(
+            seed.Member.Id,
+            new CreateOrderRequest("Hv", MembershipPlanId: seed.HvPlan.Id),
+            "127.0.0.1");
+
+        var badParams = BuildSignedCallbackParams(
+            order.Invoice.VnpTxnRef,
+            order.Invoice.FinalAmountVnd,
+            hashSecret: "WRONG_SECRET");
+
+        var ipn = await service.ProcessVnPayIpnAsync(badParams, "1.2.3.4");
+
+        Assert.Equal("97", ipn.RspCode);
+
+        var invoiceInDb = await db.Invoices.SingleAsync(i => i.Id == order.Invoice.Id);
+        Assert.Equal(InvoiceStatus.Pending, invoiceInDb.Status);
+        Assert.Empty(await db.Subscriptions.ToListAsync());
+
+        var logs = await db.EventLogs.Where(l => l.Action == "VNPAY_IPN_INVALID_SIGNATURE").ToListAsync();
+        Assert.Single(logs);
+        Assert.DoesNotContain(TestHashSecret, logs[0].MetadataJson);
+        Assert.DoesNotContain(badParams["vnp_SecureHash"], logs[0].MetadataJson);
+    }
+
+    [Fact]
+    public async Task Ipn_MismatchedAmount_Returns04AndLeavesInvoicePending()
+    {
+        var (db, service, _) = CreateFixture();
+        var nowUtc = VietnamTime.NowUtc;
+        var seed = await SeedCatalogAsync(db, nowUtc);
+
+        var order = await service.CreateVnPayOrderAsync(
+            seed.Member.Id,
+            new CreateOrderRequest("Hv", MembershipPlanId: seed.HvPlan.Id),
+            "127.0.0.1");
+
+        var wrongAmountParams = BuildSignedCallbackParams(order.Invoice.VnpTxnRef, 1_000m);
+        var ipn = await service.ProcessVnPayIpnAsync(wrongAmountParams);
+
+        Assert.Equal("04", ipn.RspCode);
+
+        var invoiceInDb = await db.Invoices.SingleAsync(i => i.Id == order.Invoice.Id);
+        Assert.Equal(InvoiceStatus.Pending, invoiceInDb.Status);
+        Assert.Empty(await db.Subscriptions.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Ipn_ValidPtPayment_ActivatesWithCommissionOnDiscountedFinalAmountAndStacksHv()
+    {
+        var (db, service, _) = CreateFixture();
+        var nowUtc = VietnamTime.NowUtc;
+        var seed = await SeedCatalogAsync(db, nowUtc);
+
+        // Pre-existing active HV subscription ending in 10 days -> should stack +30 days
+        var existingEnd = nowUtc.AddDays(10);
+        db.Subscriptions.Add(new Subscription
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            Kind = SubscriptionKind.Hv,
+            MembershipPlanId = seed.HvPlan.Id,
+            Status = SubscriptionRecordStatus.Active,
+            StartAt = nowUtc.AddDays(-20),
+            EndAt = existingEnd,
+            CreatedAt = nowUtc.AddDays(-20),
+            UpdatedAt = nowUtc.AddDays(-20)
+        });
+        await db.SaveChangesAsync();
+
+        // 1. HV Order with 10% promo
+        var hvOrder = await service.CreateVnPayOrderAsync(
+            seed.Member.Id,
+            new CreateOrderRequest("Hv", MembershipPlanId: seed.HvPlan.Id, PromotionCode: "GIAM10"),
+            "127.0.0.1");
+        Assert.Equal(900_000m, hvOrder.Invoice.FinalAmountVnd);
+
+        var hvIpn = await service.ProcessVnPayIpnAsync(
+            BuildSignedCallbackParams(hvOrder.Invoice.VnpTxnRef, 900_000m, transactionNo: "TXN_HV_01"));
+        Assert.Equal("00", hvIpn.RspCode);
+
+        var stackedHv = await db.Subscriptions
+            .Where(s => s.InvoiceId == hvOrder.Invoice.Id)
+            .SingleAsync();
+        Assert.Equal(existingEnd.AddDays(30), stackedHv.EndAt);
+
+        // 2. PT Order with 10% promo: 5,000,000 -> 4,500,000; commission override 12% on 4,500,000 = 540,000
+        var ptOrder = await service.CreateVnPayOrderAsync(
+            seed.Member.Id,
+            new CreateOrderRequest(
+                "Pt",
+                PtPackageId: seed.PtPkg.Id,
+                AssignedPtId: seed.Pt.Id,
+                PromotionCode: "GIAM10"),
+            "127.0.0.1");
+        Assert.Equal(4_500_000m, ptOrder.Invoice.FinalAmountVnd);
+
+        var ptIpn = await service.ProcessVnPayIpnAsync(
+            BuildSignedCallbackParams(ptOrder.Invoice.VnpTxnRef, 4_500_000m, transactionNo: "TXN_PT_01"));
+        Assert.Equal("00", ptIpn.RspCode);
+
+        var ptSub = await db.Subscriptions
+            .Where(s => s.InvoiceId == ptOrder.Invoice.Id)
+            .SingleAsync();
+        Assert.Equal(seed.Pt.Id, ptSub.AssignedPtId);
+        Assert.Equal(seed.Pt.Id, ptSub.SellerPtId);
+        Assert.Equal(12m, ptSub.CommissionRateSnapshot);
+        Assert.Equal(10, ptSub.TotalSessions);
+        Assert.Equal(540_000m, SubscriptionActivationHelper.CalculateCommissionAmountVnd(
+            ptOrder.Invoice.FinalAmountVnd, ptSub.CommissionRateSnapshot));
+
+        var promoInDb = await db.Promotions.SingleAsync(p => p.Id == seed.Promo.Id);
+        Assert.Equal(2, promoInDb.UsedCount);
+    }
+
+    [Fact]
+    public async Task Ipn_RepeatedThreeTimes_Returns02AndNeverDuplicatesDaysOrPromoUsage()
+    {
+        var (db, service, _) = CreateFixture();
+        var nowUtc = VietnamTime.NowUtc;
+        var seed = await SeedCatalogAsync(db, nowUtc);
+
+        var order = await service.CreateVnPayOrderAsync(
+            seed.Member.Id,
+            new CreateOrderRequest("Hv", MembershipPlanId: seed.HvPlan.Id, PromotionCode: "GIAM10"),
+            "127.0.0.1");
+
+        var validParams = BuildSignedCallbackParams(order.Invoice.VnpTxnRef, order.Invoice.FinalAmountVnd);
+
+        var first = await service.ProcessVnPayIpnAsync(validParams);
+        var second = await service.ProcessVnPayIpnAsync(validParams);
+        var third = await service.ProcessVnPayIpnAsync(validParams);
+
+        Assert.Equal("00", first.RspCode);
+        Assert.Equal("02", second.RspCode);
+        Assert.Equal("02", third.RspCode);
+
+        var subs = await db.Subscriptions.Where(s => s.MemberId == seed.Member.Id).ToListAsync();
+        Assert.Single(subs);
+
+        var promoInDb = await db.Promotions.SingleAsync(p => p.Id == seed.Promo.Id);
+        Assert.Equal(1, promoInDb.UsedCount);
+
+        var invoiceInDb = await db.Invoices.SingleAsync(i => i.Id == order.Invoice.Id);
+        Assert.Equal(InvoiceStatus.Paid, invoiceInDb.Status);
+    }
+
+    [Fact]
+    public async Task CreatePtOrder_ConflictingActivePt_Throws409()
+    {
+        var (db, service, _) = CreateFixture();
+        var nowUtc = VietnamTime.NowUtc;
+        var seed = await SeedCatalogAsync(db, nowUtc);
+
+        var otherPtId = Guid.NewGuid();
+        db.Subscriptions.Add(new Subscription
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            Kind = SubscriptionKind.Pt,
+            PtPackageId = seed.PtPkg.Id,
+            AssignedPtId = otherPtId,
+            TotalSessions = 10,
+            UsedSessions = 2,
+            HeldSessions = 0,
+            Status = SubscriptionRecordStatus.Active,
+            StartAt = nowUtc.AddDays(-5),
+            EndAt = nowUtc.AddDays(30),
+            CreatedAt = nowUtc.AddDays(-5),
+            UpdatedAt = nowUtc.AddDays(-5)
+        });
+        await db.SaveChangesAsync();
+
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            service.CreateVnPayOrderAsync(
+                seed.Member.Id,
+                new CreateOrderRequest("Pt", PtPackageId: seed.PtPkg.Id, AssignedPtId: seed.Pt.Id),
+                "127.0.0.1"));
+
+        Assert.Equal("PT_PACKAGE_CONFLICT", ex.Code);
+        Assert.Equal(409, ex.StatusCode);
+    }
+
+    [Fact]
+    public async Task QueryDrJob_ConfirmsStuckOrderAndStopsAfterThreeFailedAttempts()
+    {
+        var (db, service, _) = CreateFixture();
+        var nowUtc = VietnamTime.NowUtc;
+        var seed = await SeedCatalogAsync(db, nowUtc);
+
+        var stuckSuccess = new Invoice
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            PlanKind = SubscriptionKind.Hv,
+            MembershipPlanId = seed.HvPlan.Id,
+            OriginalAmountVnd = 1_000_000m,
+            DiscountAmountVnd = 0m,
+            FinalAmountVnd = 1_000_000m,
+            PaymentMethod = PaymentMethod.VnPay,
+            Status = InvoiceStatus.Pending,
+            VnpTxnRef = "SF_STUCK_OK",
+            QueryDrAttempts = 0,
+            ExpiresAt = nowUtc.AddMinutes(10),
+            CreatedAt = nowUtc.AddMinutes(-5),
+            UpdatedAt = nowUtc.AddMinutes(-5)
+        };
+
+        var stuckFailing = new Invoice
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            PlanKind = SubscriptionKind.Hv,
+            MembershipPlanId = seed.HvPlan.Id,
+            OriginalAmountVnd = 1_000_000m,
+            DiscountAmountVnd = 0m,
+            FinalAmountVnd = 1_000_000m,
+            PaymentMethod = PaymentMethod.VnPay,
+            Status = InvoiceStatus.Pending,
+            VnpTxnRef = "SF_STUCK_FAIL",
+            QueryDrAttempts = 0,
+            ExpiresAt = nowUtc.AddMinutes(10),
+            CreatedAt = nowUtc.AddMinutes(-5),
+            UpdatedAt = nowUtc.AddMinutes(-5)
+        };
+
+        db.Invoices.AddRange(stuckSuccess, stuckFailing);
+        await db.SaveChangesAsync();
+
+        var fakeClient = new FakeVnPayQueryClient
+        {
+            Handler = inv => inv.VnpTxnRef == "SF_STUCK_OK"
+                ? new VnPayQueryDrResult(true, true, "00", "00", "QDR_TXN_01", 1_000_000m, "OK")
+                : new VnPayQueryDrResult(false, false, null, null, null, null, "Timeout")
+        };
+
+        var job = new VnPayBackgroundJobs(
+            db,
+            fakeClient,
+            service,
+            new EventLogService(db),
+            NullLogger<VnPayBackgroundJobs>.Instance);
+
+        var confirmedRun1 = await job.QueryPendingVnPayOrdersAsync();
+        await job.QueryPendingVnPayOrdersAsync();
+        await job.QueryPendingVnPayOrdersAsync();
+        var callsAfterThreeRuns = fakeClient.CallCount;
+        await job.QueryPendingVnPayOrdersAsync();
+
+        Assert.Equal(1, confirmedRun1);
+        Assert.Equal(callsAfterThreeRuns, fakeClient.CallCount); // stopped after 3 attempts
+
+        var okInDb = await db.Invoices.SingleAsync(i => i.Id == stuckSuccess.Id);
+        Assert.Equal(InvoiceStatus.Paid, okInDb.Status);
+        Assert.Equal("QDR_TXN_01", okInDb.VnpTransactionNo);
+        Assert.Single(await db.Subscriptions.Where(s => s.InvoiceId == stuckSuccess.Id).ToListAsync());
+
+        var failInDb = await db.Invoices.SingleAsync(i => i.Id == stuckFailing.Id);
+        Assert.Equal(InvoiceStatus.Pending, failInDb.Status);
+        Assert.Equal(3, failInDb.QueryDrAttempts);
+    }
+
+    [Fact]
+    public async Task ExpirePendingInvoicesJob_ExpiresOnlyOverduePendingWithoutTouchingPaid()
+    {
+        var (db, service, _) = CreateFixture();
+        var nowUtc = VietnamTime.NowUtc;
+        var seed = await SeedCatalogAsync(db, nowUtc);
+
+        var overduePending = new Invoice
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            PlanKind = SubscriptionKind.Hv,
+            MembershipPlanId = seed.HvPlan.Id,
+            OriginalAmountVnd = 1_000_000m,
+            FinalAmountVnd = 1_000_000m,
+            PaymentMethod = PaymentMethod.VnPay,
+            Status = InvoiceStatus.Pending,
+            VnpTxnRef = "SF_OVERDUE_01",
+            ExpiresAt = nowUtc.AddMinutes(-1),
+            CreatedAt = nowUtc.AddMinutes(-20),
+            UpdatedAt = nowUtc.AddMinutes(-20)
+        };
+
+        var activePending = new Invoice
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            PlanKind = SubscriptionKind.Hv,
+            MembershipPlanId = seed.HvPlan.Id,
+            OriginalAmountVnd = 1_000_000m,
+            FinalAmountVnd = 1_000_000m,
+            PaymentMethod = PaymentMethod.VnPay,
+            Status = InvoiceStatus.Pending,
+            VnpTxnRef = "SF_ACTIVE_01",
+            ExpiresAt = nowUtc.AddMinutes(10),
+            CreatedAt = nowUtc.AddMinutes(-2),
+            UpdatedAt = nowUtc.AddMinutes(-2)
+        };
+
+        var overduePaid = new Invoice
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            PlanKind = SubscriptionKind.Hv,
+            MembershipPlanId = seed.HvPlan.Id,
+            OriginalAmountVnd = 1_000_000m,
+            FinalAmountVnd = 1_000_000m,
+            PaymentMethod = PaymentMethod.VnPay,
+            Status = InvoiceStatus.Paid,
+            VnpTxnRef = "SF_PAID_01",
+            PaidAt = nowUtc.AddMinutes(-10),
+            ExpiresAt = nowUtc.AddMinutes(-1),
+            CreatedAt = nowUtc.AddMinutes(-20),
+            UpdatedAt = nowUtc.AddMinutes(-10)
+        };
+
+        db.Invoices.AddRange(overduePending, activePending, overduePaid);
+        await db.SaveChangesAsync();
+
+        var job = new VnPayBackgroundJobs(
+            db,
+            new FakeVnPayQueryClient(),
+            service,
+            new EventLogService(db),
+            NullLogger<VnPayBackgroundJobs>.Instance);
+
+        var expiredCount = await job.ExpirePendingInvoicesAsync();
+
+        Assert.Equal(1, expiredCount);
+        Assert.Equal(InvoiceStatus.Expired, (await db.Invoices.SingleAsync(i => i.Id == overduePending.Id)).Status);
+        Assert.Equal(InvoiceStatus.Pending, (await db.Invoices.SingleAsync(i => i.Id == activePending.Id)).Status);
+        Assert.Equal(InvoiceStatus.Paid, (await db.Invoices.SingleAsync(i => i.Id == overduePaid.Id)).Status);
+    }
+}

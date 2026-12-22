@@ -14,6 +14,7 @@ import AdminStaffPtView from '@/modules/m1-profiles/AdminStaffPtView.vue'
 import MemberProfileView from '@/modules/m1-profiles/MemberProfileView.vue'
 import AdminPlansView from '@/modules/m2-billing/AdminPlansView.vue'
 import MemberPlansView from '@/modules/m2-billing/MemberPlansView.vue'
+import PaymentReturnView from '@/modules/m2-billing/PaymentReturnView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
 
 declare module 'vue-router' {
@@ -69,6 +70,15 @@ const routes: RouteRecordRaw[] = [
     component: InstallPwaView,
     meta: {
       title: 'Cài đặt ứng dụng PWA',
+      requiresAuth: false,
+    },
+  },
+  {
+    path: '/payment/vnpay-return',
+    name: 'vnpay-return',
+    component: PaymentReturnView,
+    meta: {
+      title: 'Kết quả thanh toán VNPay',
       requiresAuth: false,
     },
   },
