@@ -147,6 +147,69 @@ namespace SmartFitness.Infra.Migrations
                     b.ToTable("event_logs", (string)null);
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.FreezeRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("ActualDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("actual_days");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("SubscriptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subscription_id");
+
+                    b.Property<DateTimeOffset?>("UnfrozenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unfrozen_at");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SubscriptionId", "Status")
+                        .HasDatabaseName("ix_freeze_records_subscription_id_status");
+
+                    b.ToTable("freeze_records", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_freeze_records_actual_days_range", "actual_days >= 0 AND actual_days <= 30");
+
+                            t.HasCheckConstraint("ck_freeze_records_end_on_or_after_start", "end_date >= start_date");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.Invoice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -706,6 +769,55 @@ namespace SmartFitness.Infra.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.PtReassignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("EffectiveAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("effective_at");
+
+                    b.Property<Guid>("NewPtId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("new_pt_id");
+
+                    b.Property<Guid>("OldPtId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("old_pt_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("SubscriptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subscription_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EffectiveAt")
+                        .IsDescending()
+                        .HasDatabaseName("ix_pt_reassignments_effective_at");
+
+                    b.HasIndex("SubscriptionId")
+                        .HasDatabaseName("ix_pt_reassignments_subscription_id");
+
+                    b.ToTable("pt_reassignments", (string)null);
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1009,6 +1121,17 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("Member");
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.FreezeRecord", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.Subscription", "Subscription")
+                        .WithMany()
+                        .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Subscription");
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.Invoice", b =>
                 {
                     b.HasOne("SmartFitness.Core.Entities.User", "Member")
@@ -1083,6 +1206,17 @@ namespace SmartFitness.Infra.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.PtReassignment", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.Subscription", "Subscription")
+                        .WithMany()
+                        .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Subscription");
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.RefreshToken", b =>

@@ -149,6 +149,8 @@ public static class DependencyInjection
         services.AddScoped<IPlanPromotionService, PlanPromotionService>();
         services.AddScoped<ISubscriptionQueryService, SubscriptionQueryService>();
         services.AddScoped<IOrderPaymentService, OrderPaymentService>();
+        services.AddScoped<ICashPaymentService, CashPaymentService>();
+        services.AddScoped<ISubscriptionActionService, SubscriptionActionService>();
         services.AddScoped<IVnPayQueryClient, HttpVnPayQueryClient>();
         services.AddScoped<VnPayBackgroundJobs>();
         services.AddScoped<IUserLockCache, UserLockCache>();

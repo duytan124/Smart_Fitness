@@ -33,3 +33,10 @@ public enum InvoiceStatus
     Failed,
     Expired
 }
+
+public enum FreezeStatus
+{
+    Active,
+    Completed,
+    Cancelled
+}
