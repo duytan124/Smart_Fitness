@@ -37,6 +37,8 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<WorkoutPlan> WorkoutPlans => Set<WorkoutPlan>();
     public DbSet<WorkoutPlanItem> WorkoutPlanItems => Set<WorkoutPlanItem>();
     public DbSet<AiExtractUsage> AiExtractUsages => Set<AiExtractUsage>();
+    public DbSet<WorkoutSession> WorkoutSessions => Set<WorkoutSession>();
+    public DbSet<WorkoutSet> WorkoutSets => Set<WorkoutSet>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -2099,6 +2101,145 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
                 .WithMany()
                 .HasForeignKey(x => x.PtId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<WorkoutSession>(entity =>
+        {
+            entity.ToTable("workout_sessions");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.PlanId)
+                .HasColumnName("plan_id");
+
+            entity.Property(x => x.BookingId)
+                .HasColumnName("booking_id");
+
+            entity.Property(x => x.StartedAt)
+                .HasColumnName("started_at")
+                .IsRequired();
+
+            entity.Property(x => x.FinishedAt)
+                .HasColumnName("finished_at");
+
+            entity.Property(x => x.VietnamDate)
+                .HasColumnName("vietnam_date")
+                .IsRequired();
+
+            entity.Property(x => x.Note)
+                .HasColumnName("note")
+                .HasMaxLength(500);
+
+            entity.HasIndex(x => new { x.MemberId, x.StartedAt })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_workout_sessions_member_id_started_at");
+
+            entity.HasIndex(x => new { x.MemberId, x.VietnamDate })
+                .HasDatabaseName("ix_workout_sessions_member_id_vietnam_date");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Plan)
+                .WithMany()
+                .HasForeignKey(x => x.PlanId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasOne(x => x.Booking)
+                .WithMany()
+                .HasForeignKey(x => x.BookingId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<WorkoutSet>(entity =>
+        {
+            entity.ToTable("workout_sets", table =>
+            {
+                table.HasCheckConstraint("ck_workout_sets_set_no_positive", "set_no > 0");
+                table.HasCheckConstraint("ck_workout_sets_reps_positive", "reps > 0");
+                table.HasCheckConstraint("ck_workout_sets_weight_kg_non_negative", "weight_kg >= 0");
+                table.HasCheckConstraint("ck_workout_sets_rpe_range", "rpe IS NULL OR (rpe >= 1 AND rpe <= 10)");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.SessionId)
+                .HasColumnName("session_id")
+                .IsRequired();
+
+            entity.Property(x => x.ClientUuid)
+                .HasColumnName("client_uuid")
+                .IsRequired();
+
+            entity.Property(x => x.ExerciseId)
+                .HasColumnName("exercise_id")
+                .IsRequired();
+
+            entity.Property(x => x.SubstitutedFromExerciseId)
+                .HasColumnName("substituted_from_exercise_id");
+
+            entity.Property(x => x.SetNo)
+                .HasColumnName("set_no")
+                .IsRequired();
+
+            entity.Property(x => x.Reps)
+                .HasColumnName("reps")
+                .IsRequired();
+
+            entity.Property(x => x.WeightKg)
+                .HasColumnName("weight_kg")
+                .HasPrecision(7, 2)
+                .IsRequired();
+
+            entity.Property(x => x.Rpe)
+                .HasColumnName("rpe")
+                .HasPrecision(4, 1);
+
+            entity.Property(x => x.Note)
+                .HasColumnName("note")
+                .HasMaxLength(500);
+
+            entity.Property(x => x.CompletedAt)
+                .HasColumnName("completed_at")
+                .IsRequired();
+
+            entity.Property(x => x.SyncedAt)
+                .HasColumnName("synced_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.ClientUuid)
+                .IsUnique()
+                .HasDatabaseName("ix_workout_sets_client_uuid");
+
+            entity.HasIndex(x => new { x.SessionId, x.ExerciseId, x.SetNo })
+                .HasDatabaseName("ix_workout_sets_session_exercise_set_no");
+
+            entity.HasOne(x => x.Session)
+                .WithMany(s => s.Sets)
+                .HasForeignKey(x => x.SessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Exercise)
+                .WithMany()
+                .HasForeignKey(x => x.ExerciseId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.SubstitutedFromExercise)
+                .WithMany()
+                .HasForeignKey(x => x.SubstitutedFromExerciseId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 }

@@ -208,3 +208,222 @@ export function publishWorkoutPlanApi(
 export function getMemberActiveWorkoutPlanApi(): Promise<MemberActiveWorkoutPlanResponse> {
   return apiGet<MemberActiveWorkoutPlanResponse>('/api/v1/member/workout-plans')
 }
+
+export const WORKOUT_SET_SYNC_STATUSES = [
+  'Created',
+  'DuplicateSkipped',
+  'Updated',
+  'Conflict',
+] as const
+
+export type WorkoutSetSyncStatus = (typeof WORKOUT_SET_SYNC_STATUSES)[number]
+
+export interface StartWorkoutSessionPayload {
+  planId?: string | null
+  bookingId?: string | null
+  note?: string | null
+}
+
+export interface RestTimerResponseDto {
+  serverNowUtc: string
+  endTimeUtc: string
+  restSeconds: number
+}
+
+export interface WorkoutSetSyncItemPayload {
+  clientUuid: string
+  exerciseId: string
+  substitutedFromExerciseId?: string | null
+  setNo: number
+  reps: number
+  weightKg: number
+  rpe?: number | null
+  note?: string | null
+  completedAt: string
+  forceOverwrite: boolean
+}
+
+export interface WorkoutSetDto {
+  id: string
+  sessionId: string
+  clientUuid: string
+  exerciseId: string
+  exerciseName: string
+  substitutedFromExerciseId: string | null
+  substitutedFromExerciseName: string | null
+  setNo: number
+  reps: number
+  weightKg: number
+  rpe: number | null
+  note: string | null
+  completedAt: string
+  syncedAt: string
+}
+
+export interface WorkoutSetSyncResultItemDto {
+  clientUuid: string
+  status: WorkoutSetSyncStatus | string
+  message: string | null
+  serverSet: WorkoutSetDto | null
+}
+
+export interface SyncWorkoutSetsResponseDto {
+  sessionId: string
+  serverNowUtc: string
+  createdCount: number
+  duplicateSkippedCount: number
+  updatedCount: number
+  conflictCount: number
+  results: WorkoutSetSyncResultItemDto[]
+}
+
+export interface WorkoutSessionDto {
+  id: string
+  memberId: string
+  planId: string | null
+  planTitle: string | null
+  bookingId: string | null
+  startedAt: string
+  finishedAt: string | null
+  vietnamDate: string
+  note: string | null
+  isUnlimitedDuration: boolean
+  sets: WorkoutSetDto[]
+}
+
+export interface SafeAlternativeExerciseDto {
+  id: string
+  code: string
+  name: string
+  primaryMuscle: string
+  primaryMuscleLabel: string
+  difficulty: string
+  difficultyLabel: string
+  setupGuide: string
+  videoUrl: string | null
+  thumbnailUrl: string | null
+  equipmentId: string | null
+  equipmentCode: string | null
+  equipmentName: string | null
+  equipmentStatus: string | null
+  equipmentStatusLabel: string | null
+}
+
+export interface SafeAlternativesResponseDto {
+  sourceExerciseId: string
+  sourceExerciseName: string
+  primaryMuscle: string
+  primaryMuscleLabel: string
+  excludedInjuryLabels: string[]
+  originalPlanUnchanged: boolean
+  alternatives: SafeAlternativeExerciseDto[]
+}
+
+export interface StreakResultDto {
+  currentStreak: number
+  longestStreak: number
+  lastActiveDate: string | null
+  totalActiveDays: number
+}
+
+export interface ExerciseProgressPointDto {
+  vietnamDate: string
+  maxWeightKg: number
+  totalVolumeKg: number
+  totalSets: number
+  totalReps: number
+}
+
+export interface ExerciseProgressSummaryDto {
+  exerciseId: string
+  exerciseCode: string
+  exerciseName: string
+  primaryMuscleLabel: string
+  bestWeightKg: number
+  bestVolumeKg: number
+  totalSetsLogged: number
+  points: ExerciseProgressPointDto[]
+}
+
+export interface RecentWorkoutSessionSummaryDto {
+  id: string
+  vietnamDate: string
+  startedAt: string
+  finishedAt: string | null
+  planId: string | null
+  planTitle: string | null
+  setCount: number
+  totalVolumeKg: number
+  note: string | null
+}
+
+export interface MemberProgressResponseDto {
+  memberId: string
+  memberName: string
+  todayVietnam: string
+  streak: StreakResultDto
+  recentSessions: RecentWorkoutSessionSummaryDto[]
+  exerciseProgress: ExerciseProgressSummaryDto[]
+}
+
+export function startWorkoutSessionApi(
+  payload: StartWorkoutSessionPayload = {},
+): Promise<WorkoutSessionDto> {
+  return apiPost<WorkoutSessionDto>('/api/v1/workout-sessions', {
+    planId: payload.planId ?? null,
+    bookingId: payload.bookingId ?? null,
+    note: payload.note?.trim() || null,
+  })
+}
+
+export function finishWorkoutSessionApi(
+  sessionId: string,
+  note?: string | null,
+): Promise<WorkoutSessionDto> {
+  return apiPost<WorkoutSessionDto>(
+    `/api/v1/workout-sessions/${encodeURIComponent(sessionId)}/finish`,
+    { note: note?.trim() || null },
+  )
+}
+
+export function startRestTimerApi(
+  sessionId: string,
+  restSeconds: number,
+): Promise<RestTimerResponseDto> {
+  return apiPost<RestTimerResponseDto>(
+    `/api/v1/workout-sessions/${encodeURIComponent(sessionId)}/rest-timer`,
+    { restSeconds },
+  )
+}
+
+export function syncWorkoutSetsApi(
+  sessionId: string,
+  sets: WorkoutSetSyncItemPayload[],
+): Promise<SyncWorkoutSetsResponseDto> {
+  return apiPost<SyncWorkoutSetsResponseDto>(
+    `/api/v1/workout-sessions/${encodeURIComponent(sessionId)}/sets/sync`,
+    { sets },
+  )
+}
+
+export function getWorkoutSessionByIdApi(sessionId: string): Promise<WorkoutSessionDto> {
+  return apiGet<WorkoutSessionDto>(
+    `/api/v1/workout-sessions/${encodeURIComponent(sessionId)}`,
+  )
+}
+
+export function getSafeExerciseAlternativesApi(
+  exerciseId: string,
+): Promise<SafeAlternativesResponseDto> {
+  return apiGet<SafeAlternativesResponseDto>(
+    `/api/v1/exercises/${encodeURIComponent(exerciseId)}/alternatives`,
+  )
+}
+
+export function getMemberProgressApi(
+  memberId: string,
+): Promise<MemberProgressResponseDto> {
+  return apiGet<MemberProgressResponseDto>(
+    `/api/v1/members/${encodeURIComponent(memberId)}/progress`,
+  )
+}
