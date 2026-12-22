@@ -105,6 +105,8 @@ public static class DependencyInjection
         services.AddScoped<IUserLockCache, UserLockCache>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IMemberAccountService, MemberAccountService>();
+        services.AddScoped<IStaffPtService, StaffPtService>();
+        services.AddScoped<IMemberProfileService, MemberProfileService>();
         services.AddSingleton<IJwtTokenService, JwtTokenService>();
         services.AddSingleton<IEmailSender, ConsoleEmailSender>();
         services.AddSingleton<IFileStorage, MinioFileStorage>();
