@@ -305,6 +305,197 @@ namespace SmartFitness.Infra.Migrations
                     b.ToTable("event_logs", (string)null);
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.Exercise", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Difficulty")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("difficulty");
+
+                    b.Property<Guid?>("EquipmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("equipment_id");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PrimaryMuscle")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("primary_muscle");
+
+                    b.Property<string>("SecondaryMusclesJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("[]")
+                        .HasColumnName("secondary_muscles_json");
+
+                    b.Property<string>("SetupGuide")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("setup_guide");
+
+                    b.Property<string>("ThumbnailUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("thumbnail_url");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("VideoUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("video_url");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_exercises_code");
+
+                    b.HasIndex("EquipmentId")
+                        .HasDatabaseName("ix_exercises_equipment_id");
+
+                    b.HasIndex("PrimaryMuscle")
+                        .HasDatabaseName("ix_exercises_primary_muscle");
+
+                    b.ToTable("exercises", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_exercises_difficulty_valid", "difficulty IN ('Beginner', 'Intermediate', 'Advanced')");
+
+                            t.HasCheckConstraint("ck_exercises_primary_muscle_valid", "primary_muscle IN ('Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio', 'FullBody')");
+                        });
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.ExerciseContraindication", b =>
+                {
+                    b.Property<Guid>("ExerciseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("exercise_id");
+
+                    b.Property<string>("InjuryCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("injury_code");
+
+                    b.HasKey("ExerciseId", "InjuryCode");
+
+                    b.ToTable("exercise_contraindications", (string)null);
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.FoodItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("Calories")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)")
+                        .HasColumnName("calories");
+
+                    b.Property<decimal>("CarbG")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)")
+                        .HasColumnName("carb_g");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<decimal>("FatG")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)")
+                        .HasColumnName("fat_g");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsSnackAllowed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_snack_allowed");
+
+                    b.Property<string>("MealTagsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("[]")
+                        .HasColumnName("meal_tags_json");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<decimal>("ProteinG")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)")
+                        .HasColumnName("protein_g");
+
+                    b.Property<string>("ServingUnit")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("serving_unit");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_food_items_code");
+
+                    b.HasIndex("IsSnackAllowed")
+                        .HasDatabaseName("ix_food_items_is_snack_allowed");
+
+                    b.ToTable("food_items", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_food_items_macros_non_negative", "calories >= 0 AND protein_g >= 0 AND carb_g >= 0 AND fat_g >= 0");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.FreezeRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1784,6 +1975,27 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("Equipment");
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.Exercise", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.GymEquipment", "Equipment")
+                        .WithMany()
+                        .HasForeignKey("EquipmentId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Equipment");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.ExerciseContraindication", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.Exercise", "Exercise")
+                        .WithMany("Contraindications")
+                        .HasForeignKey("ExerciseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Exercise");
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.FreezeRecord", b =>
                 {
                     b.HasOne("SmartFitness.Core.Entities.Subscription", "Subscription")
@@ -2016,6 +2228,11 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("MembershipPlan");
 
                     b.Navigation("PtPackage");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.Exercise", b =>
+                {
+                    b.Navigation("Contraindications");
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.GymEquipment", b =>

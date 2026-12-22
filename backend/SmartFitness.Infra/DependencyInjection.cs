@@ -193,6 +193,7 @@ public static class DependencyInjection
         services.AddScoped<IPtViolationRecorder>(sp => sp.GetRequiredService<PtViolationService>());
         services.AddScoped<IPayrollService, PayrollService>();
         services.AddScoped<IEquipmentService, EquipmentService>();
+        services.AddScoped<IExerciseLibraryService, ExerciseLibraryService>();
         services.AddScoped<IMemberLockHook, PtBookingMemberLockHook>();
         services.AddScoped<ISubscriptionFreezeHook, PtBookingFreezeHook>();
         services.AddScoped<BookingBackgroundJobs>();

@@ -31,6 +31,9 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<PtViolationLedger> PtViolationLedger => Set<PtViolationLedger>();
     public DbSet<GymEquipment> GymEquipments => Set<GymEquipment>();
     public DbSet<EquipmentMaintenanceLog> EquipmentMaintenanceLogs => Set<EquipmentMaintenanceLog>();
+    public DbSet<Exercise> Exercises => Set<Exercise>();
+    public DbSet<ExerciseContraindication> ExerciseContraindications => Set<ExerciseContraindication>();
+    public DbSet<FoodItem> FoodItems => Set<FoodItem>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1737,6 +1740,193 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
                 .WithMany(e => e.MaintenanceLogs)
                 .HasForeignKey(x => x.EquipmentId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Exercise>(entity =>
+        {
+            entity.ToTable("exercises", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_exercises_primary_muscle_valid",
+                    "primary_muscle IN ('Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio', 'FullBody')");
+                table.HasCheckConstraint(
+                    "ck_exercises_difficulty_valid",
+                    "difficulty IN ('Beginner', 'Intermediate', 'Advanced')");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.Code)
+                .HasColumnName("code")
+                .HasMaxLength(48)
+                .IsRequired();
+
+            entity.Property(x => x.Name)
+                .HasColumnName("name")
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(x => x.EquipmentId)
+                .HasColumnName("equipment_id");
+
+            entity.Property(x => x.PrimaryMuscle)
+                .HasColumnName("primary_muscle")
+                .HasConversion<string>()
+                .HasMaxLength(24)
+                .IsRequired();
+
+            entity.Property(x => x.SecondaryMusclesJson)
+                .HasColumnName("secondary_muscles_json")
+                .HasColumnType("jsonb")
+                .HasDefaultValue("[]")
+                .IsRequired();
+
+            entity.Property(x => x.Difficulty)
+                .HasColumnName("difficulty")
+                .HasConversion<string>()
+                .HasMaxLength(24)
+                .IsRequired();
+
+            entity.Property(x => x.SetupGuide)
+                .HasColumnName("setup_guide")
+                .HasMaxLength(2000)
+                .IsRequired();
+
+            entity.Property(x => x.VideoUrl)
+                .HasColumnName("video_url")
+                .HasMaxLength(500);
+
+            entity.Property(x => x.ThumbnailUrl)
+                .HasColumnName("thumbnail_url")
+                .HasMaxLength(500);
+
+            entity.Property(x => x.IsActive)
+                .HasColumnName("is_active")
+                .HasDefaultValue(true)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.Code)
+                .IsUnique()
+                .HasDatabaseName("ix_exercises_code");
+
+            entity.HasIndex(x => x.PrimaryMuscle)
+                .HasDatabaseName("ix_exercises_primary_muscle");
+
+            entity.HasIndex(x => x.EquipmentId)
+                .HasDatabaseName("ix_exercises_equipment_id");
+
+            entity.HasOne(x => x.Equipment)
+                .WithMany()
+                .HasForeignKey(x => x.EquipmentId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<ExerciseContraindication>(entity =>
+        {
+            entity.ToTable("exercise_contraindications");
+
+            entity.HasKey(x => new { x.ExerciseId, x.InjuryCode });
+
+            entity.Property(x => x.ExerciseId)
+                .HasColumnName("exercise_id");
+
+            entity.Property(x => x.InjuryCode)
+                .HasColumnName("injury_code")
+                .HasMaxLength(64)
+                .IsRequired();
+
+            entity.HasOne(x => x.Exercise)
+                .WithMany(e => e.Contraindications)
+                .HasForeignKey(x => x.ExerciseId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<FoodItem>(entity =>
+        {
+            entity.ToTable("food_items", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_food_items_macros_non_negative",
+                    "calories >= 0 AND protein_g >= 0 AND carb_g >= 0 AND fat_g >= 0");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.Code)
+                .HasColumnName("code")
+                .HasMaxLength(48)
+                .IsRequired();
+
+            entity.Property(x => x.Name)
+                .HasColumnName("name")
+                .HasMaxLength(150)
+                .IsRequired();
+
+            entity.Property(x => x.ServingUnit)
+                .HasColumnName("serving_unit")
+                .HasMaxLength(64)
+                .IsRequired();
+
+            entity.Property(x => x.Calories)
+                .HasColumnName("calories")
+                .HasPrecision(8, 2)
+                .IsRequired();
+
+            entity.Property(x => x.ProteinG)
+                .HasColumnName("protein_g")
+                .HasPrecision(7, 2)
+                .IsRequired();
+
+            entity.Property(x => x.CarbG)
+                .HasColumnName("carb_g")
+                .HasPrecision(7, 2)
+                .IsRequired();
+
+            entity.Property(x => x.FatG)
+                .HasColumnName("fat_g")
+                .HasPrecision(7, 2)
+                .IsRequired();
+
+            entity.Property(x => x.MealTagsJson)
+                .HasColumnName("meal_tags_json")
+                .HasColumnType("jsonb")
+                .HasDefaultValue("[]")
+                .IsRequired();
+
+            entity.Property(x => x.IsSnackAllowed)
+                .HasColumnName("is_snack_allowed")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.IsActive)
+                .HasColumnName("is_active")
+                .HasDefaultValue(true)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.Code)
+                .IsUnique()
+                .HasDatabaseName("ix_food_items_code");
+
+            entity.HasIndex(x => x.IsSnackAllowed)
+                .HasDatabaseName("ix_food_items_is_snack_allowed");
         });
     }
 }
