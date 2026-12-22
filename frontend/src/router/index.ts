@@ -28,6 +28,7 @@ import AdminEquipmentView from '@/modules/m5-library/AdminEquipmentView.vue'
 import EquipmentScannerView from '@/modules/m5-library/EquipmentScannerView.vue'
 import MemberWorkoutPlayerView from '@/modules/m6-workout/MemberWorkoutPlayerView.vue'
 import PtWorkoutPlansView from '@/modules/m6-workout/PtWorkoutPlansView.vue'
+import DirectChatView from '@/modules/m7-ai/DirectChatView.vue'
 import MemberNutritionView from '@/modules/m7-ai/MemberNutritionView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
 
@@ -293,7 +294,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'chat',
         name: 'pt-chat',
-        component: RoleDashboardPlaceholderView,
+        component: DirectChatView,
         meta: {
           title: 'Chat',
           roleLabel: 'Huấn luyện viên (PT)',
@@ -395,6 +396,17 @@ const routes: RouteRecordRaw[] = [
           roleLabel: 'Hội viên (Member)',
           description:
             'Xem lịch trống của huấn luyện viên phụ trách và đặt buổi tập PT cố định 120 phút (M4).',
+        },
+      },
+      {
+        path: 'chat',
+        name: 'member-chat',
+        component: DirectChatView,
+        meta: {
+          title: 'Chat với PT',
+          roleLabel: 'Hội viên (Member)',
+          description:
+            'Trao đổi trực tiếp thời gian thực với huấn luyện viên phụ trách qua SignalR (M7).',
         },
       },
     ],
