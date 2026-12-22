@@ -170,3 +170,86 @@ export function getMemberDailySummaryApi(
     `/api/v1/members/${encodeURIComponent(memberId)}/nutrition/summary${suffix ? `?${suffix}` : ''}`,
   )
 }
+
+export const AI_MEDICAL_DISCLAIMER_VI =
+  'Nội dung chỉ mang tính tham khảo hỗ trợ tập luyện và dinh dưỡng, không thay thế chẩn đoán hay tư vấn y khoa chuyên nghiệp.' as const
+
+export const AI_DISCLOSURE_VI =
+  'Nội dung này được tạo tự động bởi hệ thống AI (Smart Fitness).' as const
+
+export const AI_ESCALATION_HINT_VI =
+  'Nếu bạn có bệnh lý nền, đau cấp tính hoặc cần giáo án cá nhân hóa sâu hơn, hãy trao đổi trực tiếp với Huấn luyện viên (PT) hoặc quầy Lễ tân.' as const
+
+export type AiRoadmapSource = 'Gemini' | 'TemplateFallback'
+
+export interface AiRoadmapExerciseDto {
+  exerciseId: string
+  exerciseName: string
+  primaryMuscle: string
+  primaryMuscleLabel: string
+  sets: number
+  reps: string
+  restSeconds: number
+  note: string | null
+}
+
+export interface AiRoadmapWorkoutDayDto {
+  dayIndex: number
+  focus: string
+  exercises: AiRoadmapExerciseDto[]
+}
+
+export interface AiRoadmapMealSuggestionDto {
+  mealType: MealType | string
+  mealTypeLabel: string
+  foodId: string
+  foodName: string
+  servingUnit: string
+  servings: number
+  note: string | null
+}
+
+export interface AiRoadmapPayloadDto {
+  summary: string
+  targetKcal: number | null
+  proteinG: number | null
+  carbG: number | null
+  fatG: number | null
+  workoutDays: AiRoadmapWorkoutDayDto[]
+  mealSuggestions: AiRoadmapMealSuggestionDto[]
+}
+
+export interface AiRoadmapDto {
+  id: string
+  memberId: string
+  generatedSource: AiRoadmapSource | string
+  generatedSourceLabel: string
+  isUnder18: boolean
+  daysPerWeek: number
+  payload: AiRoadmapPayloadDto
+  disclaimerVi: string
+  aiDisclosureVi: string
+  escalationHintVi: string
+  droppedUnsafeExerciseCount: number
+  createdAt: string
+}
+
+export interface AiRoadmapQuotaDto {
+  usageDate: string
+  dailyLimit: number
+  usedToday: number
+  remainingToday: number
+}
+
+export function generateAiRoadmapApi(daysPerWeek: number): Promise<AiRoadmapDto> {
+  return apiPost<AiRoadmapDto>('/api/v1/ai/roadmap', { daysPerWeek })
+}
+
+export async function getLatestAiRoadmapApi(): Promise<AiRoadmapDto | null> {
+  const result = await apiGet<AiRoadmapDto | undefined>('/api/v1/ai/roadmap/latest')
+  return result ?? null
+}
+
+export function getAiRoadmapQuotaApi(): Promise<AiRoadmapQuotaDto> {
+  return apiGet<AiRoadmapQuotaDto>('/api/v1/ai/roadmap/quota')
+}

@@ -146,6 +146,50 @@ public static class DependencyInjection
         };
     }
 
+    public static AiKeyPoolOptions ResolveAiKeyPoolOptions(
+        IConfiguration configuration,
+        IHostEnvironment environment)
+    {
+        var section = configuration.GetSection(AiKeyPoolOptions.SectionName);
+        var encryptionKey = section["EncryptionKey"];
+        var cooldownSeconds = int.TryParse(section["CooldownSeconds"], out var configuredCooldown) && configuredCooldown > 0
+            ? configuredCooldown
+            : AiComplianceConstants.DefaultCooldownSeconds;
+        var geminiModel = section["GeminiModel"];
+        var timeoutSeconds = int.TryParse(section["RoadmapTimeoutSeconds"], out var configuredTimeout)
+            && configuredTimeout is >= 15 and <= 20
+            ? configuredTimeout
+            : AiComplianceConstants.DefaultRoadmapTimeoutSeconds;
+
+        if (AiKeyPoolOptions.IsPlaceholderOrEmpty(encryptionKey))
+        {
+            if (environment.IsDevelopment() || environment.IsEnvironment("Testing"))
+            {
+                // Tách miền khóa từ khóa JWT trong Dev/Testing để không dùng nguyên văn khóa ký JWT.
+                var jwtOptions = ResolveJwtOptions(configuration, environment);
+                var derived = HMACSHA256.HashData(
+                    Encoding.UTF8.GetBytes(jwtOptions.SecretKey),
+                    Encoding.UTF8.GetBytes("smart-fitness:ai-key-pool:v1"));
+                encryptionKey = Convert.ToHexString(derived);
+            }
+            else
+            {
+                throw new InvalidOperationException(
+                    "AiKeyPool:EncryptionKey chưa được cấu hình trong môi trường Production.");
+            }
+        }
+
+        return new AiKeyPoolOptions
+        {
+            EncryptionKey = encryptionKey!.Trim(),
+            CooldownSeconds = cooldownSeconds,
+            GeminiModel = string.IsNullOrWhiteSpace(geminiModel)
+                ? AiComplianceConstants.DefaultGeminiModel
+                : geminiModel.Trim(),
+            RoadmapTimeoutSeconds = timeoutSeconds
+        };
+    }
+
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration,
@@ -194,6 +238,9 @@ public static class DependencyInjection
         var aiServiceOptions = ResolveAiServiceOptions(configuration);
         services.AddSingleton(aiServiceOptions);
 
+        var aiKeyPoolOptions = ResolveAiKeyPoolOptions(configuration, environment);
+        services.AddSingleton(aiKeyPoolOptions);
+
         services.AddHttpClient(HttpVnPayQueryClient.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
@@ -202,6 +249,12 @@ public static class DependencyInjection
         services.AddHttpClient(HttpAiExtractClient.HttpClientName, client =>
         {
             // Kiểm soát timeout bằng CancellationTokenSource trong HttpAiExtractClient để trả đúng mã 504.
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        });
+
+        services.AddHttpClient(HttpAiRoadmapClient.HttpClientName, client =>
+        {
+            // Kiểm soát timeout 15-20s bằng CancellationTokenSource trong HttpAiRoadmapClient.
             client.Timeout = Timeout.InfiniteTimeSpan;
         });
 
@@ -225,6 +278,9 @@ public static class DependencyInjection
         services.AddScoped<IEquipmentService, EquipmentService>();
         services.AddScoped<IExerciseLibraryService, ExerciseLibraryService>();
         services.AddScoped<IAiExtractClient, HttpAiExtractClient>();
+        services.AddScoped<IAiRoadmapClient, HttpAiRoadmapClient>();
+        services.AddScoped<IAiKeyPoolService, AiKeyPoolService>();
+        services.AddScoped<IAiRoadmapService, AiRoadmapService>();
         services.AddScoped<IWorkoutPlanService, WorkoutPlanService>();
         services.AddScoped<IWorkoutSessionService, WorkoutSessionService>();
         services.AddScoped<INutritionService, NutritionService>();

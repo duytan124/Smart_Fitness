@@ -46,6 +46,12 @@ import {
 import { ApiError } from '@/services/api'
 import { listExercisesApi, type ExerciseDto } from '@/services/exerciseApi'
 import {
+  AI_DISCLOSURE_VI,
+  AI_MEDICAL_DISCLAIMER_VI,
+  getLatestAiRoadmapApi,
+  type AiRoadmapDto,
+} from '@/services/nutritionApi'
+import {
   finishWorkoutSessionApi,
   getMemberActiveWorkoutPlanApi,
   getMemberProgressApi,
@@ -201,6 +207,12 @@ const alternativesTargetItem = ref<ActiveWorkoutDisplayItem | null>(null)
 const progressLoading = ref(false)
 const progressError = ref('')
 const progressData = ref<MemberProgressResponseDto | null>(null)
+
+// AI Roadmap reference state (read-only per BR-05)
+const aiRoadmapLoading = ref(false)
+const aiRoadmapLoaded = ref(false)
+const aiRoadmapError = ref('')
+const aiRoadmap = ref<AiRoadmapDto | null>(null)
 
 const exercisesById = computed(() => {
   const map = new Map<string, ExerciseDto>()
@@ -397,9 +409,28 @@ watch(
   },
 )
 
+async function loadAiRoadmapReference(): Promise<void> {
+  aiRoadmapLoading.value = true
+  aiRoadmapError.value = ''
+  try {
+    aiRoadmap.value = await getLatestAiRoadmapApi()
+    aiRoadmapLoaded.value = true
+  } catch (error) {
+    aiRoadmapError.value = extractErrorMessage(
+      error,
+      'Không thể tải lộ trình AI tham khảo lúc này. Vui lòng thử lại.',
+    )
+  } finally {
+    aiRoadmapLoading.value = false
+  }
+}
+
 watch(activeTab, (tab) => {
   if (tab === 'progress' && !progressData.value && !progressLoading.value) {
     void loadProgress()
+  }
+  if (tab === 'ai-reference' && !aiRoadmapLoaded.value && !aiRoadmapLoading.value) {
+    void loadAiRoadmapReference()
   }
 })
 
@@ -1650,21 +1681,87 @@ onBeforeUnmount(() => {
     <div v-else-if="activeTab === 'ai-reference'" class="space-y-4">
       <UiCard>
         <template #header>
-          <div class="flex items-center gap-2">
-            <Sparkles class="h-5 w-5 text-emerald-600" aria-hidden="true" />
-            <h2 class="text-base font-bold text-slate-900">Lộ trình AI (Tham khảo)</h2>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <Sparkles class="h-5 w-5 text-emerald-600" aria-hidden="true" />
+              <h2 class="text-base font-bold text-slate-900">Lộ trình AI (Tham khảo)</h2>
+            </div>
+            <UiBadge v-if="aiRoadmap" :variant="aiRoadmap.generatedSource === 'Gemini' ? 'success' : 'secondary'">
+              {{
+                aiRoadmap.generatedSource === 'Gemini'
+                  ? 'Gemini AI'
+                  : aiRoadmap.isUnder18
+                    ? 'Lộ trình mẫu an toàn (<18 tuổi)'
+                    : 'Lộ trình mẫu theo TDEE'
+              }}
+            </UiBadge>
           </div>
         </template>
         <div class="space-y-3 text-sm text-slate-700">
           <UiAlert variant="info" title="Nguyên tắc ưu tiên giáo án (BR-05)">
             Giáo án do Huấn luyện viên (PT) xây dựng và xuất bản luôn là lộ trình mặc định chính.
-            Lộ trình gợi ý bởi AI <strong>chỉ mang tính tham khảo</strong> và
+            Lộ trình gợi ý bởi AI <strong>chỉ mang tính tham khảo (chỉ đọc)</strong> và
             <strong>không bao giờ tự động ghi đè giáo án PT</strong>.
           </UiAlert>
-          <p class="leading-relaxed">
-            Tính năng tạo lộ trình AI cá nhân hóa kết hợp thực đơn dinh dưỡng hàng ngày sẽ được cung cấp
-            tại phân hệ <strong>AI / Dinh dưỡng (M7)</strong>.
+          <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">
+            <span class="font-bold">Nội dung tạo bởi AI · Miễn trừ trách nhiệm y khoa:</span>
+            {{ aiRoadmap?.aiDisclosureVi ?? AI_DISCLOSURE_VI }}
+            {{ aiRoadmap?.disclaimerVi ?? AI_MEDICAL_DISCLAIMER_VI }}
+          </div>
+
+          <div
+            v-if="aiRoadmapLoading"
+            class="flex items-center justify-center gap-2 py-6 text-sm text-slate-500"
+          >
+            <Loader2 class="h-5 w-5 animate-spin text-emerald-600" aria-hidden="true" />
+            <span>Đang tải lộ trình AI tham khảo...</span>
+          </div>
+
+          <UiAlert v-else-if="aiRoadmapError" variant="destructive">
+            {{ aiRoadmapError }}
+          </UiAlert>
+
+          <p v-else-if="!aiRoadmap" class="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+            Bạn chưa tạo lộ trình AI nào. Mở mục <strong>AI / Dinh dưỡng (M7)</strong> để tạo gợi ý tham khảo an toàn.
           </p>
+
+          <template v-else>
+            <p class="leading-relaxed text-slate-700">{{ aiRoadmap.payload.summary }}</p>
+            <p class="text-xs text-slate-500">
+              Cập nhật lúc {{ formatDateTimeVi(aiRoadmap.createdAt) }} · {{ aiRoadmap.daysPerWeek }} ngày/tuần
+            </p>
+
+            <div class="space-y-3">
+              <div
+                v-for="day in aiRoadmap.payload.workoutDays"
+                :key="day.dayIndex"
+                class="rounded-xl border border-slate-200 bg-slate-50 p-3.5"
+              >
+                <div class="flex items-center justify-between gap-2 pb-2">
+                  <h3 class="text-sm font-bold text-slate-900">
+                    Ngày {{ day.dayIndex }} — {{ day.focus }}
+                  </h3>
+                  <UiBadge variant="outline">{{ day.exercises.length }} bài</UiBadge>
+                </div>
+                <ul class="divide-y divide-slate-200/70">
+                  <li
+                    v-for="ex in day.exercises"
+                    :key="`${day.dayIndex}-${ex.exerciseId}`"
+                    class="py-2 first:pt-0 last:pb-0 text-xs"
+                  >
+                    <p class="font-semibold text-slate-900">
+                      {{ ex.exerciseName }}
+                      <span class="font-normal text-slate-500">· {{ ex.primaryMuscleLabel }}</span>
+                    </p>
+                    <p class="text-slate-600">
+                      {{ ex.sets }} hiệp × {{ ex.reps }} reps · Nghỉ {{ ex.restSeconds }} giây
+                    </p>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </template>
+
           <div class="flex flex-wrap gap-3 pt-1">
             <RouterLink
               to="/member/nutrition"
@@ -1673,6 +1770,10 @@ onBeforeUnmount(() => {
               <Sparkles class="h-4 w-4" aria-hidden="true" />
               <span>Mở mục AI / Dinh dưỡng (M7)</span>
             </RouterLink>
+            <UiButton variant="outline" size="mobile" @click="loadAiRoadmapReference">
+              <RefreshCw :class="['h-4 w-4', aiRoadmapLoading ? 'animate-spin' : '']" aria-hidden="true" />
+              <span>Làm mới</span>
+            </UiButton>
             <UiButton variant="outline" size="mobile" @click="activeTab = 'pt-plan'">
               Quay lại Giáo án PT
             </UiButton>
