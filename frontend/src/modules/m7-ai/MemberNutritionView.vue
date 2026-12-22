@@ -15,13 +15,14 @@ import {
   RefreshCw,
   Route,
   Search,
+  Send,
   ShieldAlert,
   Sparkles,
   Trash2,
   UserCheck,
   Utensils,
 } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from '@/components/ui'
 import { formatDateTimeVi, formatDateVi, formatTimeVi } from '@/platform/format'
@@ -37,9 +38,12 @@ import {
   getDailySummaryApi,
   getLatestAiRoadmapApi,
   getTodayVietnamDateIso,
+  listAiChatMessagesApi,
   logIntakeApi,
   MEAL_TYPE_OPTIONS,
+  sendAiChatMessageApi,
   updateTodayDayTypeApi,
+  type AiChatMessageDto,
   type AiRoadmapDto,
   type AiRoadmapQuotaDto,
   type DailyNutritionSummaryDto,
@@ -95,6 +99,34 @@ const isLoadingRoadmap = ref(false)
 const isGeneratingRoadmap = ref(false)
 const roadmapError = ref('')
 const roadmapFeedback = ref('')
+
+// AI Chatbot RAG state (Tab 3 — BR-36, BR-37, BR-38)
+const CHAT_PAGE_SIZE = 20
+const CHAT_SUGGESTIONS = [
+  'Giờ mở cửa phòng tập?',
+  'Cách cài đặt ứng dụng PWA?',
+  'Quy định hủy lịch PT trước 3 giờ?',
+  'Quy trình bảo lưu gói tập?',
+] as const
+
+const chatMessages = ref<AiChatMessageDto[]>([])
+const chatMatchedDocsByMessageId = ref<Record<number, string[]>>({})
+const chatTier = ref<string>('Public')
+const chatTierLabel = ref<string>('Kho công khai')
+const chatHasMore = ref(false)
+const chatNextBeforeId = ref<number | null>(null)
+const chatLoaded = ref(false)
+const isLoadingChat = ref(false)
+const isLoadingOlderChat = ref(false)
+const isSendingChat = ref(false)
+const chatError = ref('')
+const chatQuestion = ref('')
+const chatScrollRef = ref<HTMLElement | null>(null)
+const chatDisclaimerVi = ref<string>(AI_MEDICAL_DISCLAIMER_VI)
+const chatDisclosureVi = ref<string>(AI_DISCLOSURE_VI)
+const chatEscalationHintVi = ref<string>(AI_ESCALATION_HINT_VI)
+
+const isPublicChatTier = computed<boolean>(() => chatTier.value !== 'Full')
 
 const roadmapSourceBadgeLabel = computed<string>(() => {
   if (!roadmap.value) return ''
@@ -418,9 +450,123 @@ async function handleGenerateRoadmap(): Promise<void> {
   }
 }
 
+async function loadChatHistory(): Promise<void> {
+  isLoadingChat.value = true
+  chatError.value = ''
+  try {
+    const history = await listAiChatMessagesApi({ limit: CHAT_PAGE_SIZE })
+    chatMessages.value = history.items
+    chatHasMore.value = history.hasMore
+    chatNextBeforeId.value = history.nextBeforeId
+    chatTier.value = history.tier
+    chatTierLabel.value = history.tierLabel
+    chatLoaded.value = true
+    await nextTick()
+    scrollChatToBottom()
+  } catch (err) {
+    chatError.value = resolveErrorMessage(
+      err,
+      'Không thể tải lịch sử trò chuyện AI. Vui lòng thử lại.',
+    )
+  } finally {
+    isLoadingChat.value = false
+  }
+}
+
+async function loadOlderChatMessages(): Promise<void> {
+  if (!chatHasMore.value || !chatNextBeforeId.value || isLoadingOlderChat.value) {
+    return
+  }
+  const el = chatScrollRef.value
+  const prevHeight = el?.scrollHeight ?? 0
+
+  isLoadingOlderChat.value = true
+  chatError.value = ''
+  try {
+    const history = await listAiChatMessagesApi({
+      beforeId: chatNextBeforeId.value,
+      limit: CHAT_PAGE_SIZE,
+    })
+    const existingIds = new Set(chatMessages.value.map((m) => m.id))
+    const olderItems = history.items.filter((m) => !existingIds.has(m.id))
+    chatMessages.value = [...olderItems, ...chatMessages.value]
+    chatHasMore.value = history.hasMore
+    chatNextBeforeId.value = history.nextBeforeId
+    chatTier.value = history.tier
+    chatTierLabel.value = history.tierLabel
+    await nextTick()
+    if (el) {
+      el.scrollTop += el.scrollHeight - prevHeight
+    }
+  } catch (err) {
+    chatError.value = resolveErrorMessage(
+      err,
+      'Không thể tải thêm tin nhắn cũ. Vui lòng thử lại.',
+    )
+  } finally {
+    isLoadingOlderChat.value = false
+  }
+}
+
+async function handleSendChat(presetQuestion?: string): Promise<void> {
+  const question = (presetQuestion ?? chatQuestion.value).trim()
+  if (!question || isSendingChat.value) {
+    return
+  }
+
+  chatError.value = ''
+  isSendingChat.value = true
+  if (!presetQuestion) {
+    chatQuestion.value = ''
+  }
+
+  try {
+    const reply = await sendAiChatMessageApi(question)
+    chatTier.value = reply.tier
+    chatTierLabel.value = reply.tierLabel
+    chatDisclaimerVi.value = reply.disclaimerVi
+    chatDisclosureVi.value = reply.aiDisclosureVi
+    chatEscalationHintVi.value = reply.escalationHintVi
+
+    chatMessages.value = [...chatMessages.value, reply.userMessage, reply.assistantMessage]
+    if (reply.matchedDocTitles.length > 0) {
+      chatMatchedDocsByMessageId.value = {
+        ...chatMatchedDocsByMessageId.value,
+        [reply.assistantMessage.id]: reply.matchedDocTitles,
+      }
+    }
+    await nextTick()
+    scrollChatToBottom()
+  } catch (err) {
+    if (!presetQuestion) {
+      chatQuestion.value = question
+    }
+    chatError.value = resolveErrorMessage(
+      err,
+      'Không thể gửi câu hỏi tới trợ lý AI lúc này. Vui lòng thử lại.',
+    )
+  } finally {
+    isSendingChat.value = false
+  }
+}
+
+function scrollChatToBottom(): void {
+  const el = chatScrollRef.value
+  if (el) {
+    el.scrollTop = el.scrollHeight
+  }
+}
+
+function getMatchedDocTitles(messageId: number): string[] {
+  return chatMatchedDocsByMessageId.value[messageId] ?? []
+}
+
 watch(activeTab, (tab) => {
   if (tab === 'ai-roadmap' && !roadmapLoaded.value && !isLoadingRoadmap.value) {
     void loadRoadmapData()
+  }
+  if (tab === 'ai-assistant' && !chatLoaded.value && !isLoadingChat.value) {
+    void loadChatHistory()
   }
 })
 
@@ -1269,20 +1415,232 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <!-- TAB 3: TRỢ LÝ AI (Placeholder cho #20) -->
-    <UiCard v-else>
-      <div class="space-y-4 py-4 text-center">
-        <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-100 text-sky-700">
-          <Bot class="h-6 w-6" aria-hidden="true" />
+    <!-- TAB 3: TRỢ LÝ AI (REQ-33, REQ-34 · BR-36, BR-37, BR-38) -->
+    <div v-else class="space-y-4">
+      <!-- Permanent fixed compliance header (BR-37) -->
+      <div
+        class="space-y-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+        role="note"
+        aria-label="Thông báo tuân thủ AI và miễn trừ trách nhiệm y khoa"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <UiBadge variant="warning">
+              <Bot class="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Trợ lý AI tự động</span>
+            </UiBadge>
+            <span class="text-xs font-bold uppercase tracking-wide text-amber-900">
+              Miễn trừ trách nhiệm y khoa
+            </span>
+          </div>
+          <UiBadge :variant="isPublicChatTier ? 'secondary' : 'success'">
+            <Lock v-if="isPublicChatTier" class="h-3 w-3" aria-hidden="true" />
+            <span>{{ chatTierLabel }}</span>
+          </UiBadge>
         </div>
-        <div class="space-y-1.5">
-          <h2 class="text-lg font-bold text-slate-900">Trợ lý hỏi đáp AI</h2>
-          <p class="mx-auto max-w-md text-sm leading-relaxed text-slate-600">
-            Trợ lý AI giải đáp dinh dưỡng và tập luyện dựa trên 9 nguồn chuẩn khoa học (TBD-06) cùng hồ sơ thể trạng của bạn đang được hoàn thiện.
-          </p>
+
+        <p class="text-xs leading-relaxed text-amber-900">
+          {{ chatDisclosureVi }}
+          {{ chatDisclaimerVi }}
+        </p>
+        <p class="text-xs leading-relaxed text-amber-900">
+          {{ chatEscalationHintVi }}
+        </p>
+
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <UiButton
+            as-child
+            variant="outline"
+            size="sm"
+            class="border-amber-400 bg-white text-amber-950 hover:bg-amber-100"
+          >
+            <RouterLink to="/member/bookings">
+              <UserCheck class="h-4 w-4 text-amber-800" aria-hidden="true" />
+              <span>Chuyển sang PT / Hỗ trợ con người</span>
+            </RouterLink>
+          </UiButton>
+
+          <RouterLink
+            v-if="isPublicChatTier"
+            to="/member/plans"
+            class="inline-flex min-h-9 items-center rounded-lg px-2 text-xs font-semibold text-emerald-800 underline underline-offset-2 hover:text-emerald-900"
+          >
+            Xem / gia hạn gói để mở khóa kho đầy đủ
+          </RouterLink>
         </div>
-        <UiBadge variant="secondary">Sắp ra mắt · M7</UiBadge>
       </div>
-    </UiCard>
+
+      <UiAlert v-if="chatError" variant="destructive" title="Thông báo trợ lý AI">
+        {{ chatError }}
+      </UiAlert>
+
+      <UiCard>
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Hỏi đáp trợ lý AI Smart Fitness</h2>
+              <p class="mt-0.5 text-xs text-slate-500">
+                Phân quyền tri thức theo trạng thái gói · Không gửi thông tin cá nhân (0% PII).
+              </p>
+            </div>
+            <UiButton
+              variant="outline"
+              size="icon"
+              aria-label="Tải lại lịch sử trò chuyện"
+              :disabled="isLoadingChat || isSendingChat"
+              @click="loadChatHistory"
+            >
+              <RefreshCw
+                :class="['h-4 w-4', isLoadingChat ? 'animate-spin' : '']"
+                aria-hidden="true"
+              />
+            </UiButton>
+          </div>
+        </template>
+
+        <!-- Message List -->
+        <div
+          ref="chatScrollRef"
+          class="max-h-[28rem] min-h-[16rem] space-y-3 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+          aria-live="polite"
+        >
+          <div v-if="chatHasMore" class="flex justify-center pb-1">
+            <UiButton
+              variant="outline"
+              size="sm"
+              class="min-h-10 bg-white"
+              :disabled="isLoadingOlderChat"
+              @click="loadOlderChatMessages"
+            >
+              <Loader2
+                v-if="isLoadingOlderChat"
+                class="h-3.5 w-3.5 animate-spin"
+                aria-hidden="true"
+              />
+              <span>Tải thêm 20 tin cũ hơn</span>
+            </UiButton>
+          </div>
+
+          <div
+            v-if="isLoadingChat && chatMessages.length === 0"
+            class="flex items-center justify-center gap-2 py-12 text-sm text-slate-500"
+          >
+            <Loader2 class="h-5 w-5 animate-spin text-emerald-600" aria-hidden="true" />
+            <span>Đang tải lịch sử hội thoại...</span>
+          </div>
+
+          <div
+            v-else-if="chatMessages.length === 0"
+            class="space-y-3 py-8 text-center"
+          >
+            <Bot class="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
+            <div class="space-y-1">
+              <p class="text-sm font-semibold text-slate-800">Bắt đầu đặt câu hỏi cho trợ lý AI</p>
+              <p class="mx-auto max-w-sm text-xs leading-relaxed text-slate-500">
+                Hỏi về giờ mở cửa, cách thanh toán, cài đặt PWA{{
+                  isPublicChatTier ? '.' : ', quy định hủy lịch PT, bảo lưu hoặc chuỗi Streak.'
+                }}
+              </p>
+            </div>
+            <div class="flex flex-wrap justify-center gap-2 pt-1">
+              <button
+                v-for="suggestion in CHAT_SUGGESTIONS"
+                :key="suggestion"
+                type="button"
+                class="min-h-9 cursor-pointer rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800"
+                :disabled="isSendingChat"
+                @click="handleSendChat(suggestion)"
+              >
+                {{ suggestion }}
+              </button>
+            </div>
+          </div>
+
+          <div
+            v-for="msg in chatMessages"
+            :key="msg.id"
+            :class="[
+              'flex flex-col gap-1',
+              msg.sender === 'User' ? 'items-end' : 'items-start',
+            ]"
+          >
+            <div
+              :class="[
+                'max-w-[88%] space-y-2 rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap sm:max-w-[80%]',
+                msg.sender === 'User'
+                  ? 'rounded-br-sm bg-emerald-600 text-white'
+                  : 'rounded-bl-sm border border-slate-200 bg-white text-slate-800 shadow-xs',
+              ]"
+            >
+              <div
+                v-if="msg.sender === 'Assistant' && (msg.isFallback || msg.isMedicalRefusal)"
+                class="flex flex-wrap items-center gap-1.5"
+              >
+                <UiBadge v-if="msg.isMedicalRefusal" variant="destructive">
+                  <ShieldAlert class="h-3 w-3" aria-hidden="true" />
+                  <span>Từ chối y khoa</span>
+                </UiBadge>
+                <UiBadge v-else-if="msg.isFallback" variant="warning">
+                  <span>Dự phòng nội bộ</span>
+                </UiBadge>
+              </div>
+
+              <p>{{ msg.content }}</p>
+
+              <div
+                v-if="msg.sender === 'Assistant' && getMatchedDocTitles(msg.id).length > 0"
+                class="flex flex-wrap items-center gap-1 border-t border-slate-100 pt-2"
+              >
+                <span class="text-[11px] font-medium text-slate-500">Nguồn:</span>
+                <span
+                  v-for="title in getMatchedDocTitles(msg.id)"
+                  :key="`${msg.id}-${title}`"
+                  class="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                >
+                  {{ title }}
+                </span>
+              </div>
+            </div>
+
+            <span class="px-1 text-[11px] text-slate-400">
+              {{ formatTimeVi(msg.createdAt) }}
+            </span>
+          </div>
+
+          <div v-if="isSendingChat" class="flex items-start">
+            <div class="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-600 shadow-xs">
+              <Loader2 class="h-3.5 w-3.5 animate-spin text-emerald-600" aria-hidden="true" />
+              <span>Trợ lý AI đang trả lời...</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Composer -->
+        <template #footer>
+          <form class="flex items-center gap-2" @submit.prevent="handleSendChat()">
+            <label for="ai-chat-input" class="sr-only">Nhập câu hỏi cho trợ lý AI</label>
+            <input
+              id="ai-chat-input"
+              v-model="chatQuestion"
+              type="text"
+              maxlength="1000"
+              placeholder="Nhập câu hỏi về phòng tập, gói tập, tập luyện..."
+              class="min-h-12 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+              :disabled="isSendingChat"
+            />
+            <UiButton
+              type="submit"
+              size="mobile"
+              class="min-h-12 shrink-0 px-4"
+              :disabled="isSendingChat || !chatQuestion.trim()"
+            >
+              <Loader2 v-if="isSendingChat" class="h-4 w-4 animate-spin" aria-hidden="true" />
+              <Send v-else class="h-4 w-4" aria-hidden="true" />
+              <span>Gửi</span>
+            </UiButton>
+          </form>
+        </template>
+      </UiCard>
+    </div>
   </div>
 </template>

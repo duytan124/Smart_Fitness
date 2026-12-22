@@ -258,7 +258,14 @@ public static class DependencyInjection
             client.Timeout = Timeout.InfiniteTimeSpan;
         });
 
+        services.AddHttpClient(HttpAiChatClient.HttpClientName, client =>
+        {
+            // Kiểm soát timeout 20s bằng CancellationTokenSource trong HttpAiChatClient.
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        });
+
         services.AddMemoryCache();
+        services.AddSingleton(TimeProvider.System);
 
         services.AddScoped<IEventLogService, EventLogService>();
         services.AddScoped<ISubscriptionGateService, DatabaseSubscriptionGateService>();
@@ -279,8 +286,10 @@ public static class DependencyInjection
         services.AddScoped<IExerciseLibraryService, ExerciseLibraryService>();
         services.AddScoped<IAiExtractClient, HttpAiExtractClient>();
         services.AddScoped<IAiRoadmapClient, HttpAiRoadmapClient>();
+        services.AddScoped<IAiChatClient, HttpAiChatClient>();
         services.AddScoped<IAiKeyPoolService, AiKeyPoolService>();
         services.AddScoped<IAiRoadmapService, AiRoadmapService>();
+        services.AddScoped<IAiChatbotService, AiChatbotService>();
         services.AddScoped<IWorkoutPlanService, WorkoutPlanService>();
         services.AddScoped<IWorkoutSessionService, WorkoutSessionService>();
         services.AddScoped<INutritionService, NutritionService>();

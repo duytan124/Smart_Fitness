@@ -44,6 +44,8 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<AiApiKey> AiApiKeys => Set<AiApiKey>();
     public DbSet<AiRoadmap> AiRoadmaps => Set<AiRoadmap>();
     public DbSet<AiRoadmapUsage> AiRoadmapUsages => Set<AiRoadmapUsage>();
+    public DbSet<KnowledgeDoc> KnowledgeDocs => Set<KnowledgeDoc>();
+    public DbSet<AiChatMessage> AiChatMessages => Set<AiChatMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -2578,6 +2580,117 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
             entity.HasOne(x => x.Member)
                 .WithMany()
                 .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<KnowledgeDoc>(entity =>
+        {
+            entity.ToTable("knowledge_docs");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.Code)
+                .HasColumnName("code")
+                .HasMaxLength(64)
+                .IsRequired();
+
+            entity.Property(x => x.Title)
+                .HasColumnName("title")
+                .HasMaxLength(200)
+                .IsRequired();
+
+            entity.Property(x => x.ContentChunk)
+                .HasColumnName("content_chunk")
+                .HasMaxLength(3000)
+                .IsRequired();
+
+            entity.Property(x => x.Visibility)
+                .HasColumnName("visibility")
+                .HasConversion<string>()
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.TagsJson)
+                .HasColumnName("tags_json")
+                .HasColumnType("jsonb")
+                .HasDefaultValue("[]")
+                .IsRequired();
+
+            entity.Property(x => x.IsActive)
+                .HasColumnName("is_active")
+                .HasDefaultValue(true)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.Code)
+                .IsUnique()
+                .HasDatabaseName("ix_knowledge_docs_code");
+
+            entity.HasIndex(x => new { x.Visibility, x.IsActive })
+                .HasDatabaseName("ix_knowledge_docs_visibility_is_active");
+        });
+
+        modelBuilder.Entity<AiChatMessage>(entity =>
+        {
+            entity.ToTable("ai_chat_messages");
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id")
+                .UseIdentityByDefaultColumn();
+
+            entity.Property(x => x.UserId)
+                .HasColumnName("user_id")
+                .IsRequired();
+
+            entity.Property(x => x.Sender)
+                .HasColumnName("sender")
+                .HasConversion<string>()
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.Content)
+                .HasColumnName("content")
+                .HasMaxLength(4000)
+                .IsRequired();
+
+            entity.Property(x => x.IsFallback)
+                .HasColumnName("is_fallback")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.IsMedicalRefusal)
+                .HasColumnName("is_medical_refusal")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.VisibilityTier)
+                .HasColumnName("visibility_tier")
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.UserId, x.Id })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_ai_chat_messages_user_id_id");
+
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

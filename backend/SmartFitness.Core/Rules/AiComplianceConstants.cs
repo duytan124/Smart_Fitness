@@ -18,6 +18,15 @@ public static class AiComplianceConstants
     public const int MaxAiAttempts = 2; // 1 lần đầu + 1 lần thử lại chuyển khóa (failover)
     public const int DefaultCooldownSeconds = 60;
     public const int DefaultRoadmapTimeoutSeconds = 20;
+    public const int DefaultChatTimeoutSeconds = 20;
+    public const int ChatBurstRateLimitMaxMessages = 15;
+    public const int ChatBurstRateLimitWindowSeconds = 60;
+    public const int ChatFaqCacheTtlMinutes = 10;
+    public const int ChatMaxQuestionLength = 1000;
+    public const int ChatDefaultPageSize = 20;
+    public const int ChatMaxPageSize = 50;
+    public const string ChatTierPublic = "Public";
+    public const string ChatTierFull = "Full";
     public const string DefaultGeminiProvider = "gemini";
     public const string DefaultGeminiModel = "gemini-2.5-flash";
 }

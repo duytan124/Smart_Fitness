@@ -162,12 +162,13 @@ if (args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
     try
     {
         await CoreCatalogSeeder.SeedAsync(app.Services, app.Logger);
+        await KnowledgeCatalogSeeder.SeedAsync(app.Services, app.Logger);
     }
     catch (Exception ex)
     {
         app.Logger.LogWarning(
             ex,
-            "Không thể khởi tạo dữ liệu danh mục lõi (thiết bị, bài tập, thực phẩm) khi khởi động (bỏ qua nếu CSDL chưa sẵn sàng).");
+            "Không thể khởi tạo dữ liệu danh mục lõi hoặc kho tri thức RAG khi khởi động (bỏ qua nếu CSDL chưa sẵn sàng).");
     }
 }
 
