@@ -3,6 +3,7 @@ using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Util;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using SmartFitness.Core.Interfaces;
 
 namespace SmartFitness.Infra.External;
@@ -19,18 +20,30 @@ public sealed class MinioFileStorage : IFileStorage, IDisposable
     private AmazonS3Client? _client;
     private volatile bool _bucketEnsured;
 
-    public MinioFileStorage(IConfiguration configuration)
+    public MinioFileStorage(IConfiguration configuration, IHostEnvironment? environment = null)
     {
         var endpoint = configuration["Minio:Endpoint"] ?? "localhost:9000";
         var useSsl = bool.TryParse(configuration["Minio:UseSsl"], out var parsedSsl) && parsedSsl;
+        var isDevOrTesting = environment is null || environment.IsDevelopment() || environment.IsEnvironment("Testing");
+
+        var rawAccessKey = configuration["Minio:AccessKey"];
+        var rawSecretKey = configuration["Minio:SecretKey"];
 
         _serviceUrl = NormalizeServiceUrl(endpoint, useSsl);
-        _accessKey = configuration["Minio:AccessKey"] ?? string.Empty;
-        _secretKey = configuration["Minio:SecretKey"] ?? string.Empty;
+        _accessKey = IsPlaceholderOrEmpty(rawAccessKey)
+            ? (isDevOrTesting ? "minioadmin" : string.Empty)
+            : rawAccessKey!.Trim();
+        _secretKey = IsPlaceholderOrEmpty(rawSecretKey)
+            ? (isDevOrTesting ? "minioadmin123" : string.Empty)
+            : rawSecretKey!.Trim();
         _bucketName = string.IsNullOrWhiteSpace(configuration["Minio:Bucket"])
             ? "smart-fitness"
             : configuration["Minio:Bucket"]!.Trim();
     }
+
+    private static bool IsPlaceholderOrEmpty(string? value) =>
+        string.IsNullOrWhiteSpace(value) ||
+        string.Equals(value.Trim(), "CHANGE_ME", StringComparison.OrdinalIgnoreCase);
 
     public async Task<string> UploadAsync(
         string objectKey,
