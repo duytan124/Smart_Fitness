@@ -12,6 +12,7 @@ using SmartFitness.Api.Middlewares;
 using SmartFitness.Core.Common;
 using SmartFitness.Core.Enums;
 using SmartFitness.Infra;
+using SmartFitness.Infra.BackgroundJobs;
 using SmartFitness.Infra.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -162,6 +163,25 @@ if (DependencyInjection.IsHangfireEnabled(app.Configuration, app.Environment))
     {
         Authorization = [new HangfireDashboardAuthorizationFilter(app.Environment.IsDevelopment())]
     });
+
+    try
+    {
+        var recurringJobManager = app.Services.GetRequiredService<IRecurringJobManager>();
+        recurringJobManager.AddOrUpdate<VnPayBackgroundJobs>(
+            "ExpirePendingInvoicesJob",
+            job => job.ExpirePendingInvoicesAsync(CancellationToken.None),
+            "*/5 * * * *");
+        recurringJobManager.AddOrUpdate<VnPayBackgroundJobs>(
+            "VnPayQueryDrJob",
+            job => job.QueryPendingVnPayOrdersAsync(CancellationToken.None),
+            "*/5 * * * *");
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(
+            ex,
+            "Không thể đăng ký tác vụ nền VNPay trên Hangfire khi khởi động (bỏ qua nếu CSDL chưa sẵn sàng).");
+    }
 }
 
 app.MapControllers();

@@ -18,6 +18,7 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<PtPackage> PtPackages => Set<PtPackage>();
     public DbSet<Promotion> Promotions => Set<Promotion>();
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
+    public DbSet<Invoice> Invoices => Set<Invoice>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -818,6 +819,144 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
             entity.HasOne(x => x.PtPackage)
                 .WithMany()
                 .HasForeignKey(x => x.PtPackageId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Invoice>(entity =>
+        {
+            entity.ToTable("invoices", table =>
+            {
+                table.HasCheckConstraint("ck_invoices_original_amount_non_negative", "original_amount_vnd >= 0");
+                table.HasCheckConstraint("ck_invoices_discount_amount_non_negative", "discount_amount_vnd >= 0");
+                table.HasCheckConstraint("ck_invoices_final_amount_non_negative", "final_amount_vnd >= 0");
+                table.HasCheckConstraint("ck_invoices_query_dr_attempts_non_negative", "query_dr_attempts >= 0");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.PlanKind)
+                .HasColumnName("plan_kind")
+                .HasConversion<string>()
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.MembershipPlanId)
+                .HasColumnName("membership_plan_id");
+
+            entity.Property(x => x.PtPackageId)
+                .HasColumnName("pt_package_id");
+
+            entity.Property(x => x.AssignedPtId)
+                .HasColumnName("assigned_pt_id");
+
+            entity.Property(x => x.SellerPtId)
+                .HasColumnName("seller_pt_id");
+
+            entity.Property(x => x.PromotionId)
+                .HasColumnName("promotion_id");
+
+            entity.Property(x => x.OriginalAmountVnd)
+                .HasColumnName("original_amount_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.DiscountAmountVnd)
+                .HasColumnName("discount_amount_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.FinalAmountVnd)
+                .HasColumnName("final_amount_vnd")
+                .HasPrecision(15, 2)
+                .IsRequired();
+
+            entity.Property(x => x.PaymentMethod)
+                .HasColumnName("payment_method")
+                .HasConversion<string>()
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.Status)
+                .HasColumnName("status")
+                .HasConversion<string>()
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.VnpTxnRef)
+                .HasColumnName("vnp_txn_ref")
+                .HasMaxLength(64)
+                .IsRequired();
+
+            entity.Property(x => x.VnpTransactionNo)
+                .HasColumnName("vnp_transaction_no")
+                .HasMaxLength(64);
+
+            entity.Property(x => x.VnpResponseCode)
+                .HasColumnName("vnp_response_code")
+                .HasMaxLength(16);
+
+            entity.Property(x => x.StaffId)
+                .HasColumnName("staff_id");
+
+            entity.Property(x => x.QueryDrAttempts)
+                .HasColumnName("query_dr_attempts")
+                .HasDefaultValue(0)
+                .IsRequired();
+
+            entity.Property(x => x.LastQueryDrAt)
+                .HasColumnName("last_query_dr_at");
+
+            entity.Property(x => x.PaidAt)
+                .HasColumnName("paid_at");
+
+            entity.Property(x => x.ExpiresAt)
+                .HasColumnName("expires_at")
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => x.VnpTxnRef)
+                .IsUnique()
+                .HasDatabaseName("ix_invoices_vnp_txn_ref");
+
+            entity.HasIndex(x => new { x.MemberId, x.CreatedAt })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_invoices_member_id_created_at");
+
+            entity.HasIndex(x => new { x.Status, x.ExpiresAt })
+                .HasDatabaseName("ix_invoices_status_expires_at");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.MembershipPlan)
+                .WithMany()
+                .HasForeignKey(x => x.MembershipPlanId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.PtPackage)
+                .WithMany()
+                .HasForeignKey(x => x.PtPackageId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.Promotion)
+                .WithMany()
+                .HasForeignKey(x => x.PromotionId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
     }

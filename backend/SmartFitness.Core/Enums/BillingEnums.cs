@@ -19,3 +19,17 @@ public enum SubscriptionRecordStatus
     Expired,
     Depleted
 }
+
+public enum PaymentMethod
+{
+    VnPay,
+    Cash
+}
+
+public enum InvoiceStatus
+{
+    Pending,
+    Paid,
+    Failed,
+    Expired
+}
