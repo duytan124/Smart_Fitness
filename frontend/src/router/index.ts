@@ -28,6 +28,7 @@ import AdminEquipmentView from '@/modules/m5-library/AdminEquipmentView.vue'
 import EquipmentScannerView from '@/modules/m5-library/EquipmentScannerView.vue'
 import MemberWorkoutPlayerView from '@/modules/m6-workout/MemberWorkoutPlayerView.vue'
 import PtWorkoutPlansView from '@/modules/m6-workout/PtWorkoutPlansView.vue'
+import MemberNutritionView from '@/modules/m7-ai/MemberNutritionView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
 
 declare module 'vue-router' {
@@ -355,7 +356,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'nutrition',
         name: 'member-nutrition',
-        component: RoleDashboardPlaceholderView,
+        component: MemberNutritionView,
         meta: {
           title: 'AI/Dinh dưỡng',
           roleLabel: 'Hội viên (Member)',

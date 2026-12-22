@@ -219,6 +219,174 @@ namespace SmartFitness.Infra.Migrations
                     b.ToTable("checkin_logs", (string)null);
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.DailyIntakeLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("CarbG")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)")
+                        .HasColumnName("carb_g");
+
+                    b.Property<decimal>("FatG")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)")
+                        .HasColumnName("fat_g");
+
+                    b.Property<Guid>("FoodItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("food_item_id");
+
+                    b.Property<decimal>("Kcal")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)")
+                        .HasColumnName("kcal");
+
+                    b.Property<DateOnly>("LogDate")
+                        .HasColumnType("date")
+                        .HasColumnName("log_date");
+
+                    b.Property<DateTimeOffset>("LoggedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("logged_at");
+
+                    b.Property<string>("MealType")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("meal_type");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<decimal>("ProteinG")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)")
+                        .HasColumnName("protein_g");
+
+                    b.Property<decimal>("Servings")
+                        .HasPrecision(6, 2)
+                        .HasColumnType("numeric(6,2)")
+                        .HasColumnName("servings");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FoodItemId");
+
+                    b.HasIndex("MemberId", "LogDate")
+                        .HasDatabaseName("ix_daily_intake_logs_member_id_log_date");
+
+                    b.ToTable("daily_intake_logs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_daily_intake_logs_macros_non_negative", "kcal >= 0 AND protein_g >= 0 AND carb_g >= 0 AND fat_g >= 0");
+
+                            t.HasCheckConstraint("ck_daily_intake_logs_servings_range", "servings > 0 AND servings <= 20");
+                        });
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.DailyNutritionTarget", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("BmiAdjustedClampApplied")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("bmi_adjusted_clamp_applied");
+
+                    b.Property<decimal?>("CarbG")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)")
+                        .HasColumnName("carb_g");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<decimal?>("FatG")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)")
+                        .HasColumnName("fat_g");
+
+                    b.Property<string>("FormulaVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("formula_version");
+
+                    b.Property<string>("GoalSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("goal_snapshot");
+
+                    b.Property<bool>("IsTrainingDay")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_training_day");
+
+                    b.Property<bool>("IsUnder18")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_under_18");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<decimal>("Pal")
+                        .HasPrecision(4, 2)
+                        .HasColumnType("numeric(4,2)")
+                        .HasColumnName("pal");
+
+                    b.Property<decimal?>("ProteinG")
+                        .HasPrecision(7, 2)
+                        .HasColumnType("numeric(7,2)")
+                        .HasColumnName("protein_g");
+
+                    b.Property<string>("SourcesJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("[]")
+                        .HasColumnName("sources_json");
+
+                    b.Property<DateOnly>("TargetDate")
+                        .HasColumnType("date")
+                        .HasColumnName("target_date");
+
+                    b.Property<decimal?>("TargetKcal")
+                        .HasPrecision(8, 2)
+                        .HasColumnType("numeric(8,2)")
+                        .HasColumnName("target_kcal");
+
+                    b.Property<int>("WaterMl")
+                        .HasColumnType("integer")
+                        .HasColumnName("water_ml");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MemberId", "TargetDate")
+                        .IsUnique()
+                        .HasDatabaseName("ix_daily_nutrition_targets_member_id_target_date");
+
+                    b.ToTable("daily_nutrition_targets", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_daily_nutrition_targets_pal_positive", "pal > 0");
+
+                            t.HasCheckConstraint("ck_daily_nutrition_targets_water_positive", "water_ml > 0");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.EquipmentMaintenanceLog", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2269,6 +2437,36 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("Member");
 
                     b.Navigation("Staff");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.DailyIntakeLog", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.FoodItem", "FoodItem")
+                        .WithMany()
+                        .HasForeignKey("FoodItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FoodItem");
+
+                    b.Navigation("Member");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.DailyNutritionTarget", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Member");
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.EquipmentMaintenanceLog", b =>
