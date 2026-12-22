@@ -4,12 +4,14 @@ import {
   CalendarClock,
   CalendarDays,
   Check,
+  CheckCircle2,
   Clock,
   Loader2,
   Plus,
   RefreshCw,
   Save,
   Trash2,
+  UserX,
   X,
 } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
@@ -24,6 +26,10 @@ import {
   WEEKDAY_ORDER,
   addPtBlockedSlotApi,
   approveBookingApi,
+  canEarlyCancelOrReschedule,
+  canPtCompleteBooking,
+  canReportNoShow,
+  cancelBookingApi,
   deletePtBlockedSlotApi,
   getBookingStatusLabelVi,
   getBookingStatusVariant,
@@ -31,8 +37,10 @@ import {
   getVietnamDateInputValue,
   listBookingsApi,
   listPtBlockedSlotsApi,
+  ptCompleteBookingApi,
   rejectBookingApi,
   replacePtAvailabilityApi,
+  reportMemberNoShowApi,
   vietnamLocalDateTimeToIso,
   type PtBlockedSlotDto,
   type PtBookingDto,
@@ -76,6 +84,12 @@ const newBlockedReason = ref('')
 const rejectModalBooking = ref<PtBookingDto | null>(null)
 const rejectReason = ref('')
 const rejectError = ref('')
+
+type PtLifecycleAction = 'complete' | 'noshow' | 'cancel'
+const actionModalMode = ref<PtLifecycleAction | null>(null)
+const actionModalBooking = ref<PtBookingDto | null>(null)
+const actionModalText = ref('')
+const actionModalError = ref('')
 
 let windowKeySeq = 1
 function nextWindowKey(): string {
@@ -131,21 +145,16 @@ const pendingBookings = computed(() =>
     .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime()),
 )
 
-const upcomingApprovedBookings = computed(() => {
-  const nowMs = Date.now()
-  return bookings.value
-    .filter((b) => b.status === 'Approved' && new Date(b.endAt).getTime() >= nowMs)
-    .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime())
-})
+const activeApprovedBookings = computed(() =>
+  bookings.value
+    .filter((b) => b.status === 'Approved')
+    .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime()),
+)
 
 const otherBookings = computed(() =>
   bookings.value
-    .filter(
-      (b) =>
-        b.status !== 'Pending' &&
-        !(b.status === 'Approved' && new Date(b.endAt).getTime() >= Date.now()),
-    )
-    .slice(0, 15),
+    .filter((b) => b.status !== 'Pending' && b.status !== 'Approved')
+    .slice(0, 20),
 )
 
 function extractError(error: unknown, fallback: string): string {
@@ -332,6 +341,56 @@ async function confirmReject(): Promise<void> {
   }
 }
 
+function openActionModal(mode: PtLifecycleAction, booking: PtBookingDto): void {
+  actionModalMode.value = mode
+  actionModalBooking.value = booking
+  actionModalText.value = ''
+  actionModalError.value = ''
+}
+
+function closeActionModal(): void {
+  actionModalMode.value = null
+  actionModalBooking.value = null
+  actionModalText.value = ''
+  actionModalError.value = ''
+}
+
+async function confirmLifecycleAction(): Promise<void> {
+  const mode = actionModalMode.value
+  const target = actionModalBooking.value
+  if (!mode || !target) return
+
+  const text = actionModalText.value.trim()
+  if (mode === 'cancel' && !text) {
+    actionModalError.value = 'Huấn luyện viên bắt buộc phải nhập lý do hủy lịch.'
+    return
+  }
+
+  actingBookingId.value = target.id
+  actionModalError.value = ''
+  errorMessage.value = ''
+  successMessage.value = ''
+  try {
+    let updated: PtBookingDto
+    if (mode === 'complete') {
+      updated = await ptCompleteBookingApi(target.id, text || null)
+      successMessage.value = `Đã báo hoàn thành buổi tập của ${updated.memberName}. Đang chờ hội viên xác nhận trong 24 giờ.`
+    } else if (mode === 'noshow') {
+      updated = await reportMemberNoShowApi(target.id, text || null)
+      successMessage.value = `Đã ghi nhận hội viên ${updated.memberName} vắng mặt. Hội viên có 24 giờ để khiếu nại.`
+    } else {
+      updated = await cancelBookingApi(target.id, text)
+      successMessage.value = `Đã hủy lịch tập của hội viên ${updated.memberName}. Hội viên không bị mất buổi.`
+    }
+    bookings.value = bookings.value.map((b) => (b.id === updated.id ? updated : b))
+    closeActionModal()
+  } catch (error) {
+    actionModalError.value = extractError(error, 'Không thể thực hiện thao tác này.')
+  } finally {
+    actingBookingId.value = ''
+  }
+}
+
 onMounted(() => {
   void loadAll()
 })
@@ -441,40 +500,77 @@ onMounted(() => {
         </div>
       </UiCard>
 
-      <!-- Upcoming Approved Bookings -->
+      <!-- Approved Bookings with lifecycle actions -->
       <UiCard>
-        <div class="flex items-center gap-2 pb-4">
-          <CalendarDays class="h-5 w-5 text-emerald-600" aria-hidden="true" />
-          <h3 class="text-base font-bold text-slate-900">Lịch dạy đã duyệt sắp tới</h3>
-          <UiBadge variant="success">{{ upcomingApprovedBookings.length }}</UiBadge>
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-4">
+          <div class="flex items-center gap-2">
+            <CalendarDays class="h-5 w-5 text-emerald-600" aria-hidden="true" />
+            <h3 class="text-base font-bold text-slate-900">Lịch dạy đã duyệt</h3>
+            <UiBadge variant="success">{{ activeApprovedBookings.length }}</UiBadge>
+          </div>
+          <p class="text-xs text-slate-500">
+            Báo HV vắng mặt sau 15 phút từ lúc bắt đầu · Báo hoàn thành trong 24 giờ sau khi kết
+            thúc.
+          </p>
         </div>
 
         <p
-          v-if="upcomingApprovedBookings.length === 0"
+          v-if="activeApprovedBookings.length === 0"
           class="rounded-xl border border-dashed border-slate-200 py-8 text-center text-sm text-slate-500"
         >
-          Chưa có buổi tập đã duyệt nào sắp diễn ra.
+          Chưa có buổi tập đã duyệt nào cần xử lý.
         </p>
 
         <div v-else class="grid gap-3 md:grid-cols-2">
           <div
-            v-for="booking in upcomingApprovedBookings"
+            v-for="booking in activeApprovedBookings"
             :key="booking.id"
-            class="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4"
+            class="flex flex-col justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4"
           >
-            <div class="flex items-center justify-between gap-2">
-              <p class="font-semibold text-slate-900">{{ booking.memberName }}</p>
-              <UiBadge variant="success">
-                {{ booking.statusLabel || getBookingStatusLabelVi(booking.status) }}
-              </UiBadge>
+            <div>
+              <div class="flex items-center justify-between gap-2">
+                <p class="font-semibold text-slate-900">{{ booking.memberName }}</p>
+                <UiBadge variant="success">
+                  {{ booking.statusLabel || getBookingStatusLabelVi(booking.status) }}
+                </UiBadge>
+              </div>
+              <p class="mt-1.5 text-sm text-slate-700">
+                {{ formatDateTimeVi(booking.startAt) }} – {{ formatDateTimeVi(booking.endAt) }}
+              </p>
+              <p class="mt-1 text-xs text-slate-500">
+                {{ booking.durationMinutes }} phút · Đơn giá
+                {{ formatVnd(booking.sessionRateSnapshotVnd) }}
+              </p>
             </div>
-            <p class="mt-1.5 text-sm text-slate-700">
-              {{ formatDateTimeVi(booking.startAt) }} – {{ formatDateTimeVi(booking.endAt) }}
-            </p>
-            <p class="mt-1 text-xs text-slate-500">
-              {{ booking.durationMinutes }} phút · Đơn giá
-              {{ formatVnd(booking.sessionRateSnapshotVnd) }}
-            </p>
+
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <UiButton
+                size="sm"
+                :disabled="actingBookingId === booking.id || !canPtCompleteBooking(booking.endAt)"
+                @click="openActionModal('complete', booking)"
+              >
+                <CheckCircle2 class="h-4 w-4" aria-hidden="true" />
+                <span>Hoàn thành</span>
+              </UiButton>
+              <UiButton
+                variant="outline"
+                size="sm"
+                :disabled="actingBookingId === booking.id || !canReportNoShow(booking.startAt)"
+                @click="openActionModal('noshow', booking)"
+              >
+                <UserX class="h-4 w-4 text-amber-700" aria-hidden="true" />
+                <span class="text-amber-800">HV vắng mặt</span>
+              </UiButton>
+              <UiButton
+                variant="outline"
+                size="sm"
+                :disabled="actingBookingId === booking.id"
+                @click="openActionModal('cancel', booking)"
+              >
+                <X class="h-4 w-4 text-red-600" aria-hidden="true" />
+                <span class="text-red-700">Hủy lịch</span>
+              </UiButton>
+            </div>
           </div>
         </div>
       </UiCard>
@@ -642,7 +738,19 @@ onMounted(() => {
               <p class="font-medium text-slate-900">{{ booking.memberName }}</p>
               <p class="text-xs text-slate-500">
                 {{ formatDateTimeVi(booking.startAt) }} – {{ formatDateTimeVi(booking.endAt) }}
-                <span v-if="booking.cancelReason"> · {{ booking.cancelReason }}</span>
+                <span v-if="booking.cancelReason"> · Lý do: {{ booking.cancelReason }}</span>
+                <span v-if="booking.disputeReason"> · Khiếu nại: {{ booking.disputeReason }}</span>
+                <span v-if="booking.adminResolutionNote">
+                  · Admin xử lý: {{ booking.adminResolutionNote }}
+                </span>
+                <span
+                  v-if="
+                    booking.status === 'PtCompletedPendingMember' &&
+                    booking.memberConfirmDeadlineAt
+                  "
+                >
+                  · Hạn HV xác nhận: {{ formatDateTimeVi(booking.memberConfirmDeadlineAt) }}
+                </span>
               </p>
             </div>
             <UiBadge :variant="getBookingStatusVariant(booking.status)">
@@ -699,6 +807,105 @@ onMounted(() => {
               aria-hidden="true"
             />
             <span>Xác nhận từ chối</span>
+          </UiButton>
+        </div>
+      </UiCard>
+    </div>
+
+    <!-- Lifecycle Action Modal (Hoàn thành / HV vắng mặt / Hủy lịch) -->
+    <div
+      v-if="actionModalBooking && actionModalMode"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Xử lý buổi tập PT"
+    >
+      <UiCard class="w-full max-w-md space-y-4">
+        <div>
+          <h3 class="text-lg font-bold text-slate-900">
+            {{
+              actionModalMode === 'complete'
+                ? 'Xác nhận báo hoàn thành buổi tập'
+                : actionModalMode === 'noshow'
+                  ? 'Báo hội viên vắng mặt'
+                  : 'Hủy lịch tập PT đã duyệt'
+            }}
+          </h3>
+          <p class="mt-1 text-sm text-slate-600">
+            Hội viên <strong>{{ actionModalBooking.memberName }}</strong> ·
+            {{ formatDateTimeVi(actionModalBooking.startAt) }} –
+            {{ formatDateTimeVi(actionModalBooking.endAt) }}.
+          </p>
+        </div>
+
+        <UiAlert v-if="actionModalMode === 'cancel'" variant="warning">
+          Hội viên sẽ <strong>không bị trừ buổi</strong>. Hệ thống sẽ ghi nhận vi phạm PT
+          <strong>{{
+            canEarlyCancelOrReschedule(actionModalBooking.startAt)
+              ? 'hủy lịch trước ≥ 3 giờ'
+              : 'hủy lịch gấp < 3 giờ'
+          }}</strong>.
+        </UiAlert>
+        <UiAlert v-else-if="actionModalMode === 'noshow'" variant="warning">
+          Buổi tập sẽ được trừ 1 buổi ngay lập tức và mở cửa sổ <strong>24 giờ</strong> để hội
+          viên có thể khiếu nại nếu cần.
+        </UiAlert>
+        <UiAlert v-else variant="info">
+          Hội viên có <strong>24 giờ</strong> để xác nhận hoặc khiếu nại. Sau 24 giờ không phản
+          hồi, buổi tập sẽ tự động hoàn tất.
+        </UiAlert>
+
+        <label class="block space-y-1.5 text-sm font-medium text-slate-700">
+          <span>
+            {{
+              actionModalMode === 'cancel'
+                ? 'Lý do hủy lịch (bắt buộc)'
+                : actionModalMode === 'noshow'
+                  ? 'Ghi chú (tùy chọn)'
+                  : 'Ghi chú buổi tập (tùy chọn)'
+            }}
+          </span>
+          <textarea
+            v-model="actionModalText"
+            rows="3"
+            maxlength="500"
+            :required="actionModalMode === 'cancel'"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+            :placeholder="
+              actionModalMode === 'cancel'
+                ? 'Nhập lý do hủy lịch để thông báo cho hội viên...'
+                : actionModalMode === 'noshow'
+                  ? 'Ví dụ: Đã chờ 20 phút, liên hệ chưa được...'
+                  : 'Ví dụ: Đã hoàn thành bài tập thân dưới theo giáo án...'
+            "
+          />
+        </label>
+
+        <UiAlert v-if="actionModalError" variant="destructive">
+          {{ actionModalError }}
+        </UiAlert>
+
+        <div class="flex justify-end gap-2">
+          <UiButton variant="outline" @click="closeActionModal">Đóng</UiButton>
+          <UiButton
+            :variant="actionModalMode === 'cancel' ? 'destructive' : 'default'"
+            :disabled="actingBookingId === actionModalBooking.id"
+            @click="confirmLifecycleAction"
+          >
+            <Loader2
+              v-if="actingBookingId === actionModalBooking.id"
+              class="h-4 w-4 animate-spin"
+              aria-hidden="true"
+            />
+            <span>
+              {{
+                actionModalMode === 'complete'
+                  ? 'Xác nhận hoàn thành'
+                  : actionModalMode === 'noshow'
+                    ? 'Xác nhận HV vắng mặt'
+                    : 'Xác nhận hủy lịch'
+              }}
+            </span>
           </UiButton>
         </div>
       </UiCard>

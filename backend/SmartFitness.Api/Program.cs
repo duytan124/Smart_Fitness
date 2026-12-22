@@ -179,6 +179,10 @@ if (DependencyInjection.IsHangfireEnabled(app.Configuration, app.Environment))
             "ExpireUnapprovedBookingsJob",
             job => job.ExpireUnapprovedBookingsAsync(CancellationToken.None),
             "*/10 * * * *");
+        recurringJobManager.AddOrUpdate<BookingBackgroundJobs>(
+            "AutoCompleteBookings24hJob",
+            job => job.AutoCompleteBookings24hAsync(CancellationToken.None),
+            "*/10 * * * *");
     }
     catch (Exception ex)
     {
