@@ -12,6 +12,7 @@ using SmartFitness.Api.Middlewares;
 using SmartFitness.Core.Common;
 using SmartFitness.Core.Enums;
 using SmartFitness.Infra;
+using SmartFitness.Infra.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -138,7 +139,22 @@ if (app.Environment.IsDevelopment())
 
 app.UseCors("DefaultCors");
 app.UseAuthentication();
+app.UseMiddleware<AccountLockEnforcementMiddleware>();
 app.UseAuthorization();
+
+if (app.Environment.IsDevelopment() || args.Contains("--seed-admin", StringComparer.OrdinalIgnoreCase))
+{
+    try
+    {
+        await DevAdminSeeder.SeedAsync(app.Services, app.Logger);
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(
+            ex,
+            "Không thể khởi tạo tài khoản quản trị viên mẫu khi khởi động (bỏ qua nếu CSDL chưa sẵn sàng).");
+    }
+}
 
 if (DependencyInjection.IsHangfireEnabled(app.Configuration, app.Environment))
 {

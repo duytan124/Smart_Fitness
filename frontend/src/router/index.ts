@@ -6,6 +6,10 @@ import StaffLayout from '@/layouts/StaffLayout.vue'
 import InstallPwaView from '@/modules/m0-shell/InstallPwaView.vue'
 import RoleDashboardPlaceholderView from '@/modules/m0-shell/RoleDashboardPlaceholderView.vue'
 import WelcomeHubView from '@/modules/m0-shell/WelcomeHubView.vue'
+import AdminMembersView from '@/modules/m1-auth/AdminMembersView.vue'
+import ForgotPasswordView from '@/modules/m1-auth/ForgotPasswordView.vue'
+import LoginView from '@/modules/m1-auth/LoginView.vue'
+import RegisterView from '@/modules/m1-auth/RegisterView.vue'
 import { USER_ROLES, homeRouteForRole, useAuthStore, type UserRole } from '@/stores/auth'
 
 declare module 'vue-router' {
@@ -29,6 +33,33 @@ const routes: RouteRecordRaw[] = [
     },
   },
   {
+    path: '/login',
+    name: 'login',
+    component: LoginView,
+    meta: {
+      title: 'Đăng nhập',
+      requiresAuth: false,
+    },
+  },
+  {
+    path: '/register',
+    name: 'register',
+    component: RegisterView,
+    meta: {
+      title: 'Đăng ký hội viên',
+      requiresAuth: false,
+    },
+  },
+  {
+    path: '/forgot-password',
+    name: 'forgot-password',
+    component: ForgotPasswordView,
+    meta: {
+      title: 'Quên mật khẩu',
+      requiresAuth: false,
+    },
+  },
+  {
     path: '/install',
     name: 'install-pwa',
     component: InstallPwaView,
@@ -43,7 +74,7 @@ const routes: RouteRecordRaw[] = [
     meta: {
       roleLabel: 'Quản trị viên (Admin)',
       roles: [USER_ROLES.Admin],
-      requiresAuth: false, // M1 sẽ bật kiểm tra đăng nhập thực tế
+      requiresAuth: true,
     },
     children: [
       {
@@ -60,11 +91,11 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'members',
         name: 'admin-members',
-        component: RoleDashboardPlaceholderView,
+        component: AdminMembersView,
         meta: {
           title: 'Hội viên',
           roleLabel: 'Quản trị viên (Admin)',
-          description: 'Quản lý danh sách hội viên, trạng thái gói tập và khóa/mở tài khoản (M1).',
+          description: 'Quản lý danh sách hội viên và khóa/mở tài khoản.',
         },
       },
       {
@@ -115,7 +146,7 @@ const routes: RouteRecordRaw[] = [
     meta: {
       roleLabel: 'Lễ tân (Staff)',
       roles: [USER_ROLES.Staff],
-      requiresAuth: false,
+      requiresAuth: true,
     },
     children: [
       {
@@ -177,7 +208,7 @@ const routes: RouteRecordRaw[] = [
     meta: {
       roleLabel: 'Huấn luyện viên (PT)',
       roles: [USER_ROLES.PT],
-      requiresAuth: false,
+      requiresAuth: true,
     },
     children: [
       {
@@ -249,7 +280,7 @@ const routes: RouteRecordRaw[] = [
     meta: {
       roleLabel: 'Hội viên (Member)',
       roles: [USER_ROLES.Member],
-      requiresAuth: false,
+      requiresAuth: true,
     },
     children: [
       {
@@ -329,7 +360,7 @@ router.beforeEach((to) => {
   if (requiresAuth) {
     const authStore = useAuthStore()
     if (!authStore.isAuthenticated || !authStore.user) {
-      return { path: '/', query: { redirect: to.fullPath } }
+      return { path: '/login', query: { redirect: to.fullPath } }
     }
     if (requiredRoles.length > 0 && !requiredRoles.includes(authStore.user.role)) {
       return { path: homeRouteForRole(authStore.user.role) }

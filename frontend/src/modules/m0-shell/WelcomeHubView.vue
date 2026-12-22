@@ -4,9 +4,11 @@ import {
   Clock,
   Download,
   Dumbbell,
+  LogIn,
   ShieldCheck,
   Smartphone,
   Store,
+  UserPlus,
   Wifi,
   WifiOff,
 } from 'lucide-vue-next'
@@ -111,16 +113,27 @@ const roleCards: RoleCard[] = [
             </h1>
 
             <p class="text-base leading-relaxed text-slate-300">
-              Cổng xem trước giao diện nền M0 cho đầy đủ 4 vai trò. Các luồng đăng nhập, phân quyền
-              và gọi nghiệp vụ sẽ được kích hoạt ở M1.
+              Hệ thống xác thực, phân quyền 4 vai trò và bảo mật phiên đăng nhập đã sẵn sàng.
+              Đăng nhập hoặc tạo tài khoản hội viên để bắt đầu sử dụng.
             </p>
           </div>
 
           <div class="flex flex-col gap-3 sm:flex-row lg:flex-col">
             <UiButton as-child size="mobile" class="w-full sm:w-auto">
-              <RouterLink to="/install">
-                <Download class="h-5 w-5" aria-hidden="true" />
-                <span>Hướng dẫn cài PWA</span>
+              <RouterLink to="/login">
+                <LogIn class="h-5 w-5" aria-hidden="true" />
+                <span>Đăng nhập</span>
+              </RouterLink>
+            </UiButton>
+            <UiButton
+              as-child
+              variant="outline"
+              size="mobile"
+              class="w-full border-emerald-500/60 bg-emerald-950/60 text-emerald-200 hover:bg-emerald-900/70 hover:text-white sm:w-auto"
+            >
+              <RouterLink to="/register">
+                <UserPlus class="h-5 w-5" aria-hidden="true" />
+                <span>Đăng ký hội viên</span>
               </RouterLink>
             </UiButton>
             <UiButton
@@ -129,9 +142,9 @@ const roleCards: RoleCard[] = [
               size="mobile"
               class="w-full border-slate-700 bg-slate-900 text-slate-100 hover:bg-slate-800 hover:text-white sm:w-auto"
             >
-              <RouterLink to="/member">
-                <span>Mở giao diện Hội viên</span>
-                <ArrowRight class="h-5 w-5" aria-hidden="true" />
+              <RouterLink to="/install">
+                <Download class="h-5 w-5" aria-hidden="true" />
+                <span>Hướng dẫn cài PWA</span>
               </RouterLink>
             </UiButton>
           </div>

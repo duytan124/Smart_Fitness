@@ -3,15 +3,17 @@ import {
   Download,
   Dumbbell,
   Home,
+  LogOut,
   QrCode,
   Sparkles,
   User,
 } from 'lucide-vue-next'
 import { computed, type Component } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import { cn } from '@/lib/utils'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 
 interface MemberNavItem {
   label: string
@@ -23,7 +25,14 @@ interface MemberNavItem {
 }
 
 const route = useRoute()
+const router = useRouter()
 const appStore = useAppStore()
+const authStore = useAuthStore()
+
+async function handleLogout(): Promise<void> {
+  await authStore.logout()
+  await router.replace('/login')
+}
 
 // ĐÚNG 5 mục điều hướng dưới cùng theo thiết kế PWA Hội viên (>= 48x48px)
 const bottomNavItems: MemberNavItem[] = [
@@ -75,22 +84,34 @@ function isActive(item: MemberNavItem): boolean {
           <h1 class="truncate text-base font-bold leading-tight text-slate-900">
             {{ pageTitle }}
           </h1>
-          <p class="truncate text-xs text-slate-500">Hội viên · Smart Fitness</p>
+          <p class="truncate text-xs text-slate-500">
+            {{ authStore.user?.fullName ? `${authStore.user.fullName} · Hội viên` : 'Hội viên · Smart Fitness' }}
+          </p>
         </div>
       </div>
 
-      <div class="flex shrink-0 items-center gap-1.5">
-        <UiBadge :variant="appStore.isOnline ? 'success' : 'warning'">
+      <div class="flex shrink-0 items-center gap-1">
+        <UiBadge :variant="appStore.isOnline ? 'success' : 'warning'" class="hidden sm:inline-flex">
           {{ appStore.isOnline ? 'Trực tuyến' : 'Ngoại tuyến' }}
         </UiBadge>
         <RouterLink
           to="/install"
-          class="flex min-h-12 min-w-12 items-center justify-center rounded-xl text-slate-700 transition-colors hover:bg-slate-100"
+          class="flex min-h-11 min-w-11 items-center justify-center rounded-xl text-slate-700 transition-colors hover:bg-slate-100"
           aria-label="Cài đặt ứng dụng PWA"
           title="Cài đặt PWA"
         >
           <Download class="h-5 w-5 text-emerald-600" aria-hidden="true" />
         </RouterLink>
+        <button
+          type="button"
+          class="flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl px-2.5 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
+          aria-label="Đăng xuất"
+          title="Đăng xuất"
+          @click="handleLogout"
+        >
+          <LogOut class="h-5 w-5" aria-hidden="true" />
+          <span class="hidden sm:inline">Đăng xuất</span>
+        </button>
       </div>
     </header>
 
