@@ -22,6 +22,81 @@ namespace SmartFitness.Infra.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.AiApiKey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("CooldownUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cooldown_until");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("FailureCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("failure_count");
+
+                    b.Property<string>("KeyCiphertext")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("key_ciphertext");
+
+                    b.Property<string>("KeyHint")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("key_hint");
+
+                    b.Property<string>("KeyIv")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_iv");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("label");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Provider", "Status", "LastUsedAt")
+                        .HasDatabaseName("ix_ai_api_keys_provider_status_last_used_at");
+
+                    b.ToTable("ai_api_keys", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_api_keys_failure_count_non_negative", "failure_count >= 0");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.AiExtractUsage", b =>
                 {
                     b.Property<Guid>("PtId")
@@ -43,6 +118,108 @@ namespace SmartFitness.Infra.Migrations
                     b.ToTable("ai_extract_usage", null, t =>
                         {
                             t.HasCheckConstraint("ck_ai_extract_usage_count_non_negative", "count >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.AiRoadmap", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AiDisclosureVi")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("ai_disclosure_vi");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DaysPerWeek")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(3)
+                        .HasColumnName("days_per_week");
+
+                    b.Property<string>("DisclaimerVi")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("disclaimer_vi");
+
+                    b.Property<int>("DroppedUnsafeExerciseCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("dropped_unsafe_exercise_count");
+
+                    b.Property<string>("EscalationHintVi")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("escalation_hint_vi");
+
+                    b.Property<string>("GeneratedSource")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("generated_source");
+
+                    b.Property<bool>("IsUnder18")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_under_18");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValue("{}")
+                        .HasColumnName("payload_json");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MemberId", "CreatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_ai_roadmaps_member_id_created_at");
+
+                    b.ToTable("ai_roadmaps", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_roadmaps_days_range", "days_per_week >= 3 AND days_per_week <= 5");
+
+                            t.HasCheckConstraint("ck_ai_roadmaps_dropped_count_non_negative", "dropped_unsafe_exercise_count >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.AiRoadmapUsage", b =>
+                {
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<DateOnly>("UsageDate")
+                        .HasColumnType("date")
+                        .HasColumnName("usage_date");
+
+                    b.Property<int>("Count")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("count");
+
+                    b.HasKey("MemberId", "UsageDate");
+
+                    b.ToTable("ai_roadmap_usage", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_roadmap_usage_count_non_negative", "count >= 0");
                         });
                 });
 
@@ -2397,6 +2574,28 @@ namespace SmartFitness.Infra.Migrations
                         .IsRequired();
 
                     b.Navigation("Pt");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.AiRoadmap", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Member");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.AiRoadmapUsage", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Member");
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.BodyMeasurement", b =>

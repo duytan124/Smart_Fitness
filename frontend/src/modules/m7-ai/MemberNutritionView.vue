@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Droplets,
+  Dumbbell,
   Flame,
   Info,
   Loader2,
@@ -17,21 +18,30 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
+  UserCheck,
   Utensils,
 } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from '@/components/ui'
-import { formatDateVi, formatTimeVi } from '@/platform/format'
+import { formatDateTimeVi, formatDateVi, formatTimeVi } from '@/platform/format'
 import { ApiError } from '@/services/api'
 import { listFoodItemsApi, type FoodItemDto } from '@/services/exerciseApi'
 import {
+  AI_DISCLOSURE_VI,
+  AI_ESCALATION_HINT_VI,
+  AI_MEDICAL_DISCLAIMER_VI,
   deleteIntakeApi,
+  generateAiRoadmapApi,
+  getAiRoadmapQuotaApi,
   getDailySummaryApi,
+  getLatestAiRoadmapApi,
   getTodayVietnamDateIso,
   logIntakeApi,
   MEAL_TYPE_OPTIONS,
   updateTodayDayTypeApi,
+  type AiRoadmapDto,
+  type AiRoadmapQuotaDto,
   type DailyNutritionSummaryDto,
   type MealType,
 } from '@/services/nutritionApi'
@@ -74,6 +84,34 @@ const servingsInput = ref('1')
 const isLoggingIntake = ref(false)
 const intakeError = ref('')
 const deletingLogId = ref<string | null>(null)
+
+// AI Roadmap state (Tab 2)
+const ROADMAP_DAYS_OPTIONS = [3, 4, 5] as const
+const selectedDaysPerWeek = ref<number>(3)
+const roadmap = ref<AiRoadmapDto | null>(null)
+const roadmapQuota = ref<AiRoadmapQuotaDto | null>(null)
+const roadmapLoaded = ref(false)
+const isLoadingRoadmap = ref(false)
+const isGeneratingRoadmap = ref(false)
+const roadmapError = ref('')
+const roadmapFeedback = ref('')
+
+const roadmapSourceBadgeLabel = computed<string>(() => {
+  if (!roadmap.value) return ''
+  if (roadmap.value.generatedSource === 'Gemini') {
+    return 'Gemini AI'
+  }
+  return roadmap.value.isUnder18
+    ? 'Lộ trình mẫu an toàn (<18 tuổi)'
+    : 'Lộ trình mẫu theo TDEE'
+})
+
+const hasRoadmapMacros = computed<boolean>(
+  () =>
+    roadmap.value !== null &&
+    !roadmap.value.isUnder18 &&
+    roadmap.value.payload.targetKcal !== null,
+)
 
 let foodSearchTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -330,6 +368,61 @@ async function handleDeleteLog(logId: string, foodName: string): Promise<void> {
     deletingLogId.value = null
   }
 }
+
+async function loadRoadmapData(): Promise<void> {
+  isLoadingRoadmap.value = true
+  roadmapError.value = ''
+  try {
+    const [latest, quota] = await Promise.all([
+      getLatestAiRoadmapApi(),
+      getAiRoadmapQuotaApi(),
+    ])
+    roadmap.value = latest
+    roadmapQuota.value = quota
+    if (latest && (latest.daysPerWeek === 3 || latest.daysPerWeek === 4 || latest.daysPerWeek === 5)) {
+      selectedDaysPerWeek.value = latest.daysPerWeek
+    }
+    roadmapLoaded.value = true
+  } catch (err) {
+    roadmapError.value = resolveErrorMessage(
+      err,
+      'Không thể tải thông tin lộ trình AI. Vui lòng thử lại.',
+    )
+  } finally {
+    isLoadingRoadmap.value = false
+  }
+}
+
+async function handleGenerateRoadmap(): Promise<void> {
+  if (isGeneratingRoadmap.value) {
+    return
+  }
+  isGeneratingRoadmap.value = true
+  roadmapError.value = ''
+  roadmapFeedback.value = ''
+  try {
+    const created = await generateAiRoadmapApi(selectedDaysPerWeek.value)
+    roadmap.value = created
+    roadmapFeedback.value =
+      created.generatedSource === 'Gemini'
+        ? 'Đã tạo lộ trình AI mới thành công từ Gemini AI (đã hậu kiểm 100% bài tập an toàn).'
+        : 'Đã tạo lộ trình mẫu an toàn thành công (chế độ dự phòng khi Gemini chưa sẵn sàng hoặc đang bận).'
+    roadmapQuota.value = await getAiRoadmapQuotaApi()
+  } catch (err) {
+    roadmapError.value = resolveErrorMessage(
+      err,
+      'Không thể tạo lộ trình AI lúc này. Vui lòng thử lại sau.',
+    )
+  } finally {
+    isGeneratingRoadmap.value = false
+  }
+}
+
+watch(activeTab, (tab) => {
+  if (tab === 'ai-roadmap' && !roadmapLoaded.value && !isLoadingRoadmap.value) {
+    void loadRoadmapData()
+  }
+})
 
 watch(selectedDate, (nextDate) => {
   if (!nextDate) {
@@ -893,21 +986,288 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <!-- TAB 2: LỘ TRÌNH AI (Placeholder cho #19) -->
-    <UiCard v-else-if="activeTab === 'ai-roadmap'">
-      <div class="space-y-4 py-4 text-center">
-        <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700">
-          <Sparkles class="h-6 w-6" aria-hidden="true" />
+    <!-- TAB 2: LỘ TRÌNH AI (BR-01, BR-02, BR-05, BR-06, BR-37, TBD-04) -->
+    <div v-else-if="activeTab === 'ai-roadmap'" class="space-y-4">
+      <!-- Permanent fixed compliance banner (BR-37) -->
+      <div
+        class="space-y-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+        role="note"
+        aria-label="Thông báo tuân thủ AI và miễn trừ trách nhiệm y khoa"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <UiBadge variant="warning">
+            <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Nội dung tạo bởi AI</span>
+          </UiBadge>
+          <span class="text-xs font-bold uppercase tracking-wide text-amber-900">
+            Miễn trừ trách nhiệm y khoa
+          </span>
         </div>
-        <div class="space-y-1.5">
-          <h2 class="text-lg font-bold text-slate-900">Lộ trình AI cá nhân hóa</h2>
-          <p class="mx-auto max-w-md text-sm leading-relaxed text-slate-600">
-            Tính năng gợi ý lộ trình tập luyện &amp; dinh dưỡng theo tuần bằng AI (có rào chắn kiểm duyệt an toàn và không ghi đè giáo án PT) đang được hoàn thiện.
+        <p class="text-xs leading-relaxed text-amber-900">
+          {{ roadmap?.aiDisclosureVi ?? AI_DISCLOSURE_VI }}
+          {{ roadmap?.disclaimerVi ?? AI_MEDICAL_DISCLAIMER_VI }}
+        </p>
+        <p class="text-xs leading-relaxed text-amber-900">
+          {{ roadmap?.escalationHintVi ?? AI_ESCALATION_HINT_VI }}
+          <strong>Lộ trình AI chỉ mang tính tham khảo và không ghi đè giáo án PT (BR-05).</strong>
+        </p>
+        <div class="pt-1">
+          <UiButton as-child variant="outline" size="sm" class="border-amber-400 bg-white text-amber-950 hover:bg-amber-100">
+            <RouterLink to="/member/bookings">
+              <UserCheck class="h-4 w-4 text-amber-800" aria-hidden="true" />
+              <span>Chuyển sang PT / Hỗ trợ con người</span>
+            </RouterLink>
+          </UiButton>
+        </div>
+      </div>
+
+      <!-- Generator Controls -->
+      <UiCard>
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">Tạo lộ trình tập luyện &amp; dinh dưỡng AI</h2>
+              <p class="mt-0.5 text-xs text-slate-500">
+                Tự động loại trừ bài tập chấn thương &amp; máy bảo trì · Không gửi thông tin cá nhân (0% PII).
+              </p>
+            </div>
+            <UiBadge v-if="roadmapQuota" :variant="roadmapQuota.remainingToday > 0 ? 'success' : 'destructive'">
+              Còn {{ roadmapQuota.remainingToday }}/{{ roadmapQuota.dailyLimit }} lượt hôm nay
+            </UiBadge>
+          </div>
+        </template>
+
+        <div class="space-y-4">
+          <div class="space-y-2">
+            <span class="text-sm font-semibold text-slate-800">Số buổi tập mỗi tuần</span>
+            <div class="grid grid-cols-3 gap-2">
+              <button
+                v-for="days in ROADMAP_DAYS_OPTIONS"
+                :key="days"
+                type="button"
+                :disabled="isGeneratingRoadmap"
+                :class="[
+                  'min-h-12 cursor-pointer rounded-xl border px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+                  selectedDaysPerWeek === days
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
+                ]"
+                @click="selectedDaysPerWeek = days"
+              >
+                {{ days }} ngày/tuần
+              </button>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-2 sm:flex-row">
+            <UiButton
+              size="mobile"
+              class="flex-1"
+              :disabled="
+                isGeneratingRoadmap ||
+                isLoadingRoadmap ||
+                (roadmapQuota !== null && roadmapQuota.remainingToday <= 0)
+              "
+              @click="handleGenerateRoadmap"
+            >
+              <Loader2 v-if="isGeneratingRoadmap" class="h-4 w-4 animate-spin" aria-hidden="true" />
+              <Sparkles v-else class="h-4 w-4" aria-hidden="true" />
+              <span>{{ isGeneratingRoadmap ? 'Đang tạo lộ trình an toàn...' : 'Tạo lộ trình AI' }}</span>
+            </UiButton>
+            <UiButton
+              variant="outline"
+              size="mobile"
+              :disabled="isLoadingRoadmap || isGeneratingRoadmap"
+              @click="loadRoadmapData"
+            >
+              <RefreshCw :class="['h-4 w-4', isLoadingRoadmap ? 'animate-spin' : '']" aria-hidden="true" />
+              <span>Tải lại</span>
+            </UiButton>
+          </div>
+
+          <UiAlert v-if="roadmapQuota && roadmapQuota.remainingToday <= 0" variant="warning">
+            Bạn đã sử dụng hết {{ roadmapQuota.dailyLimit }} lượt tạo lộ trình AI hôm nay (TBD-04). Bạn vẫn có thể xem lại lộ trình đã lưu bên dưới hoặc quay lại vào ngày mai.
+          </UiAlert>
+        </div>
+      </UiCard>
+
+      <UiAlert v-if="roadmapError" variant="destructive" title="Lỗi lộ trình AI">
+        {{ roadmapError }}
+      </UiAlert>
+
+      <UiAlert v-if="roadmapFeedback" variant="success">
+        {{ roadmapFeedback }}
+      </UiAlert>
+
+      <!-- Loading state -->
+      <UiCard v-if="isLoadingRoadmap && !roadmap">
+        <div class="flex items-center justify-center gap-2 py-8 text-sm text-slate-600">
+          <Loader2 class="h-5 w-5 animate-spin text-emerald-600" aria-hidden="true" />
+          <span>Đang tải lộ trình AI gần nhất...</span>
+        </div>
+      </UiCard>
+
+      <!-- Empty state -->
+      <UiCard v-else-if="!roadmap">
+        <div class="space-y-2 py-6 text-center">
+          <Route class="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
+          <p class="text-sm font-semibold text-slate-800">Chưa có lộ trình AI nào được lưu</p>
+          <p class="mx-auto max-w-md text-xs leading-relaxed text-slate-500">
+            Chọn số buổi tập từ 3 đến 5 ngày/tuần rồi nhấn <strong>Tạo lộ trình AI</strong> để nhận gợi ý tham khảo phù hợp với chấn thương và thiết bị sẵn sàng tại phòng tập.
           </p>
         </div>
-        <UiBadge variant="secondary">Sắp ra mắt · M7</UiBadge>
-      </div>
-    </UiCard>
+      </UiCard>
+
+      <!-- Saved Roadmap View -->
+      <template v-else>
+        <UiCard>
+          <template #header>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-base font-bold text-slate-900">
+                  Lộ trình {{ roadmap.daysPerWeek }} buổi/tuần
+                </h3>
+                <p class="mt-0.5 text-xs text-slate-500">
+                  Tạo lúc {{ formatDateTimeVi(roadmap.createdAt) }}
+                </p>
+              </div>
+              <UiBadge :variant="roadmap.generatedSource === 'Gemini' ? 'success' : 'secondary'">
+                {{ roadmapSourceBadgeLabel }}
+              </UiBadge>
+            </div>
+          </template>
+
+          <div class="space-y-3">
+            <p class="text-sm leading-relaxed text-slate-700">
+              {{ roadmap.payload.summary }}
+            </p>
+
+            <!-- BR-06 Under-18 safeguard: hide Calo/Macro targets -->
+            <UiAlert
+              v-if="roadmap.isUnder18"
+              variant="warning"
+              title="Bảo vệ hội viên dưới 18 tuổi (BR-06)"
+            >
+              Hệ thống đã ẩn toàn bộ mục tiêu Calo và Macro khỏi lộ trình AI. Hãy tham khảo phụ huynh hoặc chuyên gia dinh dưỡng nhi khoa để được tư vấn phù hợp.
+            </UiAlert>
+
+            <!-- Adult macro summary -->
+            <div
+              v-else-if="hasRoadmapMacros"
+              class="grid grid-cols-2 gap-2 sm:grid-cols-4"
+            >
+              <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-center">
+                <p class="text-[11px] font-medium text-emerald-800">Mục tiêu Calo</p>
+                <p class="text-sm font-bold text-emerald-950">
+                  {{ formatInt(roadmap.payload.targetKcal ?? 0) }} kcal
+                </p>
+              </div>
+              <div class="rounded-xl border border-sky-200 bg-sky-50 p-2.5 text-center">
+                <p class="text-[11px] font-medium text-sky-800">Đạm (Protein)</p>
+                <p class="text-sm font-bold text-sky-950">
+                  {{ formatInt(roadmap.payload.proteinG ?? 0) }} g
+                </p>
+              </div>
+              <div class="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-center">
+                <p class="text-[11px] font-medium text-amber-800">Tinh bột (Carb)</p>
+                <p class="text-sm font-bold text-amber-950">
+                  {{ formatInt(roadmap.payload.carbG ?? 0) }} g
+                </p>
+              </div>
+              <div class="rounded-xl border border-violet-200 bg-violet-50 p-2.5 text-center">
+                <p class="text-[11px] font-medium text-violet-800">Chất béo (Fat)</p>
+                <p class="text-sm font-bold text-violet-950">
+                  {{ formatInt(roadmap.payload.fatG ?? 0) }} g
+                </p>
+              </div>
+            </div>
+
+            <UiAlert v-if="roadmap.droppedUnsafeExerciseCount > 0" variant="info" class="text-xs">
+              Rào chắn hậu kiểm an toàn đã tự động loại bỏ
+              <strong>{{ roadmap.droppedUnsafeExerciseCount }}</strong> bài tập không hợp lệ hoặc chống chỉ định với hồ sơ của bạn.
+            </UiAlert>
+          </div>
+        </UiCard>
+
+        <!-- Workout Days -->
+        <div class="space-y-3">
+          <h3 class="flex items-center gap-2 text-sm font-bold text-slate-900">
+            <Dumbbell class="h-4 w-4 text-emerald-600" aria-hidden="true" />
+            <span>Gợi ý lịch tập theo ngày ({{ roadmap.payload.workoutDays.length }} buổi)</span>
+          </h3>
+
+          <UiCard v-if="roadmap.payload.workoutDays.length === 0">
+            <p class="text-sm text-slate-600">
+              Chưa có bài tập khả dụng sau khi lọc theo chấn thương và trạng thái thiết bị. Vui lòng trao đổi trực tiếp với PT để được thiết kế buổi tập an toàn.
+            </p>
+          </UiCard>
+
+          <UiCard
+            v-for="day in roadmap.payload.workoutDays"
+            :key="day.dayIndex"
+          >
+            <template #header>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h4 class="text-sm font-bold text-slate-900">
+                  Ngày {{ day.dayIndex }} — {{ day.focus }}
+                </h4>
+                <UiBadge variant="outline">{{ day.exercises.length }} bài</UiBadge>
+              </div>
+            </template>
+
+            <ul class="divide-y divide-slate-100">
+              <li
+                v-for="ex in day.exercises"
+                :key="`${day.dayIndex}-${ex.exerciseId}`"
+                class="space-y-1 py-2.5 first:pt-0 last:pb-0"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <span class="text-sm font-semibold text-slate-900">{{ ex.exerciseName }}</span>
+                  <UiBadge variant="secondary">{{ ex.primaryMuscleLabel }}</UiBadge>
+                </div>
+                <p class="text-xs text-slate-600">
+                  <strong>{{ ex.sets }} hiệp × {{ ex.reps }} reps</strong> · Nghỉ {{ ex.restSeconds }} giây
+                </p>
+                <p v-if="ex.note" class="text-xs text-slate-500">{{ ex.note }}</p>
+              </li>
+            </ul>
+          </UiCard>
+        </div>
+
+        <!-- Meal Suggestions -->
+        <UiCard>
+          <template #header>
+            <h3 class="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <Utensils class="h-4 w-4 text-emerald-600" aria-hidden="true" />
+              <span>Gợi ý thực đơn trong ngày ({{ roadmap.payload.mealSuggestions.length }} món)</span>
+            </h3>
+          </template>
+
+          <p v-if="roadmap.payload.mealSuggestions.length === 0" class="text-sm text-slate-500">
+            Chưa có gợi ý món ăn trong lộ trình này.
+          </p>
+
+          <ul v-else class="divide-y divide-slate-100">
+            <li
+              v-for="(meal, idx) in roadmap.payload.mealSuggestions"
+              :key="`${meal.mealType}-${meal.foodId}-${idx}`"
+              class="space-y-1 py-2.5 first:pt-0 last:pb-0"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <UiBadge :variant="meal.mealType === 'Snack' ? 'warning' : 'secondary'">
+                  {{ meal.mealTypeLabel }}
+                </UiBadge>
+                <span class="text-sm font-semibold text-slate-900">{{ meal.foodName }}</span>
+              </div>
+              <p class="text-xs text-slate-600">
+                Khẩu phần: <strong>{{ formatDecimal(meal.servings) }} × {{ meal.servingUnit }}</strong>
+              </p>
+              <p v-if="meal.note" class="text-xs text-slate-500">{{ meal.note }}</p>
+            </li>
+          </ul>
+        </UiCard>
+      </template>
+    </div>
 
     <!-- TAB 3: TRỢ LÝ AI (Placeholder cho #20) -->
     <UiCard v-else>

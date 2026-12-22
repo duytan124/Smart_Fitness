@@ -41,6 +41,9 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<WorkoutSet> WorkoutSets => Set<WorkoutSet>();
     public DbSet<DailyNutritionTarget> DailyNutritionTargets => Set<DailyNutritionTarget>();
     public DbSet<DailyIntakeLog> DailyIntakeLogs => Set<DailyIntakeLog>();
+    public DbSet<AiApiKey> AiApiKeys => Set<AiApiKey>();
+    public DbSet<AiRoadmap> AiRoadmaps => Set<AiRoadmap>();
+    public DbSet<AiRoadmapUsage> AiRoadmapUsages => Set<AiRoadmapUsage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -2412,6 +2415,170 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
                 .WithMany()
                 .HasForeignKey(x => x.FoodItemId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AiApiKey>(entity =>
+        {
+            entity.ToTable("ai_api_keys", table =>
+            {
+                table.HasCheckConstraint("ck_ai_api_keys_failure_count_non_negative", "failure_count >= 0");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.Provider)
+                .HasColumnName("provider")
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.Label)
+                .HasColumnName("label")
+                .HasMaxLength(100)
+                .IsRequired();
+
+            entity.Property(x => x.KeyCiphertext)
+                .HasColumnName("key_ciphertext")
+                .IsRequired();
+
+            entity.Property(x => x.KeyIv)
+                .HasColumnName("key_iv")
+                .HasMaxLength(64)
+                .IsRequired();
+
+            entity.Property(x => x.KeyHint)
+                .HasColumnName("key_hint")
+                .HasMaxLength(16)
+                .IsRequired();
+
+            entity.Property(x => x.Status)
+                .HasColumnName("status")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.CooldownUntil)
+                .HasColumnName("cooldown_until");
+
+            entity.Property(x => x.LastUsedAt)
+                .HasColumnName("last_used_at");
+
+            entity.Property(x => x.FailureCount)
+                .HasColumnName("failure_count")
+                .HasDefaultValue(0)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.Property(x => x.UpdatedAt)
+                .HasColumnName("updated_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.Provider, x.Status, x.LastUsedAt })
+                .HasDatabaseName("ix_ai_api_keys_provider_status_last_used_at");
+        });
+
+        modelBuilder.Entity<AiRoadmap>(entity =>
+        {
+            entity.ToTable("ai_roadmaps", table =>
+            {
+                table.HasCheckConstraint("ck_ai_roadmaps_days_range", "days_per_week >= 3 AND days_per_week <= 5");
+                table.HasCheckConstraint("ck_ai_roadmaps_dropped_count_non_negative", "dropped_unsafe_exercise_count >= 0");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.GeneratedSource)
+                .HasColumnName("generated_source")
+                .HasConversion<string>()
+                .HasMaxLength(32)
+                .IsRequired();
+
+            entity.Property(x => x.IsUnder18)
+                .HasColumnName("is_under_18")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.DaysPerWeek)
+                .HasColumnName("days_per_week")
+                .HasDefaultValue(3)
+                .IsRequired();
+
+            entity.Property(x => x.PayloadJson)
+                .HasColumnName("payload_json")
+                .HasColumnType("jsonb")
+                .HasDefaultValue("{}")
+                .IsRequired();
+
+            entity.Property(x => x.DisclaimerVi)
+                .HasColumnName("disclaimer_vi")
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.Property(x => x.AiDisclosureVi)
+                .HasColumnName("ai_disclosure_vi")
+                .HasMaxLength(300)
+                .IsRequired();
+
+            entity.Property(x => x.EscalationHintVi)
+                .HasColumnName("escalation_hint_vi")
+                .HasMaxLength(500)
+                .IsRequired();
+
+            entity.Property(x => x.DroppedUnsafeExerciseCount)
+                .HasColumnName("dropped_unsafe_exercise_count")
+                .HasDefaultValue(0)
+                .IsRequired();
+
+            entity.Property(x => x.CreatedAt)
+                .HasColumnName("created_at")
+                .IsRequired();
+
+            entity.HasIndex(x => new { x.MemberId, x.CreatedAt })
+                .IsDescending(false, true)
+                .HasDatabaseName("ix_ai_roadmaps_member_id_created_at");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AiRoadmapUsage>(entity =>
+        {
+            entity.ToTable("ai_roadmap_usage", table =>
+            {
+                table.HasCheckConstraint("ck_ai_roadmap_usage_count_non_negative", "count >= 0");
+            });
+
+            entity.HasKey(x => new { x.MemberId, x.UsageDate });
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id");
+
+            entity.Property(x => x.UsageDate)
+                .HasColumnName("usage_date");
+
+            entity.Property(x => x.Count)
+                .HasColumnName("count")
+                .HasDefaultValue(0)
+                .IsRequired();
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

@@ -15,6 +15,12 @@ from app.extract import (
     MAX_FILE_BYTES,
     extract_workout_items_from_bytes,
 )
+from app.roadmap import (
+    RoadmapRequest,
+    RoadmapResponse,
+    RoadmapUpstreamError,
+    generate_roadmap_with_gemini,
+)
 
 MAX_BASE64_LENGTH = ((MAX_FILE_BYTES + 2) // 3) * 4 + 1024
 
@@ -135,3 +141,24 @@ def extract_workout_plan(
         )
 
     return result
+
+
+@app.post("/ai/roadmap", response_model=RoadmapResponse)
+def generate_ai_roadmap(
+    payload: RoadmapRequest,
+    x_internal_key: str | None = Header(default=None, alias="X-Internal-Key"),
+):
+    auth_error = _verify_internal_key(x_internal_key)
+    if auth_error is not None:
+        return auth_error
+
+    try:
+        return generate_roadmap_with_gemini(payload)
+    except RoadmapUpstreamError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "code": exc.code,
+                "message": exc.message,
+            },
+        )
