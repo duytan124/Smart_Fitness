@@ -253,3 +253,55 @@ export async function getLatestAiRoadmapApi(): Promise<AiRoadmapDto | null> {
 export function getAiRoadmapQuotaApi(): Promise<AiRoadmapQuotaDto> {
   return apiGet<AiRoadmapQuotaDto>('/api/v1/ai/roadmap/quota')
 }
+
+export type AiChatSender = 'User' | 'Assistant'
+export type AiChatTier = 'Public' | 'Full'
+
+export interface AiChatMessageDto {
+  id: number
+  sender: AiChatSender | string
+  content: string
+  isFallback: boolean
+  isMedicalRefusal: boolean
+  visibilityTier: AiChatTier | string
+  createdAt: string
+}
+
+export interface AiChatHistoryDto {
+  items: AiChatMessageDto[]
+  hasMore: boolean
+  nextBeforeId: number | null
+  tier: AiChatTier | string
+  tierLabel: string
+}
+
+export interface AiChatReplyDto {
+  userMessage: AiChatMessageDto
+  assistantMessage: AiChatMessageDto
+  tier: AiChatTier | string
+  tierLabel: string
+  disclaimerVi: string
+  aiDisclosureVi: string
+  escalationHintVi: string
+  matchedDocTitles: string[]
+  fromCache: boolean
+}
+
+export function listAiChatMessagesApi(params?: {
+  beforeId?: number | null
+  limit?: number
+}): Promise<AiChatHistoryDto> {
+  const query = new URLSearchParams()
+  if (typeof params?.beforeId === 'number' && params.beforeId > 0) {
+    query.set('beforeId', String(params.beforeId))
+  }
+  if (typeof params?.limit === 'number' && params.limit > 0) {
+    query.set('limit', String(params.limit))
+  }
+  const suffix = query.toString()
+  return apiGet<AiChatHistoryDto>(`/api/v1/ai/chat/messages${suffix ? `?${suffix}` : ''}`)
+}
+
+export function sendAiChatMessageApi(question: string): Promise<AiChatReplyDto> {
+  return apiPost<AiChatReplyDto>('/api/v1/ai/chat', { question })
+}

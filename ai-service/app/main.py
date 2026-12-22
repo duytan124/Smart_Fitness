@@ -10,6 +10,12 @@ from fastapi import FastAPI, Header
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from app.chat_rag import (
+    ChatRagRequest,
+    ChatRagResponse,
+    ChatUpstreamError,
+    answer_chat_rag,
+)
 from app.extract import (
     ALLOWED_EXTENSIONS,
     MAX_FILE_BYTES,
@@ -155,6 +161,27 @@ def generate_ai_roadmap(
     try:
         return generate_roadmap_with_gemini(payload)
     except RoadmapUpstreamError as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={
+                "code": exc.code,
+                "message": exc.message,
+            },
+        )
+
+
+@app.post("/ai/chat", response_model=ChatRagResponse)
+def chat_rag(
+    payload: ChatRagRequest,
+    x_internal_key: str | None = Header(default=None, alias="X-Internal-Key"),
+):
+    auth_error = _verify_internal_key(x_internal_key)
+    if auth_error is not None:
+        return auth_error
+
+    try:
+        return answer_chat_rag(payload)
+    except ChatUpstreamError as exc:
         return JSONResponse(
             status_code=exc.status_code,
             content={
