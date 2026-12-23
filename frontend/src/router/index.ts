@@ -34,6 +34,13 @@ const PtWorkoutPlansView = () => import('@/modules/m6-workout/PtWorkoutPlansView
 const DirectChatView = () => import('@/modules/m7-ai/DirectChatView.vue')
 const MemberNutritionView = () => import('@/modules/m7-ai/MemberNutritionView.vue')
 const AdminDashboardView = () => import('@/modules/m8-admin/AdminDashboardView.vue')
+const MemberTodayView = () => import('@/modules/member-pwa/MemberTodayView.vue')
+const MemberScheduleView = () => import('@/modules/member-pwa/MemberScheduleView.vue')
+const MemberToolsView = () => import('@/modules/member-pwa/MemberToolsView.vue')
+const MemberMealPlanView = () => import('@/modules/member-pwa/MemberMealPlanView.vue')
+const MemberMeView = () => import('@/modules/member-pwa/MemberMeView.vue')
+const MemberExerciseLibraryView = () =>
+  import('@/modules/member-pwa/MemberExerciseLibraryView.vue')
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -328,23 +335,45 @@ const routes: RouteRecordRaw[] = [
       {
         path: '',
         name: 'member-home',
-        component: RoleDashboardPlaceholderView,
+        component: MemberTodayView,
         meta: {
-          title: 'Trang chủ',
+          title: 'Hôm nay',
           roleLabel: 'Hội viên (Member)',
           description:
-            'Hiển thị gói tập hiện tại, chuỗi ngày tập (Streak), lịch PT sắp tới và lối tắt buổi tập hôm nay.',
+            'Buổi tập hôm nay, lịch tuần, tóm tắt dinh dưỡng, chuỗi ngày tập (Streak) và giãn cơ nhanh.',
         },
       },
       {
         path: 'workouts',
         name: 'member-workouts',
-        component: MemberWorkoutPlayerView,
+        component: MemberScheduleView,
         meta: {
           title: 'Lịch tập',
           roleLabel: 'Hội viên (Member)',
           description:
-            'Buổi tập tương tác, đồng hồ nghỉ giữa hiệp và lưu tạm hiệp tập/tạ ngoại tuyến bằng IndexedDB (M6).',
+            'Lịch tập theo tuần, đổi bài an toàn, đồng hồ nghỉ thời gian thực và lưu hiệp tập ngoại tuyến IndexedDB.',
+        },
+      },
+      {
+        path: 'tools',
+        name: 'member-tools',
+        component: MemberToolsView,
+        meta: {
+          title: 'Công cụ',
+          roleLabel: 'Hội viên (Member)',
+          description:
+            'Thư viện bài tập, giãn cơ, Timer/Tabata, đếm tempo, 1RM, TDEE/BMI và kết nối Strava Web OAuth.',
+        },
+      },
+      {
+        path: 'exercises',
+        name: 'member-exercises',
+        component: MemberExerciseLibraryView,
+        meta: {
+          title: 'Thư viện bài tập',
+          roleLabel: 'Hội viên (Member)',
+          description:
+            'Tra cứu thư viện bài tập với bộ lọc Chỉ bài tôi làm được (tránh chấn thương & máy bảo trì).',
         },
       },
       {
@@ -360,23 +389,56 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'nutrition',
         name: 'member-nutrition',
-        component: MemberNutritionView,
+        component: MemberMealPlanView,
         meta: {
-          title: 'AI/Dinh dưỡng',
+          title: 'Thực đơn',
           roleLabel: 'Hội viên (Member)',
           description:
-            'Định mức dinh dưỡng hàng ngày, nhật ký ăn uống, lộ trình AI và trợ lý hỏi đáp (M7).',
+            'Định mức Calo/Macro, chụp bữa ăn có nén ảnh, theo dõi nước uống và Nhắc uống Web Push từ máy chủ.',
+        },
+      },
+      {
+        path: 'ai-nutrition',
+        name: 'member-ai-nutrition',
+        component: MemberNutritionView,
+        meta: {
+          title: 'Trợ lý AI & Lộ trình',
+          roleLabel: 'Hội viên (Member)',
+          description:
+            'Lộ trình gợi ý AI, trợ lý hỏi đáp RAG phân tầng và chi tiết nhật ký dinh dưỡng (M7).',
         },
       },
       {
         path: 'profile',
         name: 'member-profile',
-        component: MemberProfileView,
+        component: MemberMeView,
         meta: {
-          title: 'Hồ sơ',
+          title: 'Tiến độ & Hồ sơ',
           roleLabel: 'Hội viên (Member)',
           description:
-            'Quản lý thông tin cá nhân, chỉ số thể trạng, chấn thương, gói tập và hóa đơn (M1/M2).',
+            'Tổng buổi, khối lượng 8 tuần, chuỗi tập, kỷ lục cá nhân, báo cáo PDF và cài đặt PWA.',
+        },
+      },
+      {
+        path: 'account',
+        name: 'member-account',
+        component: MemberProfileView,
+        meta: {
+          title: 'Chỉ số & Chấn thương',
+          roleLabel: 'Hội viên (Member)',
+          description:
+            'Quản lý thông tin cá nhân, chỉ số thể trạng và danh sách chấn thương (M1).',
+        },
+      },
+      {
+        path: 'workout-player',
+        name: 'member-workout-player',
+        component: MemberWorkoutPlayerView,
+        meta: {
+          title: 'Trình tập chi tiết',
+          roleLabel: 'Hội viên (Member)',
+          description:
+            'Trình tập mở rộng và xử lý xung đột đồng bộ ngoại tuyến IndexedDB (M6).',
         },
       },
       {

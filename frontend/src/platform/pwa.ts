@@ -19,10 +19,19 @@ export const SW_STATUS = {
 
 export type SwStatus = (typeof SW_STATUS)[keyof typeof SW_STATUS]
 
+export type ContextualInstallReason = 'first-workout' | 'reminder-enabled' | 'manual'
+
+const INSTALL_DISMISSED_KEY = 'sf_pwa_install_dismissed_v1'
+const FIRST_WORKOUT_PROMPTED_KEY = 'sf_pwa_first_workout_prompted_v1'
+
 const deferredPrompt = ref<BeforeInstallPromptEvent | null>(null)
 const standaloneState = ref<boolean>(false)
 const swStatusState = ref<SwStatus>(SW_STATUS.Idle)
 const swErrorState = ref<string | null>(null)
+
+const installSheetOpenState = ref<boolean>(false)
+const installReasonState = ref<ContextualInstallReason>('manual')
+
 let listenersInitialized = false
 
 export const canInstallAndroid = computed<boolean>(
@@ -30,6 +39,8 @@ export const canInstallAndroid = computed<boolean>(
 )
 export const swStatus = readonly(swStatusState)
 export const swError = readonly(swErrorState)
+export const installSheetOpen = readonly(installSheetOpenState)
+export const installSheetReason = readonly(installReasonState)
 
 /**
  * Kiểm tra ứng dụng đang chạy ở chế độ cài đặt độc lập (Standalone / Home Screen).
@@ -44,28 +55,33 @@ export function isStandalone(): boolean {
 }
 
 /**
- * Phát hiện trình duyệt Safari trên iOS/iPadOS (không hỗ trợ beforeinstallprompt).
+ * Phát hiện trình duyệt trên iPhone/iPad (hướng dẫn Chia sẻ > Thêm vào Màn hình chính).
  */
+export function isIosDevice(): boolean {
+  if (typeof window === 'undefined') {
+    return false
+  }
+  const ua = window.navigator.userAgent
+  return (
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1)
+  )
+}
+
 export function isIosSafari(): boolean {
   if (typeof window === 'undefined') {
     return false
   }
   const ua = window.navigator.userAgent
-  const isIosDevice =
-    /iPad|iPhone|iPod/i.test(ua) ||
-    (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1)
   const isWebKit = /WebKit/i.test(ua)
   const isOtherIosBrowser = /CriOS|FxiOS|OPiOS|EdgiOS/i.test(ua)
-  return isIosDevice && isWebKit && !isOtherIosBrowser
+  return isIosDevice() && isWebKit && !isOtherIosBrowser
 }
 
 export function isServiceWorkerSupported(): boolean {
   return typeof navigator !== 'undefined' && 'serviceWorker' in navigator
 }
 
-/**
- * Khởi tạo lắng nghe sự kiện cài đặt PWA trên Android/Chromium và trạng thái standalone.
- */
 export function initPwaListeners(): void {
   if (typeof window === 'undefined' || listenersInitialized) {
     return
@@ -81,6 +97,7 @@ export function initPwaListeners(): void {
   window.addEventListener('appinstalled', () => {
     deferredPrompt.value = null
     standaloneState.value = true
+    installSheetOpenState.value = false
   })
 
   const mediaQuery = window.matchMedia?.('(display-mode: standalone)')
@@ -89,9 +106,6 @@ export function initPwaListeners(): void {
   })
 }
 
-/**
- * Kích hoạt hộp thoại cài đặt PWA 1 chạm trên Android/Chromium.
- */
 export async function promptInstallAndroid(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
   const promptEvent = deferredPrompt.value
   if (!promptEvent) {
@@ -101,13 +115,47 @@ export async function promptInstallAndroid(): Promise<'accepted' | 'dismissed' |
   const choice = await promptEvent.userChoice
   if (choice.outcome === 'accepted') {
     deferredPrompt.value = null
+    installSheetOpenState.value = false
   }
   return choice.outcome
 }
 
 /**
- * Đăng ký Service Worker tại /sw.js (chỉ nên gọi ở production hoặc khi phục vụ qua HTTPS/localhost).
+ * CHỈ mời cài đặt PWA đúng ngữ cảnh:
+ * 1) Ngay sau khi hoàn thành buổi tập đầu tiên ('first-workout')
+ * 2) Khi người dùng bấm bật nhắc nhở ('reminder-enabled')
+ * 3) Hoặc khi người dùng chủ động mở từ Cài đặt ('manual')
  */
+export function requestContextualInstallPrompt(reason: ContextualInstallReason): boolean {
+  standaloneState.value = isStandalone()
+  if (standaloneState.value) {
+    return false
+  }
+
+  if (reason !== 'manual' && typeof localStorage !== 'undefined') {
+    if (localStorage.getItem(INSTALL_DISMISSED_KEY) === '1') {
+      return false
+    }
+    if (reason === 'first-workout') {
+      if (localStorage.getItem(FIRST_WORKOUT_PROMPTED_KEY) === '1') {
+        return false
+      }
+      localStorage.setItem(FIRST_WORKOUT_PROMPTED_KEY, '1')
+    }
+  }
+
+  installReasonState.value = reason
+  installSheetOpenState.value = true
+  return true
+}
+
+export function closeContextualInstallPrompt(markDismissed = false): void {
+  installSheetOpenState.value = false
+  if (markDismissed && typeof localStorage !== 'undefined') {
+    localStorage.setItem(INSTALL_DISMISSED_KEY, '1')
+  }
+}
+
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (!isServiceWorkerSupported()) {
     swStatusState.value = SW_STATUS.Unsupported

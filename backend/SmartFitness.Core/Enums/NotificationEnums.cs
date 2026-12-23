@@ -6,6 +6,7 @@ public enum NotificationType
     SubscriptionExpiring,
     Retention,
     BookingUpdate,
+    WaterReminder,
     System
 }
 
@@ -18,6 +19,7 @@ public static class NotificationTypeLabels
             [NotificationType.SubscriptionExpiring] = "Gói tập sắp hết hạn",
             [NotificationType.Retention] = "Chăm sóc hội viên",
             [NotificationType.BookingUpdate] = "Cập nhật lịch hẹn",
+            [NotificationType.WaterReminder] = "Nhắc uống nước",
             [NotificationType.System] = "Hệ thống"
         };
 

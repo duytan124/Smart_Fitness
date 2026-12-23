@@ -33,7 +33,7 @@ function toastIcon(kind: ToastKind) {
 </script>
 
 <template>
-  <div class="min-h-svh bg-slate-50 text-slate-900">
+  <div class="min-h-dvh bg-slate-50 text-slate-900">
     <!-- Global Offline Banner -->
     <div
       v-if="appStore.isOffline"

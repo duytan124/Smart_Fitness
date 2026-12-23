@@ -26,6 +26,9 @@
 @layer base {
   html {
     font-family: var(--font-sans);
+    font-size: 100%;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
     background-color: var(--color-background);
     color: var(--color-foreground);
     -webkit-tap-highlight-color: transparent;
@@ -33,7 +36,7 @@
 
   body {
     margin: 0;
-    min-height: 100svh;
+    min-height: 100dvh;
     background-color: var(--color-background);
     color: var(--color-foreground);
   }
@@ -45,4 +48,36 @@
   textarea {
     outline-color: var(--color-primary);
   }
+
+  /* Chặn iOS Safari tự phóng to khi chạm vào ô nhập liệu (bắt buộc >= 16px / 1rem) */
+  @media (max-width: 48rem) {
+    input,
+    select,
+    textarea {
+      font-size: max(1rem, 16px);
+    }
+  }
+}
+
+/* Không gian giao diện PWA Hội viên (Dark Neon-Lime theo thiết kế chuẩn) */
+.sf-member-pwa {
+  --sf-bg: #0b0e11;
+  --sf-card: #14181e;
+  --sf-card-elevated: #1a2028;
+  --sf-border: rgba(255, 255, 255, 0.08);
+  --sf-lime: #c8f135;
+  --sf-lime-hover: #d5f94e;
+  --sf-lime-text: #0b0e11;
+  min-height: 100dvh;
+  background-color: #0b0e11;
+  background-image:
+    radial-gradient(circle at 88% 6%, rgba(200, 241, 53, 0.11), transparent 38%),
+    radial-gradient(circle at 12% 48%, rgba(200, 241, 53, 0.05), transparent 44%);
+  color: #f4f7f5;
+}
+
+.sf-member-pwa input,
+.sf-member-pwa select,
+.sf-member-pwa textarea {
+  font-size: max(1rem, 16px);
 }
