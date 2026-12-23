@@ -720,7 +720,7 @@ namespace SmartFitness.Infra.Migrations
 
                     b.ToTable("daily_water_logs", null, t =>
                         {
-                            t.HasCheckConstraint("ck_daily_water_logs_amount_ml", "amount_ml >= 50 AND amount_ml <= 2000");
+                            t.HasCheckConstraint("ck_daily_water_logs_amount_ml", "amount_ml >= 10 AND amount_ml <= 2000");
                         });
                 });
 
@@ -1074,6 +1074,11 @@ namespace SmartFitness.Infra.Migrations
                         .HasPrecision(7, 2)
                         .HasColumnType("numeric(7,2)")
                         .HasColumnName("fat_g");
+
+                    b.Property<string>("ImageUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("image_url");
 
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()

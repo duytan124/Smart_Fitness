@@ -324,6 +324,11 @@ public class ExerciseLibraryAndSeedTests
         var foods = await db.FoodItems.ToListAsync();
         Assert.Equal(24, foods.Count);
         Assert.Equal(24, foods.Select(f => f.Code).Distinct().Count());
+        Assert.All(foods, f =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(f.Name));
+            Assert.Equal(CoreCatalogSeeder.GetDefaultFoodImageUrl(f.Code), f.ImageUrl);
+        });
     }
 
     [Fact]

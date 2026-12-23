@@ -127,6 +127,47 @@ export function resolveExerciseThumbnailUrl(
   return null
 }
 
+export const SEEDED_FOOD_CODES: ReadonlySet<string> = new Set([
+  'FOOD-PHO-BO-TAI',
+  'FOOD-BANH-MI-TRUNG',
+  'FOOD-BUN-GA-NUONG',
+  'FOOD-CHAO-YEN-MACH-GA',
+  'FOOD-YEN-MACH',
+  'FOOD-TRUNG-GA-LUOC',
+  'FOOD-COM-TRANG',
+  'FOOD-COM-GAO-LUT',
+  'FOOD-UC-GA-LUOC',
+  'FOOD-BO-XAO-BONG-CAI',
+  'FOOD-CA-BASA-NUONG',
+  'FOOD-CA-HOI-AP-CHAO',
+  'FOOD-TOM-HAP',
+  'FOOD-DAU-HU-NON',
+  'FOOD-RAU-CU-LUOC',
+  'FOOD-WHEY-PROTEIN',
+  'FOOD-KHOAI-LANG-LUOC',
+  'FOOD-CHUOI-CHIN',
+  'FOOD-SUA-DAU-NANH',
+  'FOOD-SUA-CHUA-HY-LAP',
+  'FOOD-BO-MIENG-TUOI',
+  'FOOD-TAO-XANH',
+  'FOOD-HAT-DIEU',
+  'FOOD-HANH-NHAN',
+])
+
+export function resolveFoodImageUrl(
+  code: string | null | undefined,
+  imageUrl?: string | null,
+): string | null {
+  if (imageUrl && imageUrl.trim().length > 0) {
+    return imageUrl.trim()
+  }
+  const normalized = code?.trim().toUpperCase()
+  if (normalized && SEEDED_FOOD_CODES.has(normalized)) {
+    return `/images/foods/${normalized.toLowerCase()}.jpg`
+  }
+  return null
+}
+
 export interface ExerciseContraindicationDto {
   code: string
   labelVi: string
@@ -206,6 +247,7 @@ export interface FoodItemDto {
   isSnackAllowed: boolean
   isActive: boolean
   createdAt: string
+  imageUrl?: string | null
 }
 
 export interface ListExercisesParams {

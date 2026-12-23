@@ -27,7 +27,11 @@ import { RouterLink } from 'vue-router'
 import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from '@/components/ui'
 import { formatDateTimeVi, formatDateVi, formatTimeVi } from '@/platform/format'
 import { ApiError } from '@/services/api'
-import { listFoodItemsApi, type FoodItemDto } from '@/services/exerciseApi'
+import {
+  listFoodItemsApi,
+  resolveFoodImageUrl,
+  type FoodItemDto,
+} from '@/services/exerciseApi'
 import {
   AI_DISCLOSURE_VI,
   AI_ESCALATION_HINT_VI,
@@ -1031,18 +1035,28 @@ onBeforeUnmount(() => {
             <!-- Estimated Macro Preview -->
             <div
               v-if="estimatedPreview && selectedFood"
-              class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700"
+              class="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700"
             >
-              <p class="font-semibold text-slate-900">
-                Ước tính cho {{ servingsInput }} × {{ selectedFood.servingUnit }}:
-                {{ formatDecimal(estimatedPreview.kcal) }} kcal
-              </p>
-              <p class="mt-0.5 text-slate-600">
-                Đạm: {{ formatDecimal(estimatedPreview.proteinG) }} g ·
-                Tinh bột: {{ formatDecimal(estimatedPreview.carbG) }} g ·
-                Béo: {{ formatDecimal(estimatedPreview.fatG) }} g
-                <span class="ml-1 text-slate-400">(máy chủ sẽ tính toán chính thức)</span>
-              </p>
+              <img
+                v-if="resolveFoodImageUrl(selectedFood.code, selectedFood.imageUrl)"
+                :src="resolveFoodImageUrl(selectedFood.code, selectedFood.imageUrl)!"
+                :alt="selectedFood.name"
+                loading="lazy"
+                decoding="async"
+                class="h-12 w-12 shrink-0 rounded-xl border border-slate-200 object-cover"
+              />
+              <div class="min-w-0">
+                <p class="font-semibold text-slate-900">
+                  Ước tính cho {{ servingsInput }} × {{ selectedFood.servingUnit }}:
+                  {{ formatDecimal(estimatedPreview.kcal) }} kcal
+                </p>
+                <p class="mt-0.5 text-slate-600">
+                  Đạm: {{ formatDecimal(estimatedPreview.proteinG) }} g ·
+                  Tinh bột: {{ formatDecimal(estimatedPreview.carbG) }} g ·
+                  Béo: {{ formatDecimal(estimatedPreview.fatG) }} g
+                  <span class="ml-1 text-slate-400">(máy chủ sẽ tính toán chính thức)</span>
+                </p>
+              </div>
             </div>
 
             <UiAlert v-if="intakeError" variant="destructive">
@@ -1093,23 +1107,33 @@ onBeforeUnmount(() => {
               :key="log.id"
               class="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
             >
-              <div class="min-w-0 flex-1 space-y-1">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <UiBadge :variant="log.mealType === 'Snack' ? 'warning' : 'secondary'">
-                    {{ log.mealTypeLabel }}
-                  </UiBadge>
-                  <span class="truncate text-sm font-semibold text-slate-900">
-                    {{ log.foodName }}
-                  </span>
+              <div class="flex min-w-0 flex-1 items-start gap-3">
+                <img
+                  v-if="resolveFoodImageUrl(log.foodCode, log.foodImageUrl)"
+                  :src="resolveFoodImageUrl(log.foodCode, log.foodImageUrl)!"
+                  :alt="log.foodName"
+                  loading="lazy"
+                  decoding="async"
+                  class="h-12 w-12 shrink-0 rounded-xl border border-slate-200 object-cover"
+                />
+                <div class="min-w-0 flex-1 space-y-1">
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <UiBadge :variant="log.mealType === 'Snack' ? 'warning' : 'secondary'">
+                      {{ log.mealTypeLabel }}
+                    </UiBadge>
+                    <span class="truncate text-sm font-semibold text-slate-900">
+                      {{ log.foodName }}
+                    </span>
+                  </div>
+                  <p class="text-xs text-slate-600">
+                    {{ formatDecimal(log.servings) }} × {{ log.servingUnit }} ·
+                    <span class="font-semibold text-slate-800">{{ formatDecimal(log.kcal) }} kcal</span>
+                    · Đạm {{ formatDecimal(log.proteinG) }}g · Carb {{ formatDecimal(log.carbG) }}g · Béo {{ formatDecimal(log.fatG) }}g
+                  </p>
+                  <p class="text-[11px] text-slate-400">
+                    Ghi lúc {{ formatTimeVi(log.loggedAt) }}
+                  </p>
                 </div>
-                <p class="text-xs text-slate-600">
-                  {{ formatDecimal(log.servings) }} × {{ log.servingUnit }} ·
-                  <span class="font-semibold text-slate-800">{{ formatDecimal(log.kcal) }} kcal</span>
-                  · Đạm {{ formatDecimal(log.proteinG) }}g · Carb {{ formatDecimal(log.carbG) }}g · Béo {{ formatDecimal(log.fatG) }}g
-                </p>
-                <p class="text-[11px] text-slate-400">
-                  Ghi lúc {{ formatTimeVi(log.loggedAt) }}
-                </p>
               </div>
               <UiButton
                 variant="ghost"
