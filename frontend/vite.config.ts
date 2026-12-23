@@ -57,7 +57,7 @@ export default defineConfig({
             options: {
               cacheName: 'smart-fitness-ondemand-media-v1',
               expiration: {
-                maxEntries: 60,
+                maxEntries: 90,
                 maxAgeSeconds: 60 * 60 * 24 * 30,
               },
             },

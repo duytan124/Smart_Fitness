@@ -53,6 +53,80 @@ export const EXERCISE_DIFFICULTY_OPTIONS = [
 
 export const MAX_EXERCISE_VIDEO_BYTES = 15 * 1024 * 1024
 
+export const SEEDED_EXERCISE_CODES: ReadonlySet<string> = new Set([
+  // Chân (6)
+  'EX-BB-SQUAT',
+  'EX-FRONT-SQUAT',
+  'EX-LEG-PRESS',
+  'EX-SMITH-LUNGE',
+  'EX-LEG-CURL',
+  'EX-RDL-DB',
+  // Ngực (5)
+  'EX-BB-BENCH',
+  'EX-DB-INCLINE',
+  'EX-PEC-FLY',
+  'EX-CABLE-FLY',
+  'EX-PUSHUP',
+  // Lưng (5)
+  'EX-LAT-PULLDOWN',
+  'EX-SEATED-ROW',
+  'EX-CONV-DEADLIFT',
+  'EX-DB-ROW',
+  'EX-SUPERMAN',
+  // Vai (4)
+  'EX-MACHINE-OHP',
+  'EX-BB-OHP',
+  'EX-DB-LATERAL',
+  'EX-CABLE-FACEPULL',
+  // Tay (4)
+  'EX-DB-CURL',
+  'EX-CABLE-PUSHDOWN',
+  'EX-HAMMER-CURL',
+  'EX-SMITH-CLOSE-GRIP',
+  // Core (4)
+  'EX-PLANK',
+  'EX-CABLE-CRUNCH',
+  'EX-DEAD-BUG',
+  'EX-SIDE-PLANK',
+  // Cardio (4)
+  'EX-TREAD-WALK',
+  'EX-TREAD-HIIT',
+  'EX-BIKE-ENDURANCE',
+  'EX-OLDMILL-JOG',
+  // Toàn thân (3)
+  'EX-BURPEE',
+  'EX-BW-SQUAT-HOLD',
+  'EX-GOOD-MORNING',
+])
+
+export function resolveExerciseVideoUrl(
+  code: string | null | undefined,
+  videoUrl: string | null | undefined,
+): string | null {
+  if (videoUrl && videoUrl.trim().length > 0) {
+    return videoUrl.trim()
+  }
+  const normalized = code?.trim().toUpperCase()
+  if (normalized && SEEDED_EXERCISE_CODES.has(normalized)) {
+    return `/videos/exercises/${normalized.toLowerCase()}.mp4`
+  }
+  return null
+}
+
+export function resolveExerciseThumbnailUrl(
+  code: string | null | undefined,
+  thumbnailUrl: string | null | undefined,
+): string | null {
+  if (thumbnailUrl && thumbnailUrl.trim().length > 0) {
+    return thumbnailUrl.trim()
+  }
+  const normalized = code?.trim().toUpperCase()
+  if (normalized && SEEDED_EXERCISE_CODES.has(normalized)) {
+    return `/videos/exercises/${normalized.toLowerCase()}.jpg`
+  }
+  return null
+}
+
 export interface ExerciseContraindicationDto {
   code: string
   labelVi: string

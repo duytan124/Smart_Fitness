@@ -218,6 +218,12 @@ public static class CoreCatalogSeeder
         new("FOOD-BO-MIENG-TUOI", "Bơ sáp tươi (không đường)", "100g", 160m, 2.0m, 8.5m, 14.7m, ["breakfast", "snack"], true)
     ];
 
+    public static string GetDefaultVideoUrl(string code) =>
+        $"/videos/exercises/{code.Trim().ToLowerInvariant()}.mp4";
+
+    public static string GetDefaultThumbnailUrl(string code) =>
+        $"/videos/exercises/{code.Trim().ToLowerInvariant()}.jpg";
+
     public static async Task SeedAsync(
         IServiceProvider serviceProvider,
         ILogger? logger = null,
@@ -268,18 +274,32 @@ public static class CoreCatalogSeeder
             await dbContext.SaveChangesAsync(ct);
         }
 
-        // 2. Seed 35 Exercise + Contraindications (idempotent theo Code)
-        var existingExerciseCodes = await dbContext.Exercises
-            .AsNoTracking()
-            .Select(e => e.Code)
-            .ToListAsync(ct);
-        var exerciseCodeSet = new HashSet<string>(existingExerciseCodes, StringComparer.OrdinalIgnoreCase);
+        // 2. Seed 35 Exercise + Contraindications (idempotent theo Code; backfill media mặc định nếu đang NULL)
+        var existingExercises = await dbContext.Exercises
+            .ToDictionaryAsync(e => e.Code, StringComparer.OrdinalIgnoreCase, ct);
 
         var addedExercises = 0;
+        var backfilledMedia = 0;
         foreach (var seed in ExerciseSeeds)
         {
-            if (exerciseCodeSet.Contains(seed.Code))
+            if (existingExercises.TryGetValue(seed.Code, out var existingExercise))
             {
+                var changed = false;
+                if (string.IsNullOrWhiteSpace(existingExercise.VideoUrl))
+                {
+                    existingExercise.VideoUrl = GetDefaultVideoUrl(seed.Code);
+                    changed = true;
+                }
+                if (string.IsNullOrWhiteSpace(existingExercise.ThumbnailUrl))
+                {
+                    existingExercise.ThumbnailUrl = GetDefaultThumbnailUrl(seed.Code);
+                    changed = true;
+                }
+                if (changed)
+                {
+                    existingExercise.UpdatedAt = nowUtc;
+                    backfilledMedia++;
+                }
                 continue;
             }
 
@@ -302,8 +322,8 @@ public static class CoreCatalogSeeder
                     JsonOptions),
                 Difficulty = seed.Difficulty,
                 SetupGuide = seed.SetupGuide,
-                VideoUrl = null,
-                ThumbnailUrl = null,
+                VideoUrl = GetDefaultVideoUrl(seed.Code),
+                ThumbnailUrl = GetDefaultThumbnailUrl(seed.Code),
                 IsActive = true,
                 CreatedAt = nowUtc,
                 UpdatedAt = nowUtc
@@ -319,11 +339,11 @@ public static class CoreCatalogSeeder
             }
 
             dbContext.Exercises.Add(exercise);
-            exerciseCodeSet.Add(seed.Code);
+            existingExercises[seed.Code] = exercise;
             addedExercises++;
         }
 
-        if (addedExercises > 0)
+        if (addedExercises > 0 || backfilledMedia > 0)
         {
             await dbContext.SaveChangesAsync(ct);
         }
