@@ -4,10 +4,8 @@ import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// https://vite.dev/config/
 export default defineConfig({
   devtools: {
-    // Remove this `apply` property to enable devtools for build as well
     apply: 'serve',
   },
   plugins: [
@@ -21,7 +19,10 @@ export default defineConfig({
         enabled: false,
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,webmanifest}'],
+        importScripts: ['/sw-push.js'],
+        // Chỉ precache khung App Shell và icon PWA; KHÔNG tải sẵn toàn bộ hình 3D / video bài tập
+        globPatterns: ['**/*.{js,css,html,ico,woff2,webmanifest}', 'icons/*.png', 'favicon.svg'],
+        globIgnores: ['**/anatomy/**', '**/videos/**', '**/meal-photos/**'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/hubs\//],
         cleanupOutdatedCaches: true,
@@ -29,12 +30,45 @@ export default defineConfig({
         skipWaiting: true,
         runtimeCaching: [
           {
+            // Lưu đệm giáo án tuần & danh mục bài tập đang dùng để mở nhanh khi phòng gym yếu sóng
+            urlPattern: ({ url, request }) =>
+              request.method === 'GET' &&
+              (url.pathname === '/api/v1/member/workout-plans' ||
+                url.pathname === '/api/v1/ai/roadmap/latest' ||
+                url.pathname.startsWith('/api/v1/exercises')),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'smart-fitness-weekly-workouts-v1',
+              networkTimeoutSeconds: 3,
+              expiration: {
+                maxEntries: 30,
+                maxAgeSeconds: 60 * 60 * 24 * 7,
+              },
+            },
+          },
+          {
+            // Hình minh họa 3D / nhóm cơ và media bài tập: chỉ tải khi cần (on-demand) và lưu giới hạn
+            urlPattern: ({ url, request }) =>
+              request.method === 'GET' &&
+              (url.pathname.startsWith('/anatomy/') ||
+                request.destination === 'image' ||
+                request.destination === 'video'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'smart-fitness-ondemand-media-v1',
+              expiration: {
+                maxEntries: 60,
+                maxAgeSeconds: 60 * 60 * 24 * 30,
+              },
+            },
+          },
+          {
             urlPattern: ({ url, request, sameOrigin }) =>
               sameOrigin &&
               request.method === 'GET' &&
               !url.pathname.startsWith('/api/') &&
               !url.pathname.startsWith('/hubs/') &&
-              ['script', 'style', 'image', 'font'].includes(request.destination),
+              ['script', 'style', 'font'].includes(request.destination),
             handler: 'StaleWhileRevalidate',
             options: {
               cacheName: 'smart-fitness-static-v1',

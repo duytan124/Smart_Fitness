@@ -293,10 +293,16 @@ public static class DependencyInjection
             client.Timeout = Timeout.InfiniteTimeSpan;
         });
 
+        services.AddHttpClient(MemberPwaService.StravaHttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+
         services.AddMemoryCache();
         services.AddSingleton(TimeProvider.System);
 
         services.AddScoped<IEventLogService, EventLogService>();
+        services.AddScoped<IMemberPwaService, MemberPwaService>();
         services.AddScoped<ISubscriptionGateService, DatabaseSubscriptionGateService>();
         services.AddScoped<IPlanPromotionService, PlanPromotionService>();
         services.AddScoped<ISubscriptionQueryService, SubscriptionQueryService>();

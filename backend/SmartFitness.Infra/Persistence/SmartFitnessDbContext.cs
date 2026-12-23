@@ -52,6 +52,8 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<PushSubscriptionRecord> PushSubscriptionRecords => Set<PushSubscriptionRecord>();
     public DbSet<RetentionDispatchLog> RetentionDispatchLogs => Set<RetentionDispatchLog>();
     public DbSet<ChurnRiskAssessment> ChurnRiskAssessments => Set<ChurnRiskAssessment>();
+    public DbSet<MemberPwaPreference> MemberPwaPreferences => Set<MemberPwaPreference>();
+    public DbSet<DailyWaterLog> DailyWaterLogs => Set<DailyWaterLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -3038,6 +3040,66 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
 
             entity.HasIndex(x => new { x.AssessmentDate, x.RiskLevel })
                 .HasDatabaseName("ix_churn_risk_assessments_assessment_date_risk_level");
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MemberPwaPreference>(entity =>
+        {
+            entity.ToTable("member_pwa_preferences", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_member_pwa_preferences_water_interval",
+                    "water_reminder_interval_minutes >= 30 AND water_reminder_interval_minutes <= 360");
+            });
+
+            entity.HasKey(x => x.MemberId);
+
+            entity.Property(x => x.MemberId).HasColumnName("member_id");
+            entity.Property(x => x.WaterReminderEnabled).HasColumnName("water_reminder_enabled").IsRequired();
+            entity.Property(x => x.WaterReminderIntervalMinutes).HasColumnName("water_reminder_interval_minutes").IsRequired();
+            entity.Property(x => x.WaterReminderStartHour).HasColumnName("water_reminder_start_hour").IsRequired();
+            entity.Property(x => x.WaterReminderEndHour).HasColumnName("water_reminder_end_hour").IsRequired();
+            entity.Property(x => x.LastWaterReminderSentAt).HasColumnName("last_water_reminder_sent_at");
+
+            entity.Property(x => x.StravaConnected).HasColumnName("strava_connected").IsRequired();
+            entity.Property(x => x.StravaAthleteId).HasColumnName("strava_athlete_id").HasMaxLength(64);
+            entity.Property(x => x.StravaAthleteName).HasColumnName("strava_athlete_name").HasMaxLength(150);
+            entity.Property(x => x.StravaAccessToken).HasColumnName("strava_access_token").HasMaxLength(512);
+            entity.Property(x => x.StravaRefreshToken).HasColumnName("strava_refresh_token").HasMaxLength(512);
+            entity.Property(x => x.StravaTokenExpiresAt).HasColumnName("strava_token_expires_at");
+            entity.Property(x => x.StravaConnectedAt).HasColumnName("strava_connected_at");
+            entity.Property(x => x.StravaMode).HasColumnName("strava_mode").HasMaxLength(32);
+            entity.Property(x => x.UpdatedAt).HasColumnName("updated_at").IsRequired();
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<DailyWaterLog>(entity =>
+        {
+            entity.ToTable("daily_water_logs", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_daily_water_logs_amount_ml",
+                    "amount_ml >= 50 AND amount_ml <= 2000");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id).HasColumnName("id");
+            entity.Property(x => x.MemberId).HasColumnName("member_id").IsRequired();
+            entity.Property(x => x.LogDate).HasColumnName("log_date").IsRequired();
+            entity.Property(x => x.AmountMl).HasColumnName("amount_ml").IsRequired();
+            entity.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
+
+            entity.HasIndex(x => new { x.MemberId, x.LogDate })
+                .HasDatabaseName("ix_daily_water_logs_member_id_log_date");
 
             entity.HasOne(x => x.Member)
                 .WithMany()

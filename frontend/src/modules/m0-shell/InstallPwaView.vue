@@ -15,7 +15,7 @@ import {
   WifiOff,
 } from 'lucide-vue-next'
 import { computed, ref, type Component } from 'vue'
-import { RouterLink } from 'vue-router'
+import { useRouter } from 'vue-router'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiButton from '@/components/ui/UiButton.vue'
@@ -45,7 +45,16 @@ interface DiagnosticItem {
   icon: Component
 }
 
+const router = useRouter()
 const appStore = useAppStore()
+
+function goBack(): void {
+  if (typeof window !== 'undefined' && window.history.length > 1) {
+    router.back()
+    return
+  }
+  void router.push('/')
+}
 const standalone = getStandaloneState()
 const iosSafari = isIosSafari()
 const installing = ref(false)
@@ -179,17 +188,18 @@ async function onRetrySw(): Promise<void> {
 </script>
 
 <template>
-  <div class="min-h-svh bg-slate-50 text-slate-900">
-    <header class="border-b border-slate-200 bg-white">
+  <div class="min-h-dvh bg-slate-50 text-slate-900">
+    <header class="border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)]">
       <div class="mx-auto flex h-16 max-w-4xl items-center justify-between gap-3 px-4 sm:px-6">
         <div class="flex min-w-0 items-center gap-3">
-          <RouterLink
-            to="/"
-            class="flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-slate-200 text-slate-700 transition-colors hover:bg-slate-100"
-            aria-label="Quay lại cổng xem trước"
+          <button
+            type="button"
+            class="flex min-h-12 min-w-12 cursor-pointer items-center justify-center rounded-xl border border-slate-200 text-slate-700 transition-colors hover:bg-slate-100"
+            aria-label="Quay lại màn hình trước"
+            @click="goBack"
           >
             <ArrowLeft class="h-5 w-5" aria-hidden="true" />
-          </RouterLink>
+          </button>
           <div class="min-w-0">
             <h1 class="truncate text-lg font-bold text-slate-900">Cài đặt Smart Fitness (PWA)</h1>
             <p class="truncate text-xs text-slate-500">

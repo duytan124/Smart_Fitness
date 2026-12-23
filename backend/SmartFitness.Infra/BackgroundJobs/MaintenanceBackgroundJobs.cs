@@ -308,4 +308,69 @@ public sealed class MaintenanceBackgroundJobs(
 
         return totalDeleted;
     }
+
+    /// <summary>
+    /// Gửi Web Push nhắc uống nước định kỳ từ máy chủ cho các hội viên đã chủ động bật Nhắc uống.
+    /// </summary>
+    public async Task<int> SendWaterRemindersAsync(CancellationToken ct = default)
+    {
+        var nowUtc = UtcNow;
+        var nowVn = VietnamTime.ToVietnamTime(nowUtc);
+        var currentHourVn = nowVn.Hour;
+
+        var activePrefs = await dbContext.MemberPwaPreferences
+            .Where(p =>
+                p.WaterReminderEnabled &&
+                currentHourVn >= p.WaterReminderStartHour &&
+                currentHourVn < p.WaterReminderEndHour)
+            .ToListAsync(ct);
+
+        if (activePrefs.Count == 0)
+        {
+            return 0;
+        }
+
+        var sentCount = 0;
+        foreach (var pref in activePrefs)
+        {
+            if (pref.LastWaterReminderSentAt.HasValue &&
+                (nowUtc - pref.LastWaterReminderSentAt.Value).TotalMinutes < pref.WaterReminderIntervalMinutes)
+            {
+                continue;
+            }
+
+            var hasPushSub = await dbContext.PushSubscriptionRecords
+                .AsNoTracking()
+                .AnyAsync(s => s.UserId == pref.MemberId, ct);
+            if (!hasPushSub)
+            {
+                continue;
+            }
+
+            var totalMinutes = nowUtc.ToUnixTimeSeconds() / 60;
+            var slotBucket = (long)(totalMinutes / Math.Max(30, pref.WaterReminderIntervalMinutes));
+            var dto = await notificationService.CreateAndDispatchAsync(
+                pref.MemberId,
+                NotificationType.WaterReminder,
+                "Nhắc uống nước",
+                "Đã đến giờ bổ sung 250 ml nước để cơ thể luôn đủ nước cho buổi tập!",
+                deepLink: "/member/nutrition?sheet=water",
+                dedupeKey: $"water-reminder:{pref.MemberId:N}:{slotBucket}",
+                ct: ct);
+
+            if (dto is not null)
+            {
+                pref.LastWaterReminderSentAt = nowUtc;
+                pref.UpdatedAt = nowUtc;
+                sentCount++;
+            }
+        }
+
+        if (sentCount > 0)
+        {
+            await dbContext.SaveChangesAsync(ct);
+        }
+
+        return sentCount;
+    }
 }

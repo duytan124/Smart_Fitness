@@ -690,6 +690,40 @@ namespace SmartFitness.Infra.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.DailyWaterLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("AmountMl")
+                        .HasColumnType("integer")
+                        .HasColumnName("amount_ml");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly>("LogDate")
+                        .HasColumnType("date")
+                        .HasColumnName("log_date");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MemberId", "LogDate")
+                        .HasDatabaseName("ix_daily_water_logs_member_id_log_date");
+
+                    b.ToTable("daily_water_logs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_daily_water_logs_amount_ml", "amount_ml >= 50 AND amount_ml <= 2000");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.DirectChatMessage", b =>
                 {
                     b.Property<long>("Id")
@@ -1522,6 +1556,81 @@ namespace SmartFitness.Infra.Migrations
                     b.HasKey("UserId");
 
                     b.ToTable("member_profiles", (string)null);
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.MemberPwaPreference", b =>
+                {
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<DateTimeOffset?>("LastWaterReminderSentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_water_reminder_sent_at");
+
+                    b.Property<string>("StravaAccessToken")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("strava_access_token");
+
+                    b.Property<string>("StravaAthleteId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("strava_athlete_id");
+
+                    b.Property<string>("StravaAthleteName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("strava_athlete_name");
+
+                    b.Property<bool>("StravaConnected")
+                        .HasColumnType("boolean")
+                        .HasColumnName("strava_connected");
+
+                    b.Property<DateTimeOffset?>("StravaConnectedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("strava_connected_at");
+
+                    b.Property<string>("StravaMode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("strava_mode");
+
+                    b.Property<string>("StravaRefreshToken")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("strava_refresh_token");
+
+                    b.Property<DateTimeOffset?>("StravaTokenExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("strava_token_expires_at");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<bool>("WaterReminderEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("water_reminder_enabled");
+
+                    b.Property<int>("WaterReminderEndHour")
+                        .HasColumnType("integer")
+                        .HasColumnName("water_reminder_end_hour");
+
+                    b.Property<int>("WaterReminderIntervalMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("water_reminder_interval_minutes");
+
+                    b.Property<int>("WaterReminderStartHour")
+                        .HasColumnType("integer")
+                        .HasColumnName("water_reminder_start_hour");
+
+                    b.HasKey("MemberId");
+
+                    b.ToTable("member_pwa_preferences", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_member_pwa_preferences_water_interval", "water_reminder_interval_minutes >= 30 AND water_reminder_interval_minutes <= 360");
+                        });
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.MembershipPlan", b =>
@@ -3143,6 +3252,17 @@ namespace SmartFitness.Infra.Migrations
                     b.Navigation("Member");
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.DailyWaterLog", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Member");
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.DirectChatMessage", b =>
                 {
                     b.HasOne("SmartFitness.Core.Entities.User", "Sender")
@@ -3284,6 +3404,17 @@ namespace SmartFitness.Infra.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.MemberPwaPreference", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Member");
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.Notification", b =>
