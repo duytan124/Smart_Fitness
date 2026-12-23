@@ -1932,6 +1932,10 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
                 .HasDefaultValue(false)
                 .IsRequired();
 
+            entity.Property(x => x.ImageUrl)
+                .HasColumnName("image_url")
+                .HasMaxLength(500);
+
             entity.Property(x => x.IsActive)
                 .HasColumnName("is_active")
                 .HasDefaultValue(true)
@@ -3087,7 +3091,7 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
             {
                 table.HasCheckConstraint(
                     "ck_daily_water_logs_amount_ml",
-                    "amount_ml >= 50 AND amount_ml <= 2000");
+                    "amount_ml >= 10 AND amount_ml <= 2000");
             });
 
             entity.HasKey(x => x.Id);

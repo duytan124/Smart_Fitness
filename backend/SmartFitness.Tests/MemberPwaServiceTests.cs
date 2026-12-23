@@ -114,11 +114,44 @@ public class MemberPwaServiceTests
         var dispatched = await service.DispatchWaterReminderNowAsync(member.Id);
         Assert.Equal(nameof(NotificationType.WaterReminder), dispatched.Type);
         Assert.Single(pushClient.Sent);
+        // 2900 - 250 = 2650 ml -> phải hiển thị đúng 2.650 ml (2,65 L), tuyệt đối không làm tròn thành 2,7 L
+        Assert.Contains("2.650 ml", dispatched.Body);
+        Assert.Contains("2,65 L", dispatched.Body);
+        Assert.DoesNotContain("2,7", dispatched.Body);
+
+        // Hỗ trợ ghi nhận lượng nước lẻ chính xác đến từng ml (từ 10 ml trở lên, ví dụ 25 ml, 125 ml)
+        var s4 = await service.AddWaterAsync(member.Id, new AddWaterIntakeRequest(125));
+        Assert.Equal(375, s4.ConsumedMl);
+        Assert.Equal(2525, s4.RemainingMl);
 
         // Cron job respects interval cooldown (recently sent -> 0)
         var jobs = new MaintenanceBackgroundJobs(db, notifService, eventLogs);
         var cronCount = await jobs.SendWaterRemindersAsync();
         Assert.Equal(0, cronCount);
+
+        // Kiểm tra mục tiêu nước tính theo 35 ml/kg KHÔNG bị làm tròn lên bội số 100 ml (65 kg * 35 = 2275 ml)
+        var member65Kg = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "pwa.water65kg@seed.local",
+            FullName = "HV 65kg",
+            PasswordHash = "hash",
+            Role = UserRole.Member,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+        db.Users.Add(member65Kg);
+        db.MemberProfiles.Add(new MemberProfile
+        {
+            UserId = member65Kg.Id,
+            WeightKg = 65m,
+            HeightCm = 170m,
+            UpdatedAt = nowUtc
+        });
+        await db.SaveChangesAsync();
+
+        var exactSummary = await service.GetWaterSummaryAsync(member65Kg.Id);
+        Assert.Equal(2275, exactSummary.TargetMl);
     }
 
     [Fact]

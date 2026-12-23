@@ -566,7 +566,10 @@ public sealed partial class ExerciseLibraryService(
             DeserializeStringList(f.MealTagsJson),
             f.IsSnackAllowed,
             f.IsActive,
-            f.CreatedAt)).ToList();
+            f.CreatedAt,
+            string.IsNullOrWhiteSpace(f.ImageUrl)
+                ? CoreCatalogSeeder.TryGetDefaultFoodImageUrl(f.Code)
+                : f.ImageUrl)).ToList();
     }
 
     private static string NormalizeAndValidateCode(string? raw)

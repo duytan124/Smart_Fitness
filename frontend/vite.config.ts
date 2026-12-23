@@ -22,7 +22,7 @@ export default defineConfig({
         importScripts: ['/sw-push.js'],
         // Chỉ precache khung App Shell và icon PWA; KHÔNG tải sẵn toàn bộ hình 3D / video bài tập
         globPatterns: ['**/*.{js,css,html,ico,woff2,webmanifest}', 'icons/*.png', 'favicon.svg'],
-        globIgnores: ['**/anatomy/**', '**/videos/**', '**/meal-photos/**'],
+        globIgnores: ['**/anatomy/**', '**/videos/**', '**/meal-photos/**', '**/images/foods/**'],
         navigateFallback: '/index.html',
         navigateFallbackDenylist: [/^\/api\//, /^\/hubs\//],
         cleanupOutdatedCaches: true,

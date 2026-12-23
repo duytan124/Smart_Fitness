@@ -634,5 +634,10 @@ public sealed class NutritionService(
             ProteinG: log.ProteinG,
             CarbG: log.CarbG,
             FatG: log.FatG,
-            LoggedAt: log.LoggedAt);
+            LoggedAt: log.LoggedAt,
+            FoodImageUrl: food is null
+                ? null
+                : (string.IsNullOrWhiteSpace(food.ImageUrl)
+                    ? CoreCatalogSeeder.TryGetDefaultFoodImageUrl(food.Code)
+                    : food.ImageUrl));
 }
