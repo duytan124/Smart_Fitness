@@ -12,6 +12,7 @@ public class FoodItem
     public decimal FatG { get; set; }
     public string MealTagsJson { get; set; } = "[]";
     public bool IsSnackAllowed { get; set; }
+    public string? ImageUrl { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTimeOffset CreatedAt { get; set; }
 }

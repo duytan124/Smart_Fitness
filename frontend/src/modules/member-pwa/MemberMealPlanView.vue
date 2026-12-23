@@ -21,7 +21,11 @@ import {
   type PushCapability,
 } from '@/platform/push'
 import { isStandalone, requestContextualInstallPrompt } from '@/platform/pwa'
-import { listFoodItemsApi, type FoodItemDto } from '@/services/exerciseApi'
+import {
+  listFoodItemsApi,
+  resolveFoodImageUrl,
+  type FoodItemDto,
+} from '@/services/exerciseApi'
 import {
   addWaterIntakeApi,
   dispatchWaterReminderTestApi,
@@ -53,12 +57,77 @@ import SegmentedRingGauge from './components/SegmentedRingGauge.vue'
 interface MealCardSlot {
   mealType: MealType
   headerVi: string
-  emoji: string
+  fallbackEmoji: string
+  imageUrl: string | null
+  servingLabel: string
   logged: DailyIntakeLogDto | null
   suggestedFood: FoodItemDto | null
   displayName: string
   displayKcal: number
 }
+
+const OFFLINE_VIETNAMESE_FOOD_DEFAULTS: ReadonlyArray<FoodItemDto> = [
+  {
+    id: 'offline-pho-bo-tai',
+    code: 'FOOD-PHO-BO-TAI',
+    name: 'Phở bò tái nạm nước trong',
+    servingUnit: '1 tô vừa (500ml)',
+    calories: 430,
+    proteinG: 26,
+    carbG: 56,
+    fatG: 10.5,
+    mealTags: ['breakfast', 'lunch'],
+    isSnackAllowed: false,
+    isActive: true,
+    createdAt: '',
+    imageUrl: '/images/foods/food-pho-bo-tai.jpg',
+  },
+  {
+    id: 'offline-com-trang',
+    code: 'FOOD-COM-TRANG',
+    name: 'Cơm tấm sườn nướng nạc bì đồ chua',
+    servingUnit: '1 dĩa vừa',
+    calories: 560,
+    proteinG: 34,
+    carbG: 68,
+    fatG: 15.5,
+    mealTags: ['lunch'],
+    isSnackAllowed: false,
+    isActive: true,
+    createdAt: '',
+    imageUrl: '/images/foods/food-com-trang.jpg',
+  },
+  {
+    id: 'offline-khoai-lang-luoc',
+    code: 'FOOD-KHOAI-LANG-LUOC',
+    name: 'Khoai lang mật luộc',
+    servingUnit: '1 củ vừa (160g)',
+    calories: 140,
+    proteinG: 2.5,
+    carbG: 32,
+    fatG: 0.3,
+    mealTags: ['breakfast', 'snack'],
+    isSnackAllowed: true,
+    isActive: true,
+    createdAt: '',
+    imageUrl: '/images/foods/food-khoai-lang-luoc.jpg',
+  },
+  {
+    id: 'offline-ca-hoi-ap-chao',
+    code: 'FOOD-CA-HOI-AP-CHAO',
+    name: 'Cá diêu hồng hấp gừng hành rau luộc',
+    servingUnit: '1 phần (250g)',
+    calories: 260,
+    proteinG: 32,
+    carbG: 6,
+    fatG: 11,
+    mealTags: ['lunch', 'dinner'],
+    isSnackAllowed: false,
+    isActive: true,
+    createdAt: '',
+    imageUrl: '/images/foods/food-ca-hoi-ap-chao.jpg',
+  },
+]
 
 const route = useRoute()
 const appStore = useAppStore()
@@ -89,6 +158,8 @@ const foodSearchQuery = ref('')
 const swapServings = ref('1')
 const busyMealType = ref<MealType | null>(null)
 const waterBusy = ref(false)
+const customWaterMlInput = ref('150')
+const brokenFoodImages = ref<Record<string, boolean>>({})
 
 // Web Push Water Reminder state (4 explicit states!)
 const pushCapability = ref<PushCapability>(getPushCapability())
@@ -129,29 +200,31 @@ const goalPillText = computed(() => {
   return 'Duy trì vóc dáng ›'
 })
 
-const waterConsumedLiters = computed(() => {
-  const ml = water.value?.consumedMl ?? 0
+/**
+ * Định dạng Lít chính xác tuyệt đối từ ml (tối đa 3 chữ số thập phân, KHÔNG làm tròn 0,25 -> 0,3 hay 2,65 -> 2,7).
+ */
+function formatExactLitersVi(ml: number): string {
   return new Intl.NumberFormat('vi-VN', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 3,
   }).format(ml / 1000)
-})
+}
 
-const waterTargetLiters = computed(() => {
-  const ml = water.value?.targetMl ?? summary.value?.target?.waterMl ?? 2900
-  return new Intl.NumberFormat('vi-VN', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  }).format(ml / 1000)
-})
+const waterConsumedMl = computed(() => water.value?.consumedMl ?? 0)
 
-const waterRemainingLiters = computed(() => {
-  const ml = Math.max(0, (water.value?.targetMl ?? 2900) - (water.value?.consumedMl ?? 0))
-  return new Intl.NumberFormat('vi-VN', {
-    minimumFractionDigits: 1,
-    maximumFractionDigits: 1,
-  }).format(ml / 1000)
-})
+const waterTargetMl = computed(
+  () => water.value?.targetMl ?? summary.value?.target?.waterMl ?? 2900,
+)
+
+const waterRemainingMl = computed(() =>
+  Math.max(0, waterTargetMl.value - waterConsumedMl.value),
+)
+
+const waterConsumedLiters = computed(() => formatExactLitersVi(waterConsumedMl.value))
+
+const waterTargetLiters = computed(() => formatExactLitersVi(waterTargetMl.value))
+
+const waterRemainingLiters = computed(() => formatExactLitersVi(waterRemainingMl.value))
 
 /**
  * 4 trạng thái bắt buộc cho Nhắc uống Web Push:
@@ -178,31 +251,100 @@ const pushUiState = computed<'not-installed' | 'permission-denied' | 'permission
   },
 )
 
+const mealSlotTagMap: Record<MealType, string> = {
+  Breakfast: 'breakfast',
+  Lunch: 'lunch',
+  Snack: 'snack',
+  Dinner: 'dinner',
+}
+
+const preferredDefaultCodeBySlot: Record<MealType, string> = {
+  Breakfast: 'FOOD-PHO-BO-TAI',
+  Lunch: 'FOOD-COM-TRANG',
+  Snack: 'FOOD-KHOAI-LANG-LUOC',
+  Dinner: 'FOOD-CA-HOI-AP-CHAO',
+}
+
+function getFoodPhoto(code: string | null | undefined, rawUrl?: string | null): string | null {
+  const resolved = resolveFoodImageUrl(code, rawUrl)
+  if (!resolved) return null
+  return brokenFoodImages.value[resolved] ? null : resolved
+}
+
+function markFoodImageBroken(url: string | null): void {
+  if (!url) return
+  brokenFoodImages.value = { ...brokenFoodImages.value, [url]: true }
+}
+
 const mealSlots = computed<MealCardSlot[]>(() => {
   const logs = summary.value?.intakeLogs ?? []
-  const defs: Array<{ mealType: MealType; headerVi: string; emoji: string }> = [
-    { mealType: 'Breakfast', headerVi: 'SÁNG', emoji: '🥤' },
-    { mealType: 'Lunch', headerVi: 'TRƯA', emoji: '🍛' },
-    { mealType: 'Snack', headerVi: 'PHỤ CHIỀU', emoji: '🥪' },
-    { mealType: 'Dinner', headerVi: 'TỐI', emoji: '🐟' },
+  const catalog = foods.value.length > 0 ? foods.value : OFFLINE_VIETNAMESE_FOOD_DEFAULTS
+  const foodByCode = new Map(catalog.map((f) => [f.code.toUpperCase(), f]))
+  const foodById = new Map(catalog.map((f) => [f.id, f]))
+  const usedSuggestedCodes = new Set<string>()
+
+  for (const log of logs) {
+    if (log.foodCode) {
+      usedSuggestedCodes.add(log.foodCode.toUpperCase())
+    }
+  }
+
+  const defs: Array<{ mealType: MealType; headerVi: string; fallbackEmoji: string }> = [
+    { mealType: 'Breakfast', headerVi: 'SÁNG', fallbackEmoji: '🍜' },
+    { mealType: 'Lunch', headerVi: 'TRƯA', fallbackEmoji: '🍛' },
+    { mealType: 'Snack', headerVi: 'PHỤ CHIỀU', fallbackEmoji: '🍠' },
+    { mealType: 'Dinner', headerVi: 'TỐI', fallbackEmoji: '🐟' },
   ]
 
-  return defs.map((d, idx) => {
+  return defs.map((d) => {
     const slotLogs = logs.filter((l) => l.mealType === d.mealType)
     const primaryLog = slotLogs[0] ?? null
+    const expectedTag = mealSlotTagMap[d.mealType]
+
+    const taggedPool = catalog.filter((f) => {
+      if (d.mealType === 'Snack' && !f.isSnackAllowed) return false
+      return f.mealTags.some((t) => t.toLowerCase() === expectedTag)
+    })
     const pool =
-      d.mealType === 'Snack'
-        ? foods.value.filter((f) => f.isSnackAllowed)
-        : foods.value
-    const fallbackFood = pool[idx % Math.max(1, pool.length)] ?? foods.value[0] ?? null
+      taggedPool.length > 0
+        ? taggedPool
+        : d.mealType === 'Snack'
+          ? catalog.filter((f) => f.isSnackAllowed)
+          : catalog
+
+    const preferredCode = preferredDefaultCodeBySlot[d.mealType]
+    const preferredCandidate = pool.find(
+      (f) =>
+        f.code.toUpperCase() === preferredCode &&
+        !usedSuggestedCodes.has(f.code.toUpperCase()),
+    )
+    const fallbackFood =
+      preferredCandidate ??
+      pool.find((f) => !usedSuggestedCodes.has(f.code.toUpperCase())) ??
+      pool[0] ??
+      catalog[0] ??
+      null
+
+    if (fallbackFood) {
+      usedSuggestedCodes.add(fallbackFood.code.toUpperCase())
+    }
 
     if (primaryLog) {
       const totalSlotKcal = Math.round(slotLogs.reduce((s, item) => s + item.kcal, 0))
       const extraCount = slotLogs.length > 1 ? ` (+${slotLogs.length - 1})` : ''
+      const matchedCatalogFood =
+        foodById.get(primaryLog.foodItemId) ??
+        (primaryLog.foodCode ? foodByCode.get(primaryLog.foodCode.toUpperCase()) : undefined)
+
       return {
         ...d,
+        imageUrl: getFoodPhoto(
+          primaryLog.foodCode || matchedCatalogFood?.code,
+          primaryLog.foodImageUrl ?? matchedCatalogFood?.imageUrl,
+        ),
+        servingLabel: `${primaryLog.servings} × ${primaryLog.servingUnit}`,
         logged: primaryLog,
-        suggestedFood: fallbackFood,
+        suggestedFood: matchedCatalogFood ?? fallbackFood,
         displayName: `${primaryLog.foodName}${extraCount}`,
         displayKcal: totalSlotKcal,
       }
@@ -210,10 +352,12 @@ const mealSlots = computed<MealCardSlot[]>(() => {
 
     return {
       ...d,
+      imageUrl: getFoodPhoto(fallbackFood?.code, fallbackFood?.imageUrl),
+      servingLabel: fallbackFood?.servingUnit ?? '1 khẩu phần',
       logged: null,
       suggestedFood: fallbackFood,
       displayName: fallbackFood?.name ?? 'Chọn món Việt phù hợp',
-      displayKcal: Math.round(fallbackFood?.calories ?? 450),
+      displayKcal: Math.round(fallbackFood?.calories ?? 430),
     }
   })
 })
@@ -221,11 +365,31 @@ const mealSlots = computed<MealCardSlot[]>(() => {
 const filteredSwapFoods = computed(() => {
   const slot = swapMealSlot.value
   const q = foodSearchQuery.value.trim().toLowerCase()
-  return foods.value.filter((f) => {
-    if (slot === 'Snack' && !f.isSnackAllowed) return false
-    if (q && !f.name.toLowerCase().includes(q)) return false
-    return true
-  })
+  const expectedTag = slot ? mealSlotTagMap[slot] : ''
+  const catalog = foods.value.length > 0 ? foods.value : [...OFFLINE_VIETNAMESE_FOOD_DEFAULTS]
+
+  return catalog
+    .filter((f) => {
+      if (slot === 'Snack' && !f.isSnackAllowed) return false
+      if (
+        q &&
+        !f.name.toLowerCase().includes(q) &&
+        !f.servingUnit.toLowerCase().includes(q)
+      ) {
+        return false
+      }
+      return true
+    })
+    .sort((a, b) => {
+      const aMatches = expectedTag
+        ? a.mealTags.some((t) => t.toLowerCase() === expectedTag)
+        : false
+      const bMatches = expectedTag
+        ? b.mealTags.some((t) => t.toLowerCase() === expectedTag)
+        : false
+      if (aMatches !== bMatches) return aMatches ? -1 : 1
+      return a.name.localeCompare(b.name, 'vi')
+    })
 })
 
 function barPercent(actual: number, target: number): string {
@@ -291,6 +455,18 @@ async function handleQuickWater(amountMl: number): Promise<void> {
   } finally {
     waterBusy.value = false
   }
+}
+
+async function handleCustomWaterSubmit(): Promise<void> {
+  const parsed = Math.trunc(Number(customWaterMlInput.value))
+  if (!Number.isFinite(parsed) || parsed < 10 || parsed > 2000) {
+    appStore.pushToast({
+      kind: TOAST_KINDS.Warning,
+      message: 'Nhập lượng nước chính xác từ 10 ml đến 2.000 ml.',
+    })
+    return
+  }
+  await handleQuickWater(parsed)
 }
 
 async function handleUndoWater(): Promise<void> {
@@ -682,7 +858,7 @@ onMounted(async () => {
         <span class="text-base font-extrabold text-[#c8f135]">Chụp bữa ăn</span>
       </button>
 
-      <!-- Nước (Image #5 -> mở Bảng trượt Image #6) -->
+      <!-- Nước (Image #5 -> mở Bảng trượt Image #6 — hiển thị chính xác tuyệt đối không làm tròn) -->
       <div
         class="flex min-h-46 flex-col items-center justify-between rounded-[1.8rem] border border-white/8 bg-[#14181e] p-3.5 text-center"
       >
@@ -693,13 +869,13 @@ onMounted(async () => {
           @click="waterSheetOpen = true"
         >
           <SegmentedRingGauge
-            :value="water?.consumedMl ?? 0"
-            :max="water?.targetMl ?? 2900"
+            :value="waterConsumedMl"
+            :max="waterTargetMl"
             :size="98"
             tone="cyan"
             :segments="36"
           >
-            <span class="text-base font-black text-white tabular-nums">
+            <span class="text-sm font-black text-white tabular-nums">
               {{ waterConsumedLiters }}
             </span>
             <span class="text-[10px] text-white/55 tabular-nums">/ {{ waterTargetLiters }} L</span>
@@ -708,10 +884,13 @@ onMounted(async () => {
 
         <button
           type="button"
-          class="cursor-pointer text-sm font-bold text-white"
+          class="cursor-pointer leading-tight"
           @click="waterSheetOpen = true"
         >
-          Nước
+          <span class="block text-sm font-bold text-white">Nước</span>
+          <span class="mt-0.5 block text-[11px] font-medium text-white/60 tabular-nums">
+            {{ formatNumberVi(waterConsumedMl) }} / {{ formatNumberVi(waterTargetMl) }} ml
+          </span>
         </button>
 
         <button
@@ -720,7 +899,7 @@ onMounted(async () => {
           :disabled="waterBusy"
           @click="handleQuickWater(250)"
         >
-          +250
+          +250 ml
         </button>
       </div>
     </section>
@@ -740,10 +919,18 @@ onMounted(async () => {
         >
           <div class="flex min-w-0 items-center gap-3.5">
             <div
-              class="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/[0.05] text-2xl"
-              aria-hidden="true"
+              class="flex h-15 w-15 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-white/[0.05] text-2xl"
             >
-              {{ slot.emoji }}
+              <img
+                v-if="slot.imageUrl"
+                :src="slot.imageUrl"
+                :alt="slot.displayName"
+                loading="lazy"
+                decoding="async"
+                class="h-full w-full object-cover"
+                @error="markFoodImageBroken(slot.imageUrl)"
+              />
+              <span v-else aria-hidden="true">{{ slot.fallbackEmoji }}</span>
             </div>
 
             <div class="min-w-0">
@@ -768,6 +955,9 @@ onMounted(async () => {
               </div>
               <p class="mt-0.5 line-clamp-2 text-sm font-extrabold text-white">
                 {{ slot.displayName }}
+              </p>
+              <p class="mt-0.5 truncate text-[11px] text-white/50">
+                {{ slot.servingLabel }}
               </p>
             </div>
           </div>
@@ -794,20 +984,20 @@ onMounted(async () => {
       </div>
     </section>
 
-    <!-- Bảng trượt NƯỚC HÔM NAY (Khớp 100% Image #6!) -->
+    <!-- Bảng trượt NƯỚC HÔM NAY (Hiển thị chính xác tuyệt đối đến từng ml / 0,001 L — không làm tròn) -->
     <MemberBottomSheet :open="waterSheetOpen" @close="waterSheetOpen = false">
       <div class="pb-2">
         <div
-          class="flex items-center gap-4 rounded-[1.7rem] border border-white/10 bg-[#1e242d] p-4"
+          class="flex items-start gap-4 rounded-[1.7rem] border border-white/10 bg-[#1e242d] p-4"
         >
           <SegmentedRingGauge
-            :value="water?.consumedMl ?? 0"
-            :max="water?.targetMl ?? 2900"
+            :value="waterConsumedMl"
+            :max="waterTargetMl"
             :size="112"
             tone="cyan"
             :segments="40"
           >
-            <span class="text-xl font-black text-white tabular-nums">{{
+            <span class="text-lg font-black text-white tabular-nums">{{
               waterConsumedLiters
             }}</span>
             <span class="text-xs text-white/60 tabular-nums">/ {{ waterTargetLiters }} L</span>
@@ -815,8 +1005,11 @@ onMounted(async () => {
 
           <div class="min-w-0 flex-1">
             <p class="text-xs font-bold tracking-[0.14em] text-white/60 uppercase">NƯỚC HÔM NAY</p>
-            <p class="mt-1 text-sm text-white/80">
-              Còn {{ waterRemainingLiters }} L ·
+            <p class="mt-1 text-xs font-semibold text-[#2bc4ff] tabular-nums">
+              Đã uống {{ formatNumberVi(waterConsumedMl) }} / {{ formatNumberVi(waterTargetMl) }} ml
+            </p>
+            <p class="mt-0.5 text-sm text-white/80 tabular-nums">
+              Còn {{ formatNumberVi(waterRemainingMl) }} ml ({{ waterRemainingLiters }} L) ·
               <button
                 type="button"
                 class="cursor-pointer font-bold text-[#c8f135] hover:underline"
@@ -854,6 +1047,31 @@ onMounted(async () => {
                 <RotateCcw class="h-4 w-4" />
               </button>
             </div>
+
+            <!-- Nhập lượng nước chính xác đến từng ml (cỡ chữ 16px chuẩn iOS) -->
+            <form
+              class="mt-2.5 flex items-center gap-2"
+              @submit.prevent="handleCustomWaterSubmit"
+            >
+              <input
+                v-model="customWaterMlInput"
+                type="number"
+                inputmode="numeric"
+                min="10"
+                max="2000"
+                step="1"
+                aria-label="Nhập số ml nước chính xác"
+                placeholder="Số ml lẻ"
+                class="min-h-11 w-28 rounded-full border border-white/14 bg-[#11151c] px-3.5 text-center text-base font-bold text-white tabular-nums placeholder:text-white/40"
+              />
+              <button
+                type="submit"
+                class="min-h-11 cursor-pointer rounded-full border border-white/16 bg-white/[0.08] px-3.5 text-xs font-extrabold text-white transition hover:border-[#2bc4ff]/60 hover:bg-[#2bc4ff]/18"
+                :disabled="waterBusy"
+              >
+                + Thêm ml
+              </button>
+            </form>
 
             <button
               type="button"
@@ -1107,7 +1325,7 @@ onMounted(async () => {
           <input
             v-model="foodSearchQuery"
             type="search"
-            placeholder="Tìm phở, ức gà, cơm..."
+            placeholder="Tìm phở bò, cơm tấm, bún gà..."
             class="col-span-2 min-h-12 rounded-2xl border border-white/12 bg-[#11151c] px-3.5 text-base text-white placeholder:text-white/40"
           />
           <input
@@ -1121,22 +1339,38 @@ onMounted(async () => {
           />
         </div>
 
-        <div class="max-h-72 space-y-2 overflow-y-auto">
+        <div class="max-h-80 space-y-2 overflow-y-auto">
           <button
             v-for="food in filteredSwapFoods"
             :key="food.id"
             type="button"
-            class="flex min-h-14 w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-left transition hover:border-[#c8f135]/50"
+            class="flex min-h-16 w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-left transition hover:border-[#c8f135]/50"
             @click="selectFoodForSlot(food)"
           >
-            <div class="min-w-0">
-              <p class="truncate text-sm font-bold text-white">{{ food.name }}</p>
-              <p class="text-xs text-white/55">
-                {{ food.servingUnit }} · Đạm {{ food.proteinG }}g · Carb {{ food.carbG }}g · Béo
-                {{ food.fatG }}g
-              </p>
+            <div class="flex min-w-0 items-center gap-3">
+              <div
+                class="flex h-13 w-13 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-white/[0.05] text-lg"
+              >
+                <img
+                  v-if="getFoodPhoto(food.code, food.imageUrl)"
+                  :src="getFoodPhoto(food.code, food.imageUrl)!"
+                  :alt="food.name"
+                  loading="lazy"
+                  decoding="async"
+                  class="h-full w-full object-cover"
+                  @error="markFoodImageBroken(getFoodPhoto(food.code, food.imageUrl))"
+                />
+                <span v-else aria-hidden="true">🍲</span>
+              </div>
+              <div class="min-w-0">
+                <p class="truncate text-sm font-bold text-white">{{ food.name }}</p>
+                <p class="truncate text-xs text-white/55">
+                  {{ food.servingUnit }} · Đạm {{ food.proteinG }}g · Carb {{ food.carbG }}g · Béo
+                  {{ food.fatG }}g
+                </p>
+              </div>
             </div>
-            <span class="shrink-0 text-xs font-extrabold text-[#c8f135]">
+            <span class="shrink-0 text-xs font-extrabold text-[#c8f135] tabular-nums">
               {{ Math.round(food.calories) }} kcal
             </span>
           </button>

@@ -54,7 +54,8 @@ public sealed record DailyIntakeLogDto(
     decimal ProteinG,
     decimal CarbG,
     decimal FatG,
-    DateTimeOffset LoggedAt);
+    DateTimeOffset LoggedAt,
+    string? FoodImageUrl = null);
 
 public sealed record DailyIntakeTotalsDto(
     decimal TotalKcal,

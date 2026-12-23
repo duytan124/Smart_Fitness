@@ -62,11 +62,11 @@ public sealed class MemberPwaService(
         string? ipAddress = null,
         CancellationToken ct = default)
     {
-        if (request.AmountMl < 50 || request.AmountMl > 2000)
+        if (request.AmountMl < 10 || request.AmountMl > 2000)
         {
             throw new DomainException(
                 "INVALID_WATER_AMOUNT",
-                "Lượng nước mỗi lần ghi nhận phải từ 50 ml đến 2.000 ml.",
+                "Lượng nước mỗi lần ghi nhận phải từ 10 ml đến 2.000 ml.",
                 400);
         }
 
@@ -212,9 +212,11 @@ public sealed class MemberPwaService(
         CancellationToken ct = default)
     {
         var summary = await GetWaterSummaryAsync(memberId, VietnamTime.Today, ct);
-        var remainingLiters = Math.Round(summary.RemainingMl / 1000.0, 1);
+        var viCulture = System.Globalization.CultureInfo.GetCultureInfo("vi-VN");
+        var exactRemainingMl = summary.RemainingMl.ToString("N0", viCulture);
+        var exactRemainingLiters = (summary.RemainingMl / 1000m).ToString("0.###", viCulture);
         var body = summary.RemainingMl > 0
-            ? $"Hôm nay bạn còn thiếu khoảng {remainingLiters:0.0} L nước. Hãy uống thêm 250 ml ngay nhé!"
+            ? $"Hôm nay bạn còn thiếu {exactRemainingMl} ml ({exactRemainingLiters} L) nước. Hãy uống thêm 250 ml ngay nhé!"
             : "Bạn đã đạt mục tiêu nước hôm nay! Hãy duy trì từng ngụm nhỏ khi tập luyện.";
 
         var dto = await notificationService.CreateAndDispatchAsync(
@@ -524,7 +526,7 @@ public sealed class MemberPwaService(
 
         if (weightKg is > 0)
         {
-            var computed = (int)Math.Round((double)weightKg.Value * 35.0 / 100.0) * 100;
+            var computed = (int)Math.Round((double)weightKg.Value * 35.0, MidpointRounding.AwayFromZero);
             return Math.Clamp(computed, 1800, 4500);
         }
 

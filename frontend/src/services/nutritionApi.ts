@@ -65,6 +65,7 @@ export interface DailyIntakeLogDto {
   carbG: number
   fatG: number
   loggedAt: string
+  foodImageUrl?: string | null
 }
 
 export interface DailyIntakeTotalsDto {

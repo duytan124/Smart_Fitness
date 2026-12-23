@@ -192,37 +192,62 @@ public static class CoreCatalogSeeder
 
     private static readonly FoodSeedItem[] FoodSeeds =
     [
-        new("FOOD-COM-GAO-LUT", "Cơm gạo lứt", "1 chén (150g)", 165m, 3.8m, 34.5m, 1.3m, ["lunch", "dinner"], false),
-        new("FOOD-UC-GA-LUOC", "Ức gà luộc", "100g", 165m, 31.0m, 0.0m, 3.6m, ["lunch", "dinner"], false),
-        new("FOOD-PHO-BO-TAI", "Phở bò tái (ít béo)", "1 tô (500ml)", 430m, 26.0m, 56.0m, 10.5m, ["breakfast", "lunch"], false),
-        new("FOOD-TRUNG-GA-LUOC", "Trứng gà luộc", "1 quả (50g)", 78m, 6.3m, 0.6m, 5.3m, ["breakfast", "snack"], true),
-        new("FOOD-YEN-MACH", "Yến mạch cán dẹt", "50g khô", 190m, 6.5m, 33.0m, 3.5m, ["breakfast", "snack"], true),
-        new("FOOD-SUA-CHUA-HY-LAP", "Sữa chua Hy Lạp không đường", "1 hũ (100g)", 97m, 9.0m, 3.6m, 5.0m, ["breakfast", "snack"], true),
-        new("FOOD-CHUOI-CHIN", "Chuối tiêu chín", "1 quả vừa (120g)", 105m, 1.3m, 27.0m, 0.4m, ["breakfast", "snack"], true),
-        new("FOOD-HANH-NHAN", "Hạnh nhân rang mộc", "1 nắm nhỏ (28g)", 164m, 6.0m, 6.1m, 14.2m, ["snack"], true),
-        new("FOOD-CA-HOI-AP-CHAO", "Cá hồi áp chảo", "120g", 248m, 24.0m, 0.0m, 16.5m, ["lunch", "dinner"], false),
-        new("FOOD-DAU-HU-NON", "Đậu hũ non hấp", "150g", 92m, 9.5m, 2.4m, 5.0m, ["lunch", "dinner"], false),
-        new("FOOD-BO-XAO-BONG-CAI", "Bò nạc xào bông cải xanh", "1 đĩa (220g)", 265m, 27.0m, 11.0m, 12.0m, ["lunch", "dinner"], false),
-        new("FOOD-KHOAI-LANG-LUOC", "Khoai lang luộc", "1 củ vừa (150g)", 129m, 2.4m, 30.0m, 0.2m, ["breakfast", "lunch", "snack"], true),
-        new("FOOD-COM-TRANG", "Cơm trắng", "1 chén (150g)", 195m, 4.0m, 42.0m, 0.4m, ["lunch", "dinner"], false),
-        new("FOOD-BUN-GA-NUONG", "Bún gạo lứt gà nướng", "1 tô (350g)", 390m, 30.0m, 48.0m, 8.0m, ["lunch", "dinner"], false),
-        new("FOOD-TOM-HAP", "Tôm sú hấp gừng", "100g", 99m, 24.0m, 0.2m, 0.3m, ["lunch", "dinner"], false),
-        new("FOOD-CA-BASA-NUONG", "Cá basa phi lê nướng nghệ", "150g", 180m, 23.0m, 0.5m, 9.2m, ["lunch", "dinner"], false),
-        new("FOOD-BANH-MI-TRUNG", "Bánh mì nguyên cám ốp la", "1 phần", 310m, 15.0m, 38.0m, 10.5m, ["breakfast"], false),
-        new("FOOD-SUA-DAU-NANH", "Sữa đậu nành không đường", "1 hộp (200ml)", 66m, 6.6m, 3.0m, 3.2m, ["breakfast", "snack"], true),
-        new("FOOD-WHEY-PROTEIN", "Sữa Whey Protein pha nước", "1 muỗng (30g)", 120m, 24.0m, 3.0m, 1.5m, ["breakfast", "snack"], true),
-        new("FOOD-TAO-XANH", "Táo xanh giòn", "1 quả vừa (150g)", 78m, 0.4m, 21.0m, 0.2m, ["snack"], true),
-        new("FOOD-RAU-CU-LUOC", "Đĩa rau củ luộc tổng hợp", "200g", 70m, 3.5m, 13.0m, 0.5m, ["lunch", "dinner"], false),
-        new("FOOD-CHAO-YEN-MACH-GA", "Cháo yến mạch ức gà băm", "1 tô (350ml)", 305m, 28.0m, 33.0m, 6.5m, ["breakfast", "dinner"], false),
-        new("FOOD-HAT-DIEU", "Hạt điều rang không muối", "25g", 138m, 4.6m, 7.5m, 11.0m, ["snack"], true),
-        new("FOOD-BO-MIENG-TUOI", "Bơ sáp tươi (không đường)", "100g", 160m, 2.0m, 8.5m, 14.7m, ["breakfast", "snack"], true)
+        // Bữa sáng & Bún / Phở / Bánh mì / Xôi / Cháo truyền thống Việt Nam
+        new("FOOD-PHO-BO-TAI", "Phở bò tái nạm nước trong", "1 tô vừa (500ml)", 430m, 26.0m, 56.0m, 10.5m, ["breakfast", "lunch"], false),
+        new("FOOD-BANH-MI-TRUNG", "Bánh mì trứng ốp la dưa leo", "1 ổ vừa", 340m, 15.0m, 42.0m, 11.5m, ["breakfast"], false),
+        new("FOOD-BUN-GA-NUONG", "Bún thịt gà nướng sả rau sống", "1 tô (380g)", 415m, 30.0m, 50.0m, 9.5m, ["breakfast", "lunch"], false),
+        new("FOOD-CHAO-YEN-MACH-GA", "Cháo gà xé hành ngò", "1 tô (350ml)", 295m, 25.0m, 34.0m, 6.0m, ["breakfast", "dinner"], false),
+        new("FOOD-YEN-MACH", "Xôi đỗ xanh ruốc gà", "1 gói nhỏ (160g)", 330m, 13.0m, 54.0m, 6.5m, ["breakfast"], false),
+        new("FOOD-TRUNG-GA-LUOC", "Trứng gà ta luộc chấm muối tiêu chanh", "2 quả (100g)", 155m, 12.6m, 1.2m, 10.6m, ["breakfast", "snack"], true),
+
+        // Bữa trưa & Bữa tối gia đình Việt Nam giàu đạm
+        new("FOOD-COM-TRANG", "Cơm tấm sườn nướng nạc bì đồ chua", "1 dĩa vừa", 560m, 34.0m, 68.0m, 15.5m, ["lunch"], false),
+        new("FOOD-COM-GAO-LUT", "Cơm gạo lứt ức gà áp chảo bông cải", "1 phần (350g)", 420m, 36.0m, 48.0m, 8.5m, ["lunch", "dinner"], false),
+        new("FOOD-UC-GA-LUOC", "Ức gà ta luộc lá chanh", "1 dĩa (150g)", 245m, 45.0m, 0.0m, 5.4m, ["lunch", "dinner"], false),
+        new("FOOD-BO-XAO-BONG-CAI", "Thịt bò xào bông cải xanh tỏi", "1 dĩa (220g)", 265m, 27.0m, 11.0m, 12.0m, ["lunch", "dinner"], false),
+        new("FOOD-CA-BASA-NUONG", "Cá basa kho tộ ít đường kèm cơm trắng", "1 phần (320g)", 465m, 29.0m, 52.0m, 14.0m, ["lunch", "dinner"], false),
+        new("FOOD-CA-HOI-AP-CHAO", "Cá diêu hồng hấp gừng hành rau luộc", "1 phần (250g)", 260m, 32.0m, 6.0m, 11.0m, ["lunch", "dinner"], false),
+        new("FOOD-TOM-HAP", "Tôm sú hấp sả gừng", "1 dĩa (150g)", 150m, 34.0m, 1.0m, 1.2m, ["lunch", "dinner"], false),
+        new("FOOD-DAU-HU-NON", "Đậu hũ sốt cà chua thịt băm", "1 dĩa (220g)", 235m, 18.0m, 10.0m, 13.5m, ["lunch", "dinner"], false),
+        new("FOOD-RAU-CU-LUOC", "Canh cải xanh thịt bằm & rau củ luộc", "1 tô + đĩa nhỏ", 135m, 11.0m, 14.0m, 3.8m, ["lunch", "dinner"], false),
+        new("FOOD-WHEY-PROTEIN", "Bún bò Huế nạc bắp bò ít mỡ", "1 tô vừa", 475m, 31.0m, 58.0m, 12.5m, ["breakfast", "lunch", "dinner"], false),
+
+        // Bữa phụ chiều lành mạnh quen thuộc với người Việt (IsSnackAllowed = true)
+        new("FOOD-KHOAI-LANG-LUOC", "Khoai lang mật luộc", "1 củ vừa (160g)", 140m, 2.5m, 32.0m, 0.3m, ["breakfast", "snack"], true),
+        new("FOOD-CHUOI-CHIN", "Chuối tiêu chín Việt Nam", "2 quả vừa (200g)", 175m, 2.2m, 44.0m, 0.6m, ["breakfast", "snack"], true),
+        new("FOOD-SUA-DAU-NANH", "Sữa đậu nành tươi lá dứa ít đường", "1 ly (250ml)", 105m, 8.5m, 9.0m, 3.8m, ["breakfast", "snack"], true),
+        new("FOOD-SUA-CHUA-HY-LAP", "Sữa chua ít đường hạt chia dâu tươi", "1 hũ (120g)", 125m, 7.5m, 14.0m, 4.2m, ["snack"], true),
+        new("FOOD-BO-MIENG-TUOI", "Bơ sáp Đắk Lắk cắt lát", "1/2 quả (100g)", 160m, 2.0m, 8.5m, 14.7m, ["breakfast", "snack"], true),
+        new("FOOD-TAO-XANH", "Ổi lê giòn cắt múi", "1 quả vừa (200g)", 136m, 5.0m, 28.0m, 1.8m, ["snack"], true),
+        new("FOOD-HAT-DIEU", "Hạt điều Bình Phước rang mộc", "1 nắm nhỏ (28g)", 155m, 5.2m, 8.5m, 12.0m, ["snack"], true),
+        new("FOOD-HANH-NHAN", "Bắp nếp luộc nóng", "1 trái vừa (160g)", 172m, 5.4m, 36.0m, 2.1m, ["breakfast", "snack"], true)
     ];
+
+    private static readonly HashSet<string> SeededFoodCodeSet = new(
+        FoodSeeds.Select(f => f.Code),
+        StringComparer.OrdinalIgnoreCase);
 
     public static string GetDefaultVideoUrl(string code) =>
         $"/videos/exercises/{code.Trim().ToLowerInvariant()}.mp4";
 
     public static string GetDefaultThumbnailUrl(string code) =>
         $"/videos/exercises/{code.Trim().ToLowerInvariant()}.jpg";
+
+    public static string GetDefaultFoodImageUrl(string code) =>
+        $"/images/foods/{code.Trim().ToLowerInvariant()}.jpg";
+
+    public static string? TryGetDefaultFoodImageUrl(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            return null;
+        }
+
+        var trimmed = code.Trim();
+        return SeededFoodCodeSet.Contains(trimmed)
+            ? GetDefaultFoodImageUrl(trimmed)
+            : null;
+    }
 
     public static async Task SeedAsync(
         IServiceProvider serviceProvider,
@@ -348,22 +373,75 @@ public static class CoreCatalogSeeder
             await dbContext.SaveChangesAsync(ct);
         }
 
-        // 3. Seed 24 FoodItem (idempotent theo Code)
-        var existingFoodCodes = await dbContext.FoodItems
-            .AsNoTracking()
-            .Select(f => f.Code)
-            .ToListAsync(ct);
-        var foodCodeSet = new HashSet<string>(existingFoodCodes, StringComparer.OrdinalIgnoreCase);
+        // 3. Seed / đồng bộ 24 FoodItem thuần Việt (idempotent theo Code + backfill ImageUrl mặc định)
+        var existingFoods = await dbContext.FoodItems
+            .ToDictionaryAsync(f => f.Code, StringComparer.OrdinalIgnoreCase, ct);
 
         var addedFoods = 0;
+        var updatedFoods = 0;
         foreach (var seed in FoodSeeds)
         {
-            if (foodCodeSet.Contains(seed.Code))
+            var expectedTagsJson = JsonSerializer.Serialize(seed.MealTags, JsonOptions);
+            var defaultImageUrl = GetDefaultFoodImageUrl(seed.Code);
+
+            if (existingFoods.TryGetValue(seed.Code, out var existingFood))
             {
+                var changed = false;
+                if (existingFood.Name != seed.Name)
+                {
+                    existingFood.Name = seed.Name;
+                    changed = true;
+                }
+                if (existingFood.ServingUnit != seed.ServingUnit)
+                {
+                    existingFood.ServingUnit = seed.ServingUnit;
+                    changed = true;
+                }
+                if (existingFood.Calories != seed.Calories)
+                {
+                    existingFood.Calories = seed.Calories;
+                    changed = true;
+                }
+                if (existingFood.ProteinG != seed.ProteinG)
+                {
+                    existingFood.ProteinG = seed.ProteinG;
+                    changed = true;
+                }
+                if (existingFood.CarbG != seed.CarbG)
+                {
+                    existingFood.CarbG = seed.CarbG;
+                    changed = true;
+                }
+                if (existingFood.FatG != seed.FatG)
+                {
+                    existingFood.FatG = seed.FatG;
+                    changed = true;
+                }
+                if (existingFood.MealTagsJson != expectedTagsJson)
+                {
+                    existingFood.MealTagsJson = expectedTagsJson;
+                    changed = true;
+                }
+                if (existingFood.IsSnackAllowed != seed.IsSnackAllowed)
+                {
+                    existingFood.IsSnackAllowed = seed.IsSnackAllowed;
+                    changed = true;
+                }
+                if (string.IsNullOrWhiteSpace(existingFood.ImageUrl))
+                {
+                    existingFood.ImageUrl = defaultImageUrl;
+                    changed = true;
+                }
+
+                if (changed)
+                {
+                    updatedFoods++;
+                }
+
                 continue;
             }
 
-            dbContext.FoodItems.Add(new FoodItem
+            var createdFood = new FoodItem
             {
                 Id = Guid.NewGuid(),
                 Code = seed.Code,
@@ -373,16 +451,18 @@ public static class CoreCatalogSeeder
                 ProteinG = seed.ProteinG,
                 CarbG = seed.CarbG,
                 FatG = seed.FatG,
-                MealTagsJson = JsonSerializer.Serialize(seed.MealTags, JsonOptions),
+                MealTagsJson = expectedTagsJson,
                 IsSnackAllowed = seed.IsSnackAllowed,
+                ImageUrl = defaultImageUrl,
                 IsActive = true,
                 CreatedAt = nowUtc
-            });
-            foodCodeSet.Add(seed.Code);
+            };
+            dbContext.FoodItems.Add(createdFood);
+            existingFoods[seed.Code] = createdFood;
             addedFoods++;
         }
 
-        if (addedFoods > 0)
+        if (addedFoods > 0 || updatedFoods > 0)
         {
             await dbContext.SaveChangesAsync(ct);
         }

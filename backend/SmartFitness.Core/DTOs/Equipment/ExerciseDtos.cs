@@ -88,4 +88,5 @@ public sealed record FoodItemDto(
     IReadOnlyList<string> MealTags,
     bool IsSnackAllowed,
     bool IsActive,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? ImageUrl = null);
