@@ -253,6 +253,11 @@ if (DependencyInjection.IsHangfireEnabled(app.Configuration, app.Environment))
             job => job.CleanupNotificationsAsync(CancellationToken.None),
             "0 3 * * *",
             vnJobOptions);
+        recurringJobManager.AddOrUpdate<MaintenanceBackgroundJobs>(
+            "WaterRemindersJob",
+            job => job.SendWaterRemindersAsync(CancellationToken.None),
+            "*/30 * * * *",
+            vnJobOptions);
         recurringJobManager.AddOrUpdate<IChurnService>(
             "ChurnRuleDailyJob",
             job => job.RunDailyRuleAssessmentAsync(null, CancellationToken.None),
