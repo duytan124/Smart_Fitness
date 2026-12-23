@@ -35,8 +35,8 @@ import {
   type WeeklyDaySchedule,
 } from '../useMemberWeeklyWorkout'
 import DifficultySignalBadge from './DifficultySignalBadge.vue'
+import ExerciseVideoPlayer from './ExerciseVideoPlayer.vue'
 import MemberBottomSheet from './MemberBottomSheet.vue'
-import MuscleFigureSvg from './MuscleFigureSvg.vue'
 
 const props = defineProps<{
   open: boolean
@@ -455,23 +455,19 @@ onBeforeUnmount(() => {
         v-if="currentExercise"
         class="rounded-3xl border border-white/10 bg-[#11151b] p-4"
       >
-        <div class="flex items-start gap-3.5">
-          <div class="h-20 w-20 shrink-0">
-            <MuscleFigureSvg :muscle="currentExercise.primaryMuscle" />
-          </div>
+        <div class="mb-3.5">
+          <ExerciseVideoPlayer
+            :code="currentExercise.code"
+            :video-url="currentExercise.videoUrl"
+            :thumbnail-url="currentExercise.thumbnailUrl"
+            :primary-muscle="currentExercise.primaryMuscle"
+            :title="currentExercise.name"
+          />
+        </div>
+
+        <div class="flex items-start justify-between gap-3">
           <div class="min-w-0 flex-1">
-            <div class="flex items-start justify-between gap-2">
-              <h3 class="text-base font-bold text-white">{{ currentExercise.name }}</h3>
-              <button
-                type="button"
-                class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-white/6 text-white/80 transition hover:bg-white/12"
-                title="Đổi bài tương đương an toàn"
-                aria-label="Đổi bài tương đương an toàn"
-                @click="openSafeSwap"
-              >
-                <ArrowLeftRight class="h-4 w-4" />
-              </button>
-            </div>
+            <h3 class="text-base font-bold text-white">{{ currentExercise.name }}</h3>
             <p class="text-xs text-white/60">{{ currentExercise.subtitleVi }}</p>
             <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-white/80">
               <span class="font-semibold">{{ currentExercise.sets }} × {{ currentExercise.reps }}</span>
@@ -479,6 +475,15 @@ onBeforeUnmount(() => {
               <DifficultySignalBadge :level="currentExercise.difficultyBadge" />
             </div>
           </div>
+          <button
+            type="button"
+            class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-white/6 text-white/80 transition hover:bg-white/12"
+            title="Đổi bài tương đương an toàn"
+            aria-label="Đổi bài tương đương an toàn"
+            @click="openSafeSwap"
+          >
+            <ArrowLeftRight class="h-4 w-4" />
+          </button>
         </div>
 
         <p class="mt-3 rounded-2xl bg-white/[0.04] px-3.5 py-2.5 text-xs leading-relaxed text-white/70">
