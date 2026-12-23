@@ -317,11 +317,41 @@ public class ExerciseLibraryAndSeedTests
         {
             Assert.False(string.IsNullOrWhiteSpace(e.SetupGuide));
             Assert.All(e.Contraindications, c => Assert.True(InjuryCatalog.IsValid(c.InjuryCode)));
+            Assert.Equal(CoreCatalogSeeder.GetDefaultVideoUrl(e.Code), e.VideoUrl);
+            Assert.Equal(CoreCatalogSeeder.GetDefaultThumbnailUrl(e.Code), e.ThumbnailUrl);
         });
 
         var foods = await db.FoodItems.ToListAsync();
         Assert.Equal(24, foods.Count);
         Assert.Equal(24, foods.Select(f => f.Code).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task CoreCatalogSeeder_BackfillsNullMedia_WithoutOverwritingCustomAdminVideo()
+    {
+        await using var db = CreateDbContext();
+        await CoreCatalogSeeder.SeedAsync(db);
+
+        var squat = await db.Exercises.SingleAsync(e => e.Code == "EX-BB-SQUAT");
+        var bench = await db.Exercises.SingleAsync(e => e.Code == "EX-BB-BENCH");
+        const string customAdminUrl = "https://cdn.custom/video.mp4";
+        const string customAdminThumb = "https://cdn.custom/thumb.jpg";
+
+        squat.VideoUrl = null;
+        squat.ThumbnailUrl = null;
+        bench.VideoUrl = customAdminUrl;
+        bench.ThumbnailUrl = customAdminThumb;
+        await db.SaveChangesAsync();
+
+        await CoreCatalogSeeder.SeedAsync(db);
+
+        var reloadedSquat = await db.Exercises.SingleAsync(e => e.Code == "EX-BB-SQUAT");
+        var reloadedBench = await db.Exercises.SingleAsync(e => e.Code == "EX-BB-BENCH");
+
+        Assert.Equal(CoreCatalogSeeder.GetDefaultVideoUrl("EX-BB-SQUAT"), reloadedSquat.VideoUrl);
+        Assert.Equal(CoreCatalogSeeder.GetDefaultThumbnailUrl("EX-BB-SQUAT"), reloadedSquat.ThumbnailUrl);
+        Assert.Equal(customAdminUrl, reloadedBench.VideoUrl);
+        Assert.Equal(customAdminThumb, reloadedBench.ThumbnailUrl);
     }
 
     [Fact]

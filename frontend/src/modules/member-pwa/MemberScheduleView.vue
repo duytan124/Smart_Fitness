@@ -22,6 +22,7 @@ import { TOAST_KINDS, useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import ActiveWorkoutDrawer from './components/ActiveWorkoutDrawer.vue'
 import DifficultySignalBadge from './components/DifficultySignalBadge.vue'
+import ExerciseVideoPlayer from './components/ExerciseVideoPlayer.vue'
 import MemberBottomSheet from './components/MemberBottomSheet.vue'
 import MuscleFigureSvg from './components/MuscleFigureSvg.vue'
 import {
@@ -320,7 +321,25 @@ onMounted(() => {
                   class="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 text-left"
                   @click="detailTarget = ex"
                 >
-                  <MuscleFigureSvg :muscle="ex.primaryMuscle" compact />
+                  <div
+                    v-if="ex.thumbnailUrl"
+                    class="relative h-14 w-16 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-[#0b0e11]"
+                  >
+                    <img
+                      :src="ex.thumbnailUrl"
+                      :alt="ex.name"
+                      loading="lazy"
+                      decoding="async"
+                      class="h-full w-full object-cover"
+                    />
+                    <span
+                      class="absolute right-1 bottom-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#0b0e11]/80 text-[#c8f135]"
+                      aria-hidden="true"
+                    >
+                      <Play class="h-2.5 w-2.5 fill-current" />
+                    </span>
+                  </div>
+                  <MuscleFigureSvg v-else :muscle="ex.primaryMuscle" compact />
                   <div class="min-w-0">
                     <p class="truncate text-sm font-bold text-white">{{ ex.name }}</p>
                     <p class="truncate text-xs text-white/55">{{ ex.subtitleVi }}</p>
@@ -451,9 +470,13 @@ onMounted(() => {
       @close="detailTarget = null"
     >
       <div v-if="detailTarget" class="space-y-4 pb-2">
-        <div class="mx-auto h-40 w-36">
-          <MuscleFigureSvg :muscle="detailTarget.primaryMuscle" />
-        </div>
+        <ExerciseVideoPlayer
+          :code="detailTarget.code"
+          :video-url="detailTarget.videoUrl"
+          :thumbnail-url="detailTarget.thumbnailUrl"
+          :primary-muscle="detailTarget.primaryMuscle"
+          :title="detailTarget.name"
+        />
         <p class="rounded-2xl bg-white/[0.04] p-4 text-sm leading-relaxed text-white/80">
           {{ detailTarget.setupGuide }}
         </p>

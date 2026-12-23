@@ -11,7 +11,12 @@ import {
   saveWeeklyWorkoutCache,
   type OfflineWorkoutSetRecord,
 } from '@/platform/offlineDb'
-import { listExercisesApi, type ExerciseDto } from '@/services/exerciseApi'
+import {
+  listExercisesApi,
+  resolveExerciseThumbnailUrl,
+  resolveExerciseVideoUrl,
+  type ExerciseDto,
+} from '@/services/exerciseApi'
 import { getLatestAiRoadmapApi, type AiRoadmapDto } from '@/services/nutritionApi'
 import {
   getMemberActiveWorkoutPlanApi,
@@ -53,6 +58,7 @@ export interface WeeklyDayExerciseItem {
   equipmentName: string | null
   setupGuide: string
   videoUrl: string | null
+  thumbnailUrl: string | null
   contraindicationCodes: string[]
 }
 
@@ -338,7 +344,8 @@ export function useMemberWeeklyWorkout() {
             difficultyBadge: mapDifficultyShortVi(diff),
             equipmentName: cat?.equipmentName ?? 'Tay không',
             setupGuide: cat?.setupGuide ?? it.note ?? 'Thực hiện đúng biên độ và nhịp thở.',
-            videoUrl: cat?.videoUrl ?? null,
+            videoUrl: resolveExerciseVideoUrl(cat?.code ?? it.exerciseCode, cat?.videoUrl),
+            thumbnailUrl: resolveExerciseThumbnailUrl(cat?.code ?? it.exerciseCode, cat?.thumbnailUrl),
             contraindicationCodes: cat?.contraindications.map((c) => c.code) ?? [],
           }
         })
@@ -381,7 +388,8 @@ export function useMemberWeeklyWorkout() {
             difficultyBadge: mapDifficultyShortVi(diff),
             equipmentName: cat?.equipmentName ?? 'Tay không',
             setupGuide: cat?.setupGuide ?? ex.note ?? 'Giữ lưng thẳng và kiểm soát nhịp thở.',
-            videoUrl: cat?.videoUrl ?? null,
+            videoUrl: resolveExerciseVideoUrl(cat?.code, cat?.videoUrl),
+            thumbnailUrl: resolveExerciseThumbnailUrl(cat?.code, cat?.thumbnailUrl),
             contraindicationCodes: cat?.contraindications.map((c) => c.code) ?? [],
           }
         })
@@ -437,7 +445,8 @@ export function useMemberWeeklyWorkout() {
           difficultyBadge: mapDifficultyShortVi(eff.difficulty),
           equipmentName: eff.equipmentName ?? 'Tay không',
           setupGuide: eff.setupGuide,
-          videoUrl: eff.videoUrl,
+          videoUrl: resolveExerciseVideoUrl(eff.code, eff.videoUrl),
+          thumbnailUrl: resolveExerciseThumbnailUrl(eff.code, eff.thumbnailUrl),
           contraindicationCodes: eff.contraindications.map((c) => c.code),
         }
       })

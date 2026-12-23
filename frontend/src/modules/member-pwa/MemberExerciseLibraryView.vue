@@ -1,10 +1,15 @@
 <script setup lang="ts">
-import { AlertTriangle, Search, SlidersHorizontal, X } from 'lucide-vue-next'
+import { AlertTriangle, Play, Search, SlidersHorizontal, X } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { listExercisesApi, type ExerciseDto } from '@/services/exerciseApi'
+import {
+  listExercisesApi,
+  resolveExerciseThumbnailUrl,
+  type ExerciseDto,
+} from '@/services/exerciseApi'
 import { listMyInjuriesApi, type MemberInjuryDto } from '@/services/profileApi'
 import DifficultySignalBadge from './components/DifficultySignalBadge.vue'
+import ExerciseVideoPlayer from './components/ExerciseVideoPlayer.vue'
 import MemberBottomSheet from './components/MemberBottomSheet.vue'
 import MuscleFigureSvg from './components/MuscleFigureSvg.vue'
 import { mapDifficultyShortVi } from './useMemberWeeklyWorkout'
@@ -162,16 +167,23 @@ onMounted(async () => {
         @click="detailItem = ex"
       >
         <div>
-          <div class="h-36 w-full overflow-hidden rounded-2xl">
+          <div class="relative h-36 w-full overflow-hidden rounded-2xl bg-[#0b0e11]">
             <img
-              v-if="ex.thumbnailUrl"
-              :src="ex.thumbnailUrl"
+              v-if="resolveExerciseThumbnailUrl(ex.code, ex.thumbnailUrl)"
+              :src="resolveExerciseThumbnailUrl(ex.code, ex.thumbnailUrl) ?? undefined"
               :alt="ex.name"
               loading="lazy"
               decoding="async"
               class="h-full w-full object-cover"
             />
             <MuscleFigureSvg v-else :muscle="ex.primaryMuscle" />
+            <span
+              v-if="resolveExerciseThumbnailUrl(ex.code, ex.thumbnailUrl)"
+              class="absolute right-2 bottom-2 flex h-7 w-7 items-center justify-center rounded-full border border-[#c8f135]/40 bg-[#0b0e11]/80 text-[#c8f135]"
+              aria-hidden="true"
+            >
+              <Play class="h-3.5 w-3.5 fill-current" />
+            </span>
           </div>
 
           <h2 class="mt-2.5 line-clamp-1 text-sm font-extrabold text-white">{{ ex.name }}</h2>
@@ -241,19 +253,13 @@ onMounted(async () => {
       @close="detailItem = null"
     >
       <div v-if="detailItem" class="space-y-4 pb-2">
-        <video
-          v-if="detailItem.videoUrl"
-          :src="detailItem.videoUrl"
-          autoplay
-          loop
-          muted
-          playsinline
-          preload="metadata"
-          class="max-h-56 w-full rounded-2xl bg-black object-contain"
+        <ExerciseVideoPlayer
+          :code="detailItem.code"
+          :video-url="detailItem.videoUrl"
+          :thumbnail-url="detailItem.thumbnailUrl"
+          :primary-muscle="detailItem.primaryMuscle"
+          :title="detailItem.name"
         />
-        <div v-else class="mx-auto h-44 w-40">
-          <MuscleFigureSvg :muscle="detailItem.primaryMuscle" />
-        </div>
 
         <div class="flex flex-wrap items-center gap-2">
           <DifficultySignalBadge :level="mapDifficultyShortVi(detailItem.difficulty)" />
