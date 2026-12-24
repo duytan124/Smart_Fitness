@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { HubConnectionState, type HubConnection } from '@microsoft/signalr'
-import { Bell, BellOff, CheckCheck, Loader2, RefreshCw, Smartphone } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Bell, BellOff, CheckCheck, Loader2, RefreshCw, Send, Smartphone } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { formatDateTimeVi } from '@/platform/format'
 import {
@@ -9,43 +8,35 @@ import {
   requestNotificationPermission,
   type PushCapability,
 } from '@/platform/push'
-import { isIosSafari } from '@/platform/pwa'
+import { isIosSafari, registerServiceWorker } from '@/platform/pwa'
 import { ApiError } from '@/services/api'
 import {
   arrayBufferToBase64,
-  createNotificationsHubConnection,
-  getUnreadNotificationCountApi,
   getVapidPublicKeyApi,
-  listNotificationsApi,
-  markAllNotificationsReadApi,
-  markNotificationReadApi,
   removePushSubscriptionApi,
   savePushSubscriptionApi,
   urlBase64ToUint8Array,
   type NotificationDto,
-  type NotificationRealtimePayload,
-  type NotificationUnreadCountDto,
 } from '@/services/notificationApi'
-import { useAuthStore } from '@/stores/auth'
+import { useNotificationStore } from '@/stores/notifications'
 
 const router = useRouter()
-const authStore = useAuthStore()
+const notificationStore = useNotificationStore()
 
 const rootRef = ref<HTMLElement | null>(null)
 const isOpen = ref(false)
-const isLoading = ref(false)
-const isMarkingAll = ref(false)
 const isUpdatingPush = ref(false)
-const notifications = ref<NotificationDto[]>([])
-const unreadCount = ref(0)
-const errorMessage = ref('')
 const pushMessage = ref('')
 const pushSubscribed = ref(false)
 const pushCapability = ref<PushCapability>(getPushCapability())
-const realtimeConnected = ref(false)
 
-let hubConnection: HubConnection | null = null
-let disposed = false
+const notifications = computed(() => notificationStore.notifications)
+const unreadCount = computed(() => notificationStore.unreadCount)
+const isLoading = computed(() => notificationStore.isLoading)
+const isMarkingAll = computed(() => notificationStore.isMarkingAll)
+const isSendingTest = computed(() => notificationStore.isSendingTest)
+const errorMessage = computed(() => notificationStore.errorMessage)
+const realtimeConnected = computed(() => notificationStore.realtimeConnected)
 
 const badgeLabel = computed<string>(() => {
   if (unreadCount.value <= 0) return ''
@@ -70,6 +61,8 @@ function badgeToneForType(type: string): string {
       return 'bg-rose-100 text-rose-800'
     case 'BookingUpdate':
       return 'bg-emerald-100 text-emerald-800'
+    case 'WaterReminder':
+      return 'bg-cyan-100 text-cyan-800'
     default:
       return 'bg-slate-100 text-slate-700'
   }
@@ -89,37 +82,8 @@ function extractErrorMessage(error: unknown, fallback: string): string {
   return fallback
 }
 
-async function loadUnreadCount(): Promise<void> {
-  if (!authStore.isAuthenticated) {
-    unreadCount.value = 0
-    return
-  }
-  try {
-    const res = await getUnreadNotificationCountApi()
-    unreadCount.value = res.unreadCount
-  } catch {
-    // Giữ nguyên số lượng hiện tại nếu mạng chập chờn.
-  }
-}
-
 async function loadNotifications(): Promise<void> {
-  if (!authStore.isAuthenticated) {
-    notifications.value = []
-    unreadCount.value = 0
-    return
-  }
-
-  isLoading.value = true
-  errorMessage.value = ''
-  try {
-    const res = await listNotificationsApi({ limit: 30 })
-    notifications.value = res.items
-    unreadCount.value = res.unreadCount
-  } catch (error) {
-    errorMessage.value = extractErrorMessage(error, 'Không thể tải danh sách thông báo.')
-  } finally {
-    isLoading.value = false
-  }
+  await notificationStore.loadNotifications(30)
 }
 
 async function refreshPushState(): Promise<void> {
@@ -129,7 +93,10 @@ async function refreshPushState(): Promise<void> {
     return
   }
   try {
-    const registration = await navigator.serviceWorker.getRegistration('/')
+    let registration = await navigator.serviceWorker.getRegistration('/')
+    if (!registration) {
+      registration = (await registerServiceWorker()) ?? undefined
+    }
     if (!registration) {
       pushSubscribed.value = false
       return
@@ -155,6 +122,7 @@ async function togglePushSubscription(): Promise<void> {
   try {
     const registration =
       (await navigator.serviceWorker.getRegistration('/')) ??
+      (await registerServiceWorker()) ??
       (await navigator.serviceWorker.ready)
 
     if (pushSubscribed.value) {
@@ -211,78 +179,6 @@ async function togglePushSubscription(): Promise<void> {
   }
 }
 
-async function stopHub(): Promise<void> {
-  realtimeConnected.value = false
-  if (!hubConnection) return
-  const current = hubConnection
-  hubConnection = null
-  try {
-    await current.stop()
-  } catch {
-    // Bỏ qua lỗi đóng kết nối khi component unmount.
-  }
-}
-
-async function startHub(): Promise<void> {
-  if (disposed || !authStore.isAuthenticated) {
-    return
-  }
-  if (hubConnection && hubConnection.state !== HubConnectionState.Disconnected) {
-    return
-  }
-
-  await stopHub()
-
-  const connection = createNotificationsHubConnection(() => authStore.accessToken ?? '')
-  connection.on('ReceiveNotification', (payload: NotificationRealtimePayload) => {
-    if (!payload?.notification) return
-    const incoming = payload.notification
-    const exists = notifications.value.some((n) => n.id === incoming.id)
-    if (!exists) {
-      notifications.value = [incoming, ...notifications.value].slice(0, 30)
-    }
-    if (typeof payload.unreadCount === 'number') {
-      unreadCount.value = Math.max(0, payload.unreadCount)
-    }
-  })
-
-  connection.on('UnreadCountChanged', (payload: NotificationUnreadCountDto) => {
-    if (typeof payload?.unreadCount === 'number') {
-      unreadCount.value = Math.max(0, payload.unreadCount)
-    }
-  })
-
-  connection.onreconnected(() => {
-    realtimeConnected.value = true
-    void loadUnreadCount()
-    if (isOpen.value) {
-      void loadNotifications()
-    }
-  })
-
-  connection.onreconnecting(() => {
-    realtimeConnected.value = false
-  })
-
-  connection.onclose(() => {
-    realtimeConnected.value = false
-  })
-
-  hubConnection = connection
-
-  try {
-    await connection.start()
-    if (disposed || hubConnection !== connection) {
-      await connection.stop()
-      return
-    }
-    realtimeConnected.value = true
-  } catch {
-    realtimeConnected.value = false
-    // Dự phòng REST im lặng nếu SignalR tạm thời chưa sẵn sàng.
-  }
-}
-
 async function toggleOpen(): Promise<void> {
   isOpen.value = !isOpen.value
   if (isOpen.value) {
@@ -292,16 +188,7 @@ async function toggleOpen(): Promise<void> {
 
 async function handleItemClick(item: NotificationDto): Promise<void> {
   if (!item.isRead) {
-    try {
-      const updated = await markNotificationReadApi(item.id)
-      const index = notifications.value.findIndex((n) => n.id === item.id)
-      if (index !== -1) {
-        notifications.value[index] = updated
-      }
-      unreadCount.value = Math.max(0, unreadCount.value - 1)
-    } catch (error) {
-      errorMessage.value = extractErrorMessage(error, 'Không thể đánh dấu thông báo đã đọc.')
-    }
+    await notificationStore.markAsRead(item.id)
   }
 
   if (isSafeInternalLink(item.deepLink)) {
@@ -311,20 +198,14 @@ async function handleItemClick(item: NotificationDto): Promise<void> {
 }
 
 async function handleMarkAllRead(): Promise<void> {
-  if (isMarkingAll.value || unreadCount.value === 0) return
-  isMarkingAll.value = true
-  errorMessage.value = ''
-  try {
-    await markAllNotificationsReadApi()
-    const nowIso = new Date().toISOString()
-    notifications.value = notifications.value.map((n) =>
-      n.isRead ? n : { ...n, isRead: true, readAt: n.readAt ?? nowIso },
-    )
-    unreadCount.value = 0
-  } catch (error) {
-    errorMessage.value = extractErrorMessage(error, 'Không thể đánh dấu tất cả thông báo đã đọc.')
-  } finally {
-    isMarkingAll.value = false
+  await notificationStore.markAllAsRead()
+}
+
+async function handleSendTest(): Promise<void> {
+  pushMessage.value = ''
+  const sent = await notificationStore.sendSelfTest()
+  if (sent) {
+    pushMessage.value = 'Đã gửi thông báo kiểm tra!'
   }
 }
 
@@ -342,38 +223,16 @@ function handleKeydown(event: KeyboardEvent): void {
   }
 }
 
-watch(
-  () => authStore.user?.id ?? null,
-  (newUserId) => {
-    notifications.value = []
-    unreadCount.value = 0
-    errorMessage.value = ''
-    pushMessage.value = ''
-    if (newUserId && authStore.isAuthenticated) {
-      void loadUnreadCount()
-      void startHub()
-    } else {
-      isOpen.value = false
-      void stopHub()
-    }
-  },
-)
-
 onMounted(() => {
   document.addEventListener('click', handleOutsideClick)
   document.addEventListener('keydown', handleKeydown)
-  if (authStore.isAuthenticated) {
-    void loadUnreadCount()
-    void startHub()
-  }
+  notificationStore.syncWithAuth()
   void refreshPushState()
 })
 
 onBeforeUnmount(() => {
-  disposed = true
   document.removeEventListener('click', handleOutsideClick)
   document.removeEventListener('keydown', handleKeydown)
-  void stopHub()
 })
 </script>
 
@@ -423,6 +282,16 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="flex items-center gap-1">
+          <button
+            type="button"
+            class="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg px-2 text-xs font-medium text-sky-700 transition-colors hover:bg-sky-50 disabled:opacity-50"
+            title="Gửi thông báo kiểm tra (In-app + Web Push)"
+            :disabled="isSendingTest"
+            @click="handleSendTest"
+          >
+            <Send class="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Gửi thử</span>
+          </button>
           <button
             type="button"
             class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800"

@@ -166,7 +166,9 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
   swErrorState.value = null
 
   try {
-    const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+    // Bản Production dùng /sw.js (đã importScripts /sw-push.js); bản Dev đăng ký thẳng /sw-push.js để Web Push hoạt động cả ở localhost:5173.
+    const scriptUrl = import.meta.env.PROD ? '/sw.js' : '/sw-push.js'
+    const registration = await navigator.serviceWorker.register(scriptUrl, { scope: '/' })
     swStatusState.value = SW_STATUS.Registered
     return registration
   } catch (error) {

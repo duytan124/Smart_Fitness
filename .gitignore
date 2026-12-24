@@ -44,3 +44,4 @@ ai-service/models/*.txt
 pg_data/
 uploads/
 *.tmp
+.vapid-dev-keys.json

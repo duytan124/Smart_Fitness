@@ -24,7 +24,4 @@ app.use(router)
 app.mount('#app')
 
 initPwaListeners()
-
-if (import.meta.env.PROD) {
-  void registerServiceWorker()
-}
+void registerServiceWorker()

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using SmartFitness.Core.Common;
 using SmartFitness.Core.DTOs.Notifications;
@@ -625,5 +626,164 @@ public class NotificationAndCronTests
         Assert.Equal(0, await service.GetUnreadCountAsync(owner.Id));
         Assert.Equal(2, realtime.UnreadChanges.Count);
         Assert.Equal(0, realtime.UnreadChanges[1].UnreadCount);
+    }
+
+    [Fact]
+    public void VapidWebPushClient_GeneratesAndReusesDevKeysInDevelopment()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"sf-vapid-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder()
+                .AddInMemoryCollection()
+                .Build();
+            var env = new TestHostEnvironment
+            {
+                EnvironmentName = Microsoft.Extensions.Hosting.Environments.Development,
+                ContentRootPath = tempDir
+            };
+
+            using var firstClient = new VapidWebPushClient(
+                config,
+                env,
+                NullLogger<VapidWebPushClient>.Instance);
+            Assert.False(string.IsNullOrWhiteSpace(firstClient.VapidPublicKey));
+            Assert.True(File.Exists(Path.Combine(tempDir, ".vapid-dev-keys.json")));
+
+            using var secondClient = new VapidWebPushClient(
+                config,
+                env,
+                NullLogger<VapidWebPushClient>.Instance);
+            Assert.Equal(firstClient.VapidPublicKey, secondClient.VapidPublicKey);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task PtBookingService_DispatchesNotificationsOnCreateAndApprove()
+    {
+        var baseTime = VietnamTime.NowUtc;
+        var clock = new FakeTimeProvider(baseTime);
+        await using var db = CreateDbContext();
+
+        var pt = CreateUser(UserRole.PT, baseTime, "HLV Thông Báo");
+        var member = CreateUser(UserRole.Member, baseTime, "HV Thông Báo");
+        db.Users.AddRange(pt, member);
+        db.PtProfiles.Add(new PtProfile
+        {
+            UserId = pt.Id,
+            Tier = PtTier.Senior,
+            BaseSalaryVnd = 7_000_000m,
+            SessionRateVnd = 250_000m,
+            CommissionPercent = 8m,
+            IsActive = true,
+            CreatedAt = baseTime,
+            UpdatedAt = baseTime
+        });
+
+        for (var dow = 0; dow <= 6; dow++)
+        {
+            db.PtWeeklyAvailabilities.Add(new PtWeeklyAvailability
+            {
+                Id = Guid.NewGuid(),
+                PtId = pt.Id,
+                DayOfWeek = dow,
+                StartTime = new TimeOnly(6, 0),
+                EndTime = new TimeOnly(22, 0),
+                IsActive = true,
+                CreatedAt = baseTime,
+                UpdatedAt = baseTime
+            });
+        }
+
+        var hvPlan = new MembershipPlan
+        {
+            Id = Guid.NewGuid(),
+            Name = "HV 1T",
+            DurationDays = 30,
+            DurationMonths = 1,
+            PriceVnd = 1_000_000m,
+            CreatedAt = baseTime,
+            UpdatedAt = baseTime
+        };
+        var ptPkg = new PtPackage
+        {
+            Id = Guid.NewGuid(),
+            Name = "PT 10B",
+            TotalSessions = 10,
+            ValidityDays = 90,
+            PriceVnd = 4_000_000m,
+            CreatedAt = baseTime,
+            UpdatedAt = baseTime
+        };
+        db.MembershipPlans.Add(hvPlan);
+        db.PtPackages.Add(ptPkg);
+
+        db.Subscriptions.AddRange(
+            new Subscription
+            {
+                Id = Guid.NewGuid(),
+                MemberId = member.Id,
+                Kind = SubscriptionKind.Hv,
+                MembershipPlanId = hvPlan.Id,
+                Status = SubscriptionRecordStatus.Active,
+                StartAt = baseTime.AddDays(-1),
+                EndAt = baseTime.AddDays(30),
+                DurationMonthsSnapshot = 1,
+                CreatedAt = baseTime,
+                UpdatedAt = baseTime
+            },
+            new Subscription
+            {
+                Id = Guid.NewGuid(),
+                MemberId = member.Id,
+                Kind = SubscriptionKind.Pt,
+                PtPackageId = ptPkg.Id,
+                Status = SubscriptionRecordStatus.Active,
+                StartAt = baseTime.AddDays(-1),
+                EndAt = baseTime.AddDays(60),
+                TotalSessions = 10,
+                UsedSessions = 0,
+                HeldSessions = 0,
+                AssignedPtId = pt.Id,
+                SellerPtId = pt.Id,
+                CommissionRateSnapshot = 8m,
+                CreatedAt = baseTime,
+                UpdatedAt = baseTime
+            });
+        await db.SaveChangesAsync();
+
+        var (notifService, _, realtime, _) = CreateSut(db, clock);
+        var bookingService = new PtBookingService(
+            db,
+            new DatabaseSubscriptionGateService(db),
+            new EventLogService(db),
+            violationRecorders: null,
+            notificationService: notifService);
+
+        var startDate = VietnamTime.Today.AddDays(2);
+        var startAt = new DateTimeOffset(startDate.Year, startDate.Month, startDate.Day, 10, 0, 0, TimeSpan.FromHours(7)).ToUniversalTime();
+        var booking = await bookingService.CreateBookingAsync(member.Id, new SmartFitness.Core.DTOs.Booking.CreateBookingRequest(pt.Id, startAt));
+
+        Assert.Single(realtime.Received, r => r.UserId == pt.Id && r.Dto.Type == nameof(NotificationType.BookingUpdate));
+
+        await bookingService.ApproveBookingAsync(pt.Id, booking.Id);
+        Assert.Single(realtime.Received, r => r.UserId == member.Id && r.Dto.Type == nameof(NotificationType.BookingUpdate));
+    }
+
+    private sealed class TestHostEnvironment : Microsoft.Extensions.Hosting.IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = Microsoft.Extensions.Hosting.Environments.Development;
+        public string ApplicationName { get; set; } = "SmartFitness.Tests";
+        public string ContentRootPath { get; set; } = string.Empty;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } =
+            new Microsoft.Extensions.FileProviders.NullFileProvider();
     }
 }

@@ -13,7 +13,8 @@ public sealed class SubscriptionActionService(
     SmartFitnessDbContext dbContext,
     IEventLogService eventLogService,
     IEnumerable<ISubscriptionFreezeHook> freezeHooks,
-    IEnumerable<IPtReassignmentHook> ptReassignmentHooks) : ISubscriptionActionService
+    IEnumerable<IPtReassignmentHook> ptReassignmentHooks,
+    INotificationService? notificationService = null) : ISubscriptionActionService
 {
     public const int MinimumFreezeMonths = 3;
     public const int MaxFreezeDays = 30;
@@ -186,6 +187,14 @@ public sealed class SubscriptionActionService(
             }
 
             var planName = subscription.MembershipPlan?.Name ?? subscription.PtPackage?.Name;
+            await TryNotifyAsync(
+                subscription.MemberId,
+                NotificationType.System,
+                "Gói hội viên đã được bảo lưu",
+                $"Gói {planName ?? "hội viên"} đã bảo lưu từ {freezeRecord.StartDate:dd/MM/yyyy} đến {freezeRecord.EndDate:dd/MM/yyyy}. Hạn mới: {VietnamTime.FormatDate(subscription.EndAt)}.",
+                "/member/plans",
+                ct);
+
             return new FreezeActionResponse(
                 Subscription: MapSubscription(subscription, planName, null, nowUtc),
                 FreezeRecord: MapFreezeRecord(freezeRecord));
@@ -290,6 +299,14 @@ public sealed class SubscriptionActionService(
             }
 
             var planName = subscription.MembershipPlan?.Name ?? subscription.PtPackage?.Name;
+            await TryNotifyAsync(
+                subscription.MemberId,
+                NotificationType.System,
+                "Gói hội viên đã hoạt động trở lại",
+                $"Gói {planName ?? "hội viên"} đã kết thúc bảo lưu. Hạn sử dụng mới: {VietnamTime.FormatDate(subscription.EndAt)}.",
+                "/member/plans",
+                ct);
+
             return new FreezeActionResponse(
                 Subscription: MapSubscription(subscription, planName, null, nowUtc),
                 FreezeRecord: MapFreezeRecord(freezeRecord));
@@ -497,6 +514,28 @@ public sealed class SubscriptionActionService(
             }
 
             var planName = subscription.PtPackage?.Name ?? subscription.MembershipPlan?.Name;
+            await TryNotifyAsync(
+                subscription.MemberId,
+                NotificationType.System,
+                "Đã thay đổi huấn luyện viên phụ trách",
+                $"Gói {planName ?? "PT"} của bạn đã được chuyển sang HLV {newPtProfile.User.FullName}.",
+                "/member/plans",
+                ct);
+            await TryNotifyAsync(
+                request.NewPtId,
+                NotificationType.System,
+                "Phân công phụ trách học viên PT",
+                $"Bạn vừa được phân công phụ trách gói {planName ?? "PT"} và hưởng hoa hồng gói tương ứng.",
+                "/pt/members",
+                ct);
+            await TryNotifyAsync(
+                oldPtId,
+                NotificationType.System,
+                "Cập nhật bàn giao học viên PT",
+                $"Gói {planName ?? "PT"} trước đây của bạn đã được chuyển sang HLV {newPtProfile.User.FullName}.",
+                "/pt/members",
+                ct);
+
             return new SwitchPtResponse(
                 Subscription: MapSubscription(subscription, planName, newPtProfile.User.FullName, nowUtc),
                 Reassignment: new PtReassignmentDto(
@@ -518,6 +557,29 @@ public sealed class SubscriptionActionService(
                 await transaction.RollbackAsync(ct);
             }
             throw;
+        }
+    }
+
+    private async Task TryNotifyAsync(
+        Guid userId,
+        NotificationType type,
+        string title,
+        string body,
+        string deepLink,
+        CancellationToken ct)
+    {
+        if (notificationService is null || userId == Guid.Empty)
+        {
+            return;
+        }
+
+        try
+        {
+            await notificationService.CreateAndDispatchAsync(userId, type, title, body, deepLink, dedupeKey: null, ct: ct);
+        }
+        catch
+        {
+            // Bỏ qua lỗi thông báo phụ để không làm hỏng nghiệp vụ đã commit.
         }
     }
 

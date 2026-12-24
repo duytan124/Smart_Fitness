@@ -1,9 +1,26 @@
 <script setup lang="ts">
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, WifiOff, X } from 'lucide-vue-next'
+import { onBeforeUnmount, watch } from 'vue'
 import { RouterView } from 'vue-router'
 import { TOAST_KINDS, useAppStore, type ToastKind } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
+import { useNotificationStore } from '@/stores/notifications'
 
 const appStore = useAppStore()
+const authStore = useAuthStore()
+const notificationStore = useNotificationStore()
+
+watch(
+  () => [authStore.isAuthenticated, authStore.user?.id] as const,
+  () => {
+    notificationStore.syncWithAuth()
+  },
+  { immediate: true },
+)
+
+onBeforeUnmount(() => {
+  void notificationStore.stopHub()
+})
 
 function toastClasses(kind: ToastKind): string {
   switch (kind) {

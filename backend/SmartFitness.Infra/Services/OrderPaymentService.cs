@@ -14,7 +14,8 @@ namespace SmartFitness.Infra.Services;
 public sealed class OrderPaymentService(
     SmartFitnessDbContext dbContext,
     VnPayOptions vnPayOptions,
-    IEventLogService eventLogService) : IOrderPaymentService
+    IEventLogService eventLogService,
+    INotificationService? notificationService = null) : IOrderPaymentService
 {
     public async Task<CreateOrderResponse> CreateVnPayOrderAsync(
         Guid memberId,
@@ -588,6 +589,26 @@ public sealed class OrderPaymentService(
                 {
                     await transaction.CommitAsync(ct);
                 }
+
+                await TryNotifyAsync(
+                    invoice.MemberId,
+                    NotificationType.System,
+                    "Thanh toán VNPay thành công",
+                    $"Gói tập của bạn đã được kích hoạt (hiệu lực tới {VietnamTime.FormatDate(activation.Subscription.EndAt)}).",
+                    "/member/plans",
+                    ct);
+
+                if (invoice.PlanKind == SubscriptionKind.Pt && activation.Subscription.AssignedPtId.HasValue)
+                {
+                    await TryNotifyAsync(
+                        activation.Subscription.AssignedPtId.Value,
+                        NotificationType.System,
+                        "Học viên mới đăng ký gói PT",
+                        "Một hội viên vừa thanh toán trực tuyến VNPay gói PT với bạn.",
+                        "/pt/members",
+                        ct);
+                }
+
                 return new VnPayIpnResponse("00", "Confirm Success");
             }
 
@@ -693,6 +714,29 @@ public sealed class OrderPaymentService(
 
         dbContext.Subscriptions.Add(ptSub);
         return (ptSub, commissionAmountVnd);
+    }
+
+    private async Task TryNotifyAsync(
+        Guid userId,
+        NotificationType type,
+        string title,
+        string body,
+        string deepLink,
+        CancellationToken ct)
+    {
+        if (notificationService is null || userId == Guid.Empty)
+        {
+            return;
+        }
+
+        try
+        {
+            await notificationService.CreateAndDispatchAsync(userId, type, title, body, deepLink, dedupeKey: null, ct: ct);
+        }
+        catch
+        {
+            // Không làm gián đoạn phản hồi Webhook IPN gửi về VNPay.
+        }
     }
 
     private async Task<string> GenerateUniqueTxnRefAsync(DateTimeOffset nowUtc, CancellationToken ct)

@@ -20,7 +20,7 @@ import {
   requestNotificationPermission,
   type PushCapability,
 } from '@/platform/push'
-import { isStandalone, requestContextualInstallPrompt } from '@/platform/pwa'
+import { isStandalone, registerServiceWorker, requestContextualInstallPrompt } from '@/platform/pwa'
 import {
   listFoodItemsApi,
   resolveFoodImageUrl,
@@ -640,6 +640,7 @@ async function handleEnableWaterReminderPush(): Promise<void> {
       if (vapid.configured && vapid.publicKey) {
         const reg =
           (await navigator.serviceWorker.getRegistration('/')) ??
+          (await registerServiceWorker()) ??
           (await navigator.serviceWorker.ready)
         const sub = await reg.pushManager.subscribe({
           userVisibleOnly: true,
