@@ -328,7 +328,7 @@ public static class DependencyInjection
         services.TryAddSingleton<IChatRealtimeNotifier, NullChatRealtimeNotifier>();
         services.AddScoped<IDirectChatService, DirectChatService>();
         services.TryAddSingleton<INotificationRealtimeNotifier, NullNotificationRealtimeNotifier>();
-        services.AddSingleton<IWebPushClient, NoOpWebPushClient>();
+        services.AddSingleton<IWebPushClient, VapidWebPushClient>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<IChurnService, ChurnService>();
         services.AddScoped<IAdminDashboardService, AdminDashboardService>();

@@ -14,7 +14,8 @@ public sealed class PtBookingService(
     SmartFitnessDbContext dbContext,
     ISubscriptionGateService subscriptionGateService,
     IEventLogService eventLogService,
-    IEnumerable<IPtViolationRecorder>? violationRecorders = null) : IPtBookingService
+    IEnumerable<IPtViolationRecorder>? violationRecorders = null,
+    INotificationService? notificationService = null) : IPtBookingService
 {
     public const int MaxReasonLength = 500;
     public const string OutcomeCompleteSession = "CompleteSession";
@@ -236,6 +237,14 @@ public sealed class PtBookingService(
                 await transaction.CommitAsync(ct);
             }
 
+            await TryNotifyAsync(
+                booking.PtId,
+                NotificationType.BookingUpdate,
+                "Yêu cầu đặt lịch tập PT mới",
+                $"Hội viên {member.FullName} vừa đặt buổi tập lúc {VietnamTime.FormatTime(booking.StartAt)} ngày {VietnamTime.FormatDate(booking.StartAt)}.",
+                "/pt/schedule",
+                ct);
+
             return MapBooking(booking, member.FullName, ptProfile.User.FullName);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException pg &&
@@ -346,6 +355,14 @@ public sealed class PtBookingService(
             {
                 await transaction.CommitAsync(ct);
             }
+
+            await TryNotifyAsync(
+                booking.MemberId,
+                NotificationType.BookingUpdate,
+                "Lịch tập PT đã được duyệt",
+                $"HLV {booking.Pt?.FullName ?? "PT"} đã duyệt buổi tập lúc {VietnamTime.FormatTime(booking.StartAt)} ngày {VietnamTime.FormatDate(booking.StartAt)}.",
+                "/member/bookings",
+                ct);
 
             return MapBooking(
                 booking,
@@ -459,6 +476,14 @@ public sealed class PtBookingService(
             {
                 await transaction.CommitAsync(ct);
             }
+
+            await TryNotifyAsync(
+                booking.MemberId,
+                NotificationType.BookingUpdate,
+                "Yêu cầu đặt lịch PT bị từ chối",
+                $"Buổi tập lúc {VietnamTime.FormatTime(booking.StartAt)} ngày {VietnamTime.FormatDate(booking.StartAt)} chưa được duyệt{(trimmedReason is not null ? $": {trimmedReason}" : ".")}",
+                "/member/bookings",
+                ct);
 
             return MapBooking(
                 booking,
@@ -676,6 +701,28 @@ public sealed class PtBookingService(
                 await transaction.CommitAsync(ct);
             }
 
+            var timeDesc = $"{VietnamTime.FormatTime(booking.StartAt)} ngày {VietnamTime.FormatDate(booking.StartAt)}";
+            if (role == UserRole.Member)
+            {
+                await TryNotifyAsync(
+                    booking.PtId,
+                    NotificationType.BookingUpdate,
+                    toStatus == PtBookingStatus.LateCancelled ? "Hội viên hủy lịch tập muộn" : "Hội viên đã hủy lịch tập PT",
+                    $"Hội viên {booking.Member?.FullName ?? string.Empty} đã hủy buổi tập lúc {timeDesc}.",
+                    "/pt/schedule",
+                    ct);
+            }
+            else
+            {
+                await TryNotifyAsync(
+                    booking.MemberId,
+                    NotificationType.BookingUpdate,
+                    "Lịch tập PT đã bị hủy",
+                    $"Buổi tập lúc {timeDesc} đã được hủy{(trimmedReason is not null ? $": {trimmedReason}" : ".")}",
+                    "/member/bookings",
+                    ct);
+            }
+
             return MapBooking(
                 booking,
                 booking.Member?.FullName ?? string.Empty,
@@ -879,6 +926,14 @@ public sealed class PtBookingService(
                 await transaction.CommitAsync(ct);
             }
 
+            await TryNotifyAsync(
+                booking.PtId,
+                NotificationType.BookingUpdate,
+                "Hội viên đề nghị dời lịch PT",
+                $"Hội viên {booking.Member?.FullName ?? string.Empty} vừa đổi buổi tập sang {VietnamTime.FormatTime(newStartUtc)} ngày {VietnamTime.FormatDate(newStartUtc)} (chờ duyệt).",
+                "/pt/schedule",
+                ct);
+
             return MapBooking(
                 booking,
                 booking.Member?.FullName ?? string.Empty,
@@ -1007,6 +1062,14 @@ public sealed class PtBookingService(
                 await transaction.CommitAsync(ct);
             }
 
+            await TryNotifyAsync(
+                booking.MemberId,
+                NotificationType.BookingUpdate,
+                "Buổi tập PT được báo vắng mặt",
+                $"HLV đã báo vắng mặt cho buổi tập lúc {VietnamTime.FormatTime(booking.StartAt)} ngày {VietnamTime.FormatDate(booking.StartAt)}. Bạn có 24 giờ để khiếu nại nếu có nhầm lẫn.",
+                "/member/bookings",
+                ct);
+
             return MapBooking(
                 booking,
                 booking.Member?.FullName ?? string.Empty,
@@ -1119,6 +1182,14 @@ public sealed class PtBookingService(
                 await transaction.CommitAsync(ct);
             }
 
+            await TryNotifyAsync(
+                booking.MemberId,
+                NotificationType.BookingUpdate,
+                "HLV đã báo hoàn thành buổi tập PT",
+                $"Vui lòng xác nhận hoàn thành buổi tập ngày {VietnamTime.FormatDate(booking.StartAt)} trong vòng 24 giờ.",
+                "/member/bookings",
+                ct);
+
             return MapBooking(
                 booking,
                 booking.Member?.FullName ?? string.Empty,
@@ -1219,6 +1290,14 @@ public sealed class PtBookingService(
             {
                 await transaction.CommitAsync(ct);
             }
+
+            await TryNotifyAsync(
+                booking.PtId,
+                NotificationType.BookingUpdate,
+                "Hội viên đã xác nhận hoàn thành buổi tập",
+                $"Hội viên {booking.Member?.FullName ?? string.Empty} đã xác nhận hoàn thành buổi tập lúc {VietnamTime.FormatTime(booking.StartAt)} ngày {VietnamTime.FormatDate(booking.StartAt)}.",
+                "/pt/schedule",
+                ct);
 
             return MapBooking(
                 booking,
@@ -1339,6 +1418,14 @@ public sealed class PtBookingService(
                 await transaction.CommitAsync(ct);
             }
 
+            await TryNotifyAsync(
+                booking.PtId,
+                NotificationType.BookingUpdate,
+                "Hội viên gửi khiếu nại buổi tập PT",
+                $"Buổi tập ngày {VietnamTime.FormatDate(booking.StartAt)} đang chờ quản trị viên phân xử: {trimmedReason}",
+                "/pt/schedule",
+                ct);
+
             return MapBooking(
                 booking,
                 booking.Member?.FullName ?? string.Empty,
@@ -1444,6 +1531,14 @@ public sealed class PtBookingService(
             {
                 await transaction.CommitAsync(ct);
             }
+
+            await TryNotifyAsync(
+                booking.PtId,
+                NotificationType.BookingUpdate,
+                "Hội viên báo HLV vắng mặt",
+                $"Buổi tập lúc {VietnamTime.FormatTime(booking.StartAt)} ngày {VietnamTime.FormatDate(booking.StartAt)} đang chờ quản trị viên giải quyết.",
+                "/pt/schedule",
+                ct);
 
             return MapBooking(
                 booking,
@@ -1608,6 +1703,24 @@ public sealed class PtBookingService(
                 await transaction.CommitAsync(ct);
             }
 
+            var resolveSummary = isComplete
+                ? "Quản trị viên đã xác nhận tính hoàn thành buổi tập."
+                : "Quản trị viên đã hủy buổi tập và hoàn lại buổi cho hội viên.";
+            await TryNotifyAsync(
+                booking.MemberId,
+                NotificationType.BookingUpdate,
+                "Kết quả xử lý khiếu nại lịch PT",
+                $"{resolveSummary} Ghi chú: {trimmedNote}",
+                "/member/bookings",
+                ct);
+            await TryNotifyAsync(
+                booking.PtId,
+                NotificationType.BookingUpdate,
+                "Kết quả xử lý khiếu nại lịch PT",
+                $"{resolveSummary} Ghi chú: {trimmedNote}",
+                "/pt/schedule",
+                ct);
+
             return MapBooking(
                 booking,
                 booking.Member?.FullName ?? string.Empty,
@@ -1641,6 +1754,29 @@ public sealed class PtBookingService(
                 b.Member?.FullName ?? string.Empty,
                 b.Pt?.FullName ?? string.Empty))
             .ToList();
+    }
+
+    private async Task TryNotifyAsync(
+        Guid userId,
+        NotificationType type,
+        string title,
+        string body,
+        string deepLink,
+        CancellationToken ct)
+    {
+        if (notificationService is null || userId == Guid.Empty)
+        {
+            return;
+        }
+
+        try
+        {
+            await notificationService.CreateAndDispatchAsync(userId, type, title, body, deepLink, dedupeKey: null, ct: ct);
+        }
+        catch
+        {
+            // Bỏ qua lỗi đẩy thông báo để không làm hỏng nghiệp vụ lịch tập đã lưu.
+        }
     }
 
     internal static void ConsumeHeldSession(

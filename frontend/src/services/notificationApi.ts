@@ -11,6 +11,7 @@ export const NOTIFICATION_TYPES = {
   SubscriptionExpiring: 'SubscriptionExpiring',
   Retention: 'Retention',
   BookingUpdate: 'BookingUpdate',
+  WaterReminder: 'WaterReminder',
   System: 'System',
 } as const
 
@@ -83,6 +84,10 @@ export function markNotificationReadApi(id: number): Promise<NotificationDto> {
 
 export function markAllNotificationsReadApi(): Promise<NotificationReadAllResultDto> {
   return apiPost<NotificationReadAllResultDto>('/api/v1/notifications/read-all')
+}
+
+export function sendTestNotificationApi(): Promise<NotificationDto> {
+  return apiPost<NotificationDto>('/api/v1/notifications/test')
 }
 
 export function getVapidPublicKeyApi(): Promise<VapidPublicKeyDto> {
