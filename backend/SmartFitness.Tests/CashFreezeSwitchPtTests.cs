@@ -656,11 +656,32 @@ public class CashFreezeSwitchPtTests
     }
 
     [Fact]
-    public async Task SwitchPt_UpdatesAssignedPtOnlyPreservesSellerAndCommissionAndInvokesHook()
+    public async Task SwitchPt_UpdatesAssignedPtAndCommissionToNewPtAndInvokesHook()
     {
         var nowUtc = VietnamTime.NowUtc;
         await using var db = CreateDbContext();
         var seed = await SeedAsync(db, nowUtc);
+
+        var ptInvoice = new Invoice
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            PlanKind = SubscriptionKind.Pt,
+            PtPackageId = seed.PtPackage.Id,
+            AssignedPtId = seed.Pt1.Id,
+            SellerPtId = seed.Pt1.Id,
+            OriginalAmountVnd = 5_000_000m,
+            DiscountAmountVnd = 0m,
+            FinalAmountVnd = 5_000_000m,
+            PaymentMethod = PaymentMethod.Cash,
+            Status = InvoiceStatus.Paid,
+            VnpTxnRef = "CASH-SWITCH-TEST",
+            PaidAt = nowUtc.AddDays(-5),
+            ExpiresAt = nowUtc.AddDays(-4),
+            CreatedAt = nowUtc.AddDays(-5),
+            UpdatedAt = nowUtc.AddDays(-5)
+        };
+        db.Invoices.Add(ptInvoice);
 
         var ptSub = new Subscription
         {
@@ -668,6 +689,7 @@ public class CashFreezeSwitchPtTests
             MemberId = seed.Member.Id,
             Kind = SubscriptionKind.Pt,
             PtPackageId = seed.PtPackage.Id,
+            InvoiceId = ptInvoice.Id,
             Status = SubscriptionRecordStatus.Active,
             StartAt = nowUtc.AddDays(-5),
             EndAt = nowUtc.AddDays(55),
@@ -676,7 +698,7 @@ public class CashFreezeSwitchPtTests
             HeldSessions = 1,
             AssignedPtId = seed.Pt1.Id,
             SellerPtId = seed.Pt1.Id,
-            CommissionRateSnapshot = 15m,
+            CommissionRateSnapshot = 12m,
             CreatedAt = nowUtc,
             UpdatedAt = nowUtc
         };
@@ -693,9 +715,13 @@ public class CashFreezeSwitchPtTests
 
         Assert.Equal(seed.Pt2.Id, res.Subscription.AssignedPtId);
         Assert.Equal("HLV Hai", res.Subscription.AssignedPtName);
-        // BR-30: Giữ nguyên SellerPtId & CommissionRateSnapshot cho PT bán gói
-        Assert.Equal(seed.Pt1.Id, res.Subscription.SellerPtId);
+        // Cập nhật hoa hồng gói PT sang PT mới (override gói = 15%, nếu không có override thì lấy % của PT2 = 8%)
+        Assert.Equal(seed.Pt2.Id, res.Subscription.SellerPtId);
         Assert.Equal(15m, res.Subscription.CommissionRateSnapshot);
+
+        var updatedInvoice = await db.Invoices.SingleAsync(i => i.Id == ptInvoice.Id);
+        Assert.Equal(seed.Pt2.Id, updatedInvoice.SellerPtId);
+        Assert.Equal(seed.Pt2.Id, updatedInvoice.AssignedPtId);
 
         Assert.Equal(seed.Pt1.Id, res.Reassignment.OldPtId);
         Assert.Equal("HLV Một", res.Reassignment.OldPtName);

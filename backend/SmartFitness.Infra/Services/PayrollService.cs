@@ -62,8 +62,8 @@ public sealed class PayrollService(
                 .GroupBy(b => b.PtId)
                 .ToDictionary(g => g.Key, g => g.ToList());
 
-            // BR-30 / X-03: Hoa hồng thuộc về SellerPtId trên Subscription (KHÔNG phải AssignedPtId),
-            // tính theo số tiền thực thu sau giảm giá Invoice.FinalAmountVnd của hóa đơn gói PT đã Paid.
+            // Hoa hồng gói PT tính theo SellerPtId và CommissionRateSnapshot hiện tại trên Subscription
+            // (khi đổi PT phụ trách, hoa hồng được cập nhật chuyển sang PT mới) trên số tiền thực thu Paid.
             var paidPtInvoices = await dbContext.Invoices
                 .AsNoTracking()
                 .Include(i => i.Member)
