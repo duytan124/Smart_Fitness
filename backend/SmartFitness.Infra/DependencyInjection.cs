@@ -87,12 +87,28 @@ public static class DependencyInjection
             hashSecret = isDevOrTesting ? DevFallbackVnPayHashSecret : string.Empty;
         }
 
+        var resolvedBaseUrl = string.IsNullOrWhiteSpace(baseUrl)
+            ? VnPayOptions.DefaultSandboxBaseUrl
+            : baseUrl.Trim();
+        var resolvedQueryUrl = queryUrl?.Trim();
+        if (string.IsNullOrWhiteSpace(resolvedQueryUrl))
+        {
+            if (Uri.TryCreate(resolvedBaseUrl, UriKind.Absolute, out var baseUri))
+            {
+                resolvedQueryUrl = $"{baseUri.Scheme}://{baseUri.Authority}/merchant_webapi/api/transaction";
+            }
+            else
+            {
+                resolvedQueryUrl = VnPayOptions.DefaultSandboxQueryUrl;
+            }
+        }
+
         return new VnPayOptions
         {
             TmnCode = tmnCode!.Trim(),
             HashSecret = hashSecret!.Trim(),
-            BaseUrl = string.IsNullOrWhiteSpace(baseUrl) ? VnPayOptions.DefaultSandboxBaseUrl : baseUrl.Trim(),
-            QueryUrl = string.IsNullOrWhiteSpace(queryUrl) ? VnPayOptions.DefaultSandboxQueryUrl : queryUrl.Trim(),
+            BaseUrl = resolvedBaseUrl,
+            QueryUrl = resolvedQueryUrl,
             ReturnUrl = string.IsNullOrWhiteSpace(returnUrl) ? VnPayOptions.DefaultReturnUrl : returnUrl.Trim(),
             IpnUrl = string.IsNullOrWhiteSpace(ipnUrl) ? VnPayOptions.DefaultIpnUrl : ipnUrl.Trim()
         };

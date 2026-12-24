@@ -67,6 +67,16 @@ public sealed class OrdersController(IOrderPaymentService orderPaymentService) :
         return userId;
     }
 
-    private string GetClientIp() =>
-        HttpContext.Connection.RemoteIpAddress?.MapToIPv4().ToString() ?? "127.0.0.1";
+    private string GetClientIp()
+    {
+        var remoteIp = HttpContext.Connection.RemoteIpAddress;
+        if (remoteIp is null || System.Net.IPAddress.IsLoopback(remoteIp))
+        {
+            return "127.0.0.1";
+        }
+
+        return remoteIp.IsIPv4MappedToIPv6
+            ? remoteIp.MapToIPv4().ToString()
+            : remoteIp.ToString();
+    }
 }

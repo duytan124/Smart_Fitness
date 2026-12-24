@@ -130,6 +130,10 @@ public static class VnPayHelper
         }
 
         var normalizedIp = string.IsNullOrWhiteSpace(clientIp) ? "127.0.0.1" : clientIp.Trim();
+        if (normalizedIp is "0.0.0.1" or "::1")
+        {
+            normalizedIp = "127.0.0.1";
+        }
         var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["vnp_Version"] = Version,
