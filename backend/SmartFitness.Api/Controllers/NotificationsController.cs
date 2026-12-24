@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SmartFitness.Core.Common;
 using SmartFitness.Core.DTOs.Notifications;
+using SmartFitness.Core.Enums;
 using SmartFitness.Core.Interfaces;
 
 namespace SmartFitness.Api.Controllers;
@@ -54,6 +55,25 @@ public sealed class NotificationsController(INotificationService notificationSer
         var userId = GetCurrentUserId();
         var updatedCount = await notificationService.MarkAllAsReadAsync(userId, ct);
         return Ok(new NotificationReadAllResultDto(updatedCount, 0));
+    }
+
+    [HttpPost("notifications/test")]
+    public async Task<ActionResult<NotificationDto>> SendSelfTestNotification(
+        CancellationToken ct = default)
+    {
+        var userId = GetCurrentUserId();
+        var timeLabel = VietnamTime.FormatTime(VietnamTime.NowUtc);
+        var dto = await notificationService.CreateAndDispatchAsync(
+            userId,
+            NotificationType.System,
+            "Kiểm tra thông báo hệ thống",
+            $"Thông báo kiểm tra trực tiếp lúc {timeLabel} đã hoạt động (In-app + Web Push).",
+            deepLink: null,
+            dedupeKey: null,
+            ct: ct)
+            ?? throw new DomainException("NOTIFICATION_DISPATCH_FAILED", "Không thể gửi thông báo kiểm tra.", 500);
+
+        return Ok(dto);
     }
 
     [HttpPost("push/subscribe")]

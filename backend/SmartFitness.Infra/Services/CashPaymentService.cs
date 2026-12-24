@@ -12,7 +12,8 @@ namespace SmartFitness.Infra.Services;
 
 public sealed class CashPaymentService(
     SmartFitnessDbContext dbContext,
-    IEventLogService eventLogService) : ICashPaymentService
+    IEventLogService eventLogService,
+    INotificationService? notificationService = null) : ICashPaymentService
 {
     public async Task<CashPaymentResponse> RecordCashPaymentAsync(
         Guid staffId,
@@ -281,6 +282,25 @@ public sealed class CashPaymentService(
             }
 
             var planName = membershipPlan?.Name ?? ptPackage?.Name;
+            await TryNotifyAsync(
+                member.Id,
+                NotificationType.System,
+                "Kích hoạt gói tập thành công",
+                $"Quầy lễ tân đã kích hoạt gói {planName ?? "tập luyện"} (hiệu lực tới {VietnamTime.FormatDate(subscription.EndAt)}).",
+                "/member/plans",
+                ct);
+
+            if (planKind == SubscriptionKind.Pt && assignedPtProfile is not null)
+            {
+                await TryNotifyAsync(
+                    assignedPtProfile.UserId,
+                    NotificationType.System,
+                    "Bạn có học viên gói PT mới",
+                    $"Hội viên {member.FullName} vừa đăng ký gói {planName ?? "PT"} với bạn.",
+                    "/pt/members",
+                    ct);
+            }
+
             var invoiceDto = new InvoiceDto(
                 Id: invoice.Id,
                 MemberId: invoice.MemberId,
@@ -411,6 +431,29 @@ public sealed class CashPaymentService(
             TotalCashVnd: receipts.Sum(r => r.FinalAmountVnd),
             StaffBreakdown: breakdown,
             Receipts: receipts);
+    }
+
+    private async Task TryNotifyAsync(
+        Guid userId,
+        NotificationType type,
+        string title,
+        string body,
+        string deepLink,
+        CancellationToken ct)
+    {
+        if (notificationService is null || userId == Guid.Empty)
+        {
+            return;
+        }
+
+        try
+        {
+            await notificationService.CreateAndDispatchAsync(userId, type, title, body, deepLink, dedupeKey: null, ct: ct);
+        }
+        catch
+        {
+            // Không để lỗi gửi thông báo phụ làm hỏng giao dịch thu tiền đã commit.
+        }
     }
 
     private async Task<string> GenerateUniqueCashRefAsync(DateTimeOffset nowUtc, CancellationToken ct)
