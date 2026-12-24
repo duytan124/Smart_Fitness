@@ -436,12 +436,18 @@ async function handleQuickWater(amountMl: number): Promise<void> {
   } catch {
     const cur = water.value?.consumedMl ?? 0
     const tgt = water.value?.targetMl ?? 2900
+    const nextConsumed = cur + amountMl
+    const fallbackEntry = {
+      id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      amountMl,
+      createdAt: new Date().toISOString(),
+    }
     water.value = {
-      date: new Date().toISOString().slice(0, 10),
-      consumedMl: cur + amountMl,
+      date: water.value?.date ?? new Date().toISOString().slice(0, 10),
+      consumedMl: nextConsumed,
       targetMl: tgt,
-      remainingMl: Math.max(0, tgt - (cur + amountMl)),
-      entries: [],
+      remainingMl: Math.max(0, tgt - nextConsumed),
+      entries: [fallbackEntry, ...(water.value?.entries ?? [])],
       reminder: water.value?.reminder ?? {
         enabled: false,
         intervalMinutes: 90,
@@ -470,9 +476,22 @@ async function handleCustomWaterSubmit(): Promise<void> {
 }
 
 async function handleUndoWater(): Promise<void> {
+  if (waterBusy.value || waterConsumedMl.value <= 0) return
   waterBusy.value = true
   try {
     water.value = await undoWaterIntakeApi()
+  } catch {
+    const current = water.value
+    if (!current || current.consumedMl <= 0) return
+    const [latest, ...restEntries] = current.entries
+    const removedMl = latest?.amountMl ?? Math.min(250, current.consumedMl)
+    const nextConsumed = Math.max(0, current.consumedMl - removedMl)
+    water.value = {
+      ...current,
+      consumedMl: nextConsumed,
+      remainingMl: Math.max(0, current.targetMl - nextConsumed),
+      entries: restEntries,
+    }
   } finally {
     waterBusy.value = false
   }
@@ -844,11 +863,11 @@ onMounted(async () => {
     </section>
 
     <!-- Bento 2 cột: Chụp bữa ăn + Nước (Image #5) -->
-    <section class="grid grid-cols-2 gap-3">
+    <section class="grid grid-cols-2 items-stretch gap-3">
       <!-- Chụp bữa ăn (capture="environment" + nén ảnh trước tải lên) -->
       <button
         type="button"
-        class="flex min-h-46 cursor-pointer flex-col items-center justify-center gap-3 rounded-[1.8rem] border border-[#c8f135]/18 bg-gradient-to-b from-[#1a2214] to-[#14181e] p-4 text-center transition hover:border-[#c8f135]/50"
+        class="flex h-full min-h-46 cursor-pointer flex-col items-center justify-center gap-3 rounded-[1.8rem] border border-[#c8f135]/18 bg-gradient-to-b from-[#1a2214] to-[#14181e] p-4 text-center transition hover:border-[#c8f135]/50"
         @click="triggerMealCamera"
       >
         <div
@@ -859,20 +878,20 @@ onMounted(async () => {
         <span class="text-base font-extrabold text-[#c8f135]">Chụp bữa ăn</span>
       </button>
 
-      <!-- Nước (Image #5 -> mở Bảng trượt Image #6 — hiển thị chính xác tuyệt đối không làm tròn) -->
+      <!-- Nước: chọn nhanh +250 / +500 và Hoàn tác ngay trong ô, không cần chuyển trang -->
       <div
-        class="flex min-h-46 flex-col items-center justify-between rounded-[1.8rem] border border-white/8 bg-[#14181e] p-3.5 text-center"
+        class="flex h-full min-h-46 flex-col items-center justify-between gap-2.5 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-3.5 text-center"
       >
         <button
           type="button"
           class="cursor-pointer"
-          aria-label="Mở chi tiết lượng nước hôm nay"
+          aria-label="Mở chi tiết lượng nước và nhắc uống"
           @click="waterSheetOpen = true"
         >
           <SegmentedRingGauge
             :value="waterConsumedMl"
             :max="waterTargetMl"
-            :size="98"
+            :size="94"
             tone="cyan"
             :segments="36"
           >
@@ -894,14 +913,37 @@ onMounted(async () => {
           </span>
         </button>
 
-        <button
-          type="button"
-          class="min-h-10 min-w-22 cursor-pointer rounded-full border border-[#2bc4ff]/45 bg-[#2bc4ff]/12 px-4 py-1.5 text-xs font-extrabold text-white transition hover:bg-[#2bc4ff]/25"
-          :disabled="waterBusy"
-          @click="handleQuickWater(250)"
-        >
-          +250 ml
-        </button>
+        <div class="w-full space-y-1.5">
+          <div class="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              class="min-h-10 cursor-pointer rounded-full border border-[#2bc4ff]/50 bg-[#2bc4ff]/14 px-2 py-1.5 text-xs font-extrabold text-white transition hover:bg-[#2bc4ff]/25 disabled:opacity-50"
+              :disabled="waterBusy"
+              @click="handleQuickWater(250)"
+            >
+              +250
+            </button>
+            <button
+              type="button"
+              class="min-h-10 cursor-pointer rounded-full border border-[#2bc4ff]/50 bg-[#2bc4ff]/14 px-2 py-1.5 text-xs font-extrabold text-white transition hover:bg-[#2bc4ff]/25 disabled:opacity-50"
+              :disabled="waterBusy"
+              @click="handleQuickWater(500)"
+            >
+              +500
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="flex min-h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/14 bg-white/[0.06] px-3 py-1.5 text-xs font-bold text-white/80 transition hover:border-white/30 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+            aria-label="Hoàn tác lần thêm nước gần nhất"
+            :disabled="waterBusy || waterConsumedMl <= 0"
+            @click="handleUndoWater"
+          >
+            <RotateCcw class="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Hoàn tác</span>
+          </button>
+        </div>
       </div>
     </section>
 
