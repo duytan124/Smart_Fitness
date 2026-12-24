@@ -4,6 +4,7 @@ using SmartFitness.Core.DTOs.Billing;
 using SmartFitness.Core.Entities;
 using SmartFitness.Core.Enums;
 using SmartFitness.Core.Interfaces;
+using SmartFitness.Core.Rules;
 using SmartFitness.Infra.Persistence;
 
 namespace SmartFitness.Infra.Services;
@@ -429,9 +430,29 @@ public sealed class SubscriptionActionService(
                 CreatedAt = nowUtc
             };
 
-            // BR-30: Chỉ cập nhật AssignedPtId; giữ nguyên SellerPtId và CommissionRateSnapshot cho PT bán gói!
+            var previousSellerPtId = subscription.SellerPtId;
+            var previousCommissionRate = subscription.CommissionRateSnapshot;
+            var updatedCommissionRate = subscription.PtPackage is not null
+                ? PricingAndSubscriptionRules.ResolveCommissionRate(newPtProfile, subscription.PtPackage)
+                : subscription.CommissionRateSnapshot;
+
+            // Khi đổi PT, chuyển cả quyền phụ trách buổi tập lẫn người nhận hoa hồng gói PT sang PT mới.
             subscription.AssignedPtId = request.NewPtId;
+            subscription.SellerPtId = request.NewPtId;
+            subscription.CommissionRateSnapshot = updatedCommissionRate;
             subscription.UpdatedAt = nowUtc;
+
+            if (subscription.InvoiceId.HasValue)
+            {
+                var linkedInvoice = await dbContext.Invoices
+                    .FirstOrDefaultAsync(i => i.Id == subscription.InvoiceId.Value, ct);
+                if (linkedInvoice is not null)
+                {
+                    linkedInvoice.AssignedPtId = request.NewPtId;
+                    linkedInvoice.SellerPtId = request.NewPtId;
+                    linkedInvoice.UpdatedAt = nowUtc;
+                }
+            }
 
             dbContext.PtReassignments.Add(reassignment);
             await dbContext.SaveChangesAsync(ct);
@@ -461,7 +482,9 @@ public sealed class SubscriptionActionService(
                     reassignmentId = reassignment.Id,
                     oldPtId,
                     newPtId = request.NewPtId,
+                    previousSellerPtId,
                     sellerPtId = subscription.SellerPtId,
+                    previousCommissionRateSnapshot = previousCommissionRate,
                     commissionRateSnapshot = subscription.CommissionRateSnapshot,
                     reason = trimmedReason
                 },

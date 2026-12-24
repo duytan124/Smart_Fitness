@@ -233,7 +233,7 @@ async function handleConfirmSwitchPt(): Promise<void> {
       newPtId: newPtId.value,
       reason: switchReason.value,
     })
-    successMessage.value = `Đã chuyển PT phụ trách từ "${res.reassignment.oldPtName ?? 'PT cũ'}" sang "${res.reassignment.newPtName ?? 'PT mới'}". Hoa hồng bán gói vẫn giữ cho PT bán ban đầu.`
+    successMessage.value = `Đã chuyển PT phụ trách từ "${res.reassignment.oldPtName ?? 'PT cũ'}" sang "${res.reassignment.newPtName ?? 'PT mới'}". Hoa hồng gói PT đã được cập nhật cho PT mới.`
     switchTarget.value = null
     await loadSubscriptions(selectedMember.value.id)
   } catch (err) {
@@ -448,7 +448,7 @@ onMounted(async () => {
                   <p class="text-xs text-slate-600">
                     PT phụ trách hiện tại:
                     <strong>{{ sub.assignedPtName ?? resolvePtName(sub.assignedPtId) }}</strong>
-                    · PT bán gói (nhận hoa hồng):
+                    · PT nhận hoa hồng gói:
                     <strong>{{ resolvePtName(sub.sellerPtId) }}</strong>
                     ({{ sub.commissionRateSnapshot }}%)
                   </p>
@@ -603,8 +603,9 @@ onMounted(async () => {
         </div>
 
         <UiAlert variant="info" class="mt-4">
-          Lưu ý (BR-30): Hoa hồng bán gói ({{ switchTarget.commissionRateSnapshot }}%) vẫn được giữ
-          nguyên cho PT bán gói ban đầu (<strong>{{ resolvePtName(switchTarget.sellerPtId) }}</strong>).
+          Lưu ý: Khi đổi PT, hoa hồng của gói PT này sẽ được chuyển sang cho PT mới (theo tỷ lệ hoa
+          hồng của PT mới hoặc cấu hình gói). Nếu bảng lương tháng trước chưa chốt, hãy tính lại kỳ
+          lương để cập nhật.
         </UiAlert>
 
         <form class="mt-4 space-y-4" @submit.prevent="handleConfirmSwitchPt">

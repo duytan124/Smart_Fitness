@@ -61,14 +61,38 @@ export function mapCameraErrorVi(error: unknown): CameraErrorInfo {
 
 export async function requestCameraStream(
   constraints: MediaStreamConstraints = {
-    video: { facingMode: 'environment' },
+    video: {
+      facingMode: { ideal: 'environment' },
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+    },
     audio: false,
   },
 ): Promise<MediaStream> {
   if (!isCameraSupported()) {
     throw new Error('Thiết bị hoặc trình duyệt hiện tại không hỗ trợ truy cập camera.')
   }
-  return navigator.mediaDevices.getUserMedia(constraints)
+  try {
+    return await navigator.mediaDevices.getUserMedia(constraints)
+  } catch (error: unknown) {
+    // Webcam USB hoặc camera laptop thường không hỗ trợ facingMode/độ phân giải cố định -> fallback về video mặc định.
+    if (error instanceof DOMException && error.name === 'OverconstrainedError') {
+      return navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+    }
+    throw error
+  }
+}
+
+export async function listVideoInputDevices(): Promise<MediaDeviceInfo[]> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.mediaDevices ||
+    typeof navigator.mediaDevices.enumerateDevices !== 'function'
+  ) {
+    return []
+  }
+  const devices = await navigator.mediaDevices.enumerateDevices()
+  return devices.filter((d) => d.kind === 'videoinput')
 }
 
 export function stopCameraStream(stream: MediaStream | null | undefined): void {
