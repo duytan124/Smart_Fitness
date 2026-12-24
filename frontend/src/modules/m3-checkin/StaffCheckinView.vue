@@ -4,6 +4,7 @@ import {
   CameraOff,
   CheckCircle2,
   Flame,
+  ImagePlus,
   Keyboard,
   RefreshCw,
   ScanLine,
@@ -16,11 +17,17 @@ import UiButton from '@/components/ui/UiButton.vue'
 import UiCard from '@/components/ui/UiCard.vue'
 import {
   isCameraSupported,
+  listVideoInputDevices,
   mapCameraErrorVi,
   requestCameraStream,
   stopCameraStream,
 } from '@/platform/camera'
 import { APP_TIMEZONE, formatDateTimeVi, formatDateVi, formatTimeVi } from '@/platform/format'
+import {
+  createVideoQrScanner,
+  decodeQrFromImageFile,
+  type VideoQrScanner,
+} from '@/platform/qrScanner'
 import { ApiError } from '@/services/api'
 import {
   CHECKIN_METHOD_LABELS,
@@ -32,19 +39,7 @@ import {
   type CheckinVerifyResult,
 } from '@/services/checkinApi'
 
-interface DetectedBarcode {
-  rawValue?: string
-}
-
-interface BarcodeDetectorLike {
-  detect(source: HTMLVideoElement): Promise<DetectedBarcode[]>
-}
-
-interface BarcodeDetectorConstructor {
-  new (options?: { formats?: string[] }): BarcodeDetectorLike
-}
-
-const CAMERA_IDLE_TIMEOUT_SECONDS = 15
+const CAMERA_IDLE_TIMEOUT_SECONDS = 45
 
 function getTodayVietnamDateString(): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -55,19 +50,9 @@ function getTodayVietnamDateString(): string {
   }).format(new Date())
 }
 
-function getBarcodeDetectorCtor(): BarcodeDetectorConstructor | null {
-  if (typeof window === 'undefined') {
-    return null
-  }
-  const maybeCtor = (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector
-  if (typeof maybeCtor === 'function') {
-    return maybeCtor as BarcodeDetectorConstructor
-  }
-  return null
-}
-
 const manualInput = ref('')
 const manualInputRef = ref<HTMLInputElement | null>(null)
+const qrFileInputRef = ref<HTMLInputElement | null>(null)
 const isVerifying = ref(false)
 const verifyError = ref('')
 const lastResult = ref<CheckinVerifyResult | null>(null)
@@ -78,7 +63,9 @@ const cameraStarting = ref(false)
 const cameraError = ref('')
 const cameraCountdown = ref(CAMERA_IDLE_TIMEOUT_SECONDS)
 const hasCameraApi = ref(isCameraSupported())
-const hasBarcodeDetector = ref(getBarcodeDetectorCtor() !== null)
+const isSecureOrigin = ref(typeof window === 'undefined' ? true : window.isSecureContext)
+const videoDevices = ref<MediaDeviceInfo[]>([])
+const selectedDeviceId = ref('')
 
 const todayDate = ref(getTodayVietnamDateString())
 const logs = ref<CheckinLogDto[]>([])
@@ -89,12 +76,34 @@ const logsError = ref('')
 let activeStream: MediaStream | null = null
 let scanInterval: ReturnType<typeof setInterval> | null = null
 let timeoutTimer: ReturnType<typeof setInterval> | null = null
-let detector: BarcodeDetectorLike | null = null
+let qrScanner: VideoQrScanner | null = null
 let isDetectingFrame = false
 let isDisposed = false
 
 const successCount = computed(() => logs.value.filter((item) => item.status === 'Success').length)
 const rejectedCount = computed(() => logs.value.filter((item) => item.status === 'Rejected').length)
+
+function playScanBeep(): void {
+  if (typeof window === 'undefined') return
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtx) return
+    const ctx = new AudioCtx()
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.value = 1046
+    gain.gain.value = 0.08
+    osc.connect(gain)
+    gain.connect(ctx.destination)
+    osc.start()
+    osc.stop(ctx.currentTime + 0.12)
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn âm thanh tự động
+  }
+}
 
 function stopCamera(reasonMessage = ''): void {
   if (scanInterval) {
@@ -105,6 +114,8 @@ function stopCamera(reasonMessage = ''): void {
     clearInterval(timeoutTimer)
     timeoutTimer = null
   }
+  qrScanner?.dispose()
+  qrScanner = null
   stopCameraStream(activeStream)
   activeStream = null
   if (videoRef.value) {
@@ -119,30 +130,51 @@ function stopCamera(reasonMessage = ''): void {
   }
 }
 
+async function refreshVideoDevices(): Promise<void> {
+  try {
+    const devices = await listVideoInputDevices()
+    videoDevices.value = devices
+    if (!selectedDeviceId.value && devices.length > 0) {
+      selectedDeviceId.value = devices[0].deviceId
+    }
+  } catch {
+    // Bỏ qua nếu trình duyệt chưa cho enumerateDevices
+  }
+}
+
 async function startCamera(): Promise<void> {
   if (isCameraActive.value || cameraStarting.value) {
     return
   }
 
   cameraError.value = ''
-  if (!isCameraSupported()) {
-    cameraError.value =
-      'Thiết bị hoặc trình duyệt hiện tại không hỗ trợ truy cập camera. Vui lòng nhập mã ngắn dự phòng.'
-    return
-  }
+  verifyError.value = ''
+  hasCameraApi.value = isCameraSupported()
+  isSecureOrigin.value = typeof window === 'undefined' ? true : window.isSecureContext
 
-  const BarcodeDetectorCtor = getBarcodeDetectorCtor()
-  if (!BarcodeDetectorCtor) {
-    hasBarcodeDetector.value = false
-    cameraError.value =
-      'Trình duyệt này chưa hỗ trợ API BarcodeDetector để quét QR trực tiếp. Vui lòng dùng Chrome/Edge hoặc nhập mã ngắn dự phòng.'
+  if (!hasCameraApi.value) {
+    cameraError.value = !isSecureOrigin.value
+      ? 'Trình duyệt chặn camera do trang đang chạy qua HTTP không bảo mật. Vui lòng mở qua localhost hoặc HTTPS, hoặc dùng nút Quét ảnh QR / nhập mã 8 ký tự.'
+      : 'Thiết bị hoặc trình duyệt hiện tại không hỗ trợ truy cập camera. Vui lòng dùng Quét ảnh QR hoặc nhập mã ngắn dự phòng.'
     return
   }
 
   cameraStarting.value = true
   try {
+    const videoConstraints: MediaTrackConstraints = selectedDeviceId.value
+      ? {
+          deviceId: { exact: selectedDeviceId.value },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        }
+      : {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        }
+
     const stream = await requestCameraStream({
-      video: { facingMode: 'environment' },
+      video: videoConstraints,
       audio: false,
     })
 
@@ -154,25 +186,25 @@ async function startCamera(): Promise<void> {
     activeStream = stream
     isCameraActive.value = true
     cameraCountdown.value = CAMERA_IDLE_TIMEOUT_SECONDS
+    qrScanner = createVideoQrScanner(720)
 
+    await refreshVideoDevices()
     await nextTick()
     if (videoRef.value) {
       videoRef.value.srcObject = stream
       await videoRef.value.play()
     }
 
-    detector = new BarcodeDetectorCtor({ formats: ['qr_code'] })
-
     timeoutTimer = setInterval(() => {
       cameraCountdown.value = Math.max(0, cameraCountdown.value - 1)
       if (cameraCountdown.value <= 0) {
-        stopCamera('Camera đã tự động tắt sau 15 giây không phát hiện mã QR để tiết kiệm pin.')
+        stopCamera('Camera đã tự động tắt sau 45 giây không phát hiện mã QR để tiết kiệm tài nguyên.')
       }
     }, 1000)
 
     scanInterval = setInterval(() => {
       void scanVideoFrame()
-    }, 250)
+    }, 150)
   } catch (error: unknown) {
     stopCamera()
     const mapped = mapCameraErrorVi(error)
@@ -182,20 +214,32 @@ async function startCamera(): Promise<void> {
   }
 }
 
+async function handleSwitchCameraDevice(): Promise<void> {
+  if (!isCameraActive.value) return
+  stopCamera()
+  await startCamera()
+}
+
 async function scanVideoFrame(): Promise<void> {
-  if (!isCameraActive.value || !videoRef.value || !detector || isDetectingFrame || isVerifying.value) {
+  if (
+    !isCameraActive.value ||
+    !videoRef.value ||
+    !qrScanner ||
+    isDetectingFrame ||
+    isVerifying.value
+  ) {
     return
   }
 
-  if (videoRef.value.readyState < 2) {
+  if (videoRef.value.readyState < 2 || videoRef.value.videoWidth === 0) {
     return
   }
 
   isDetectingFrame = true
   try {
-    const detected = await detector.detect(videoRef.value)
-    const rawValue = detected[0]?.rawValue?.trim()
+    const rawValue = await qrScanner.detectFromVideo(videoRef.value)
     if (rawValue && rawValue.length > 0) {
+      playScanBeep()
       stopCamera()
       await submitVerification(rawValue)
     }
@@ -203,6 +247,32 @@ async function scanVideoFrame(): Promise<void> {
     // Bỏ qua lỗi khung hình tạm thời khi camera đang lấy nét.
   } finally {
     isDetectingFrame = false
+  }
+}
+
+function triggerQrImagePicker(): void {
+  qrFileInputRef.value?.click()
+}
+
+async function handleQrImageSelected(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+
+  cameraError.value = ''
+  verifyError.value = ''
+  try {
+    const decoded = await decodeQrFromImageFile(file)
+    if (!decoded) {
+      verifyError.value =
+        'Không tìm thấy mã QR hợp lệ trong ảnh đã chọn. Hãy chọn ảnh rõ nét hơn hoặc nhập mã 8 ký tự.'
+      return
+    }
+    playScanBeep()
+    await submitVerification(decoded)
+  } catch {
+    verifyError.value = 'Không thể giải mã ảnh QR này. Vui lòng thử ảnh khác hoặc nhập mã tay.'
   }
 }
 
@@ -281,6 +351,7 @@ async function loadTodayLogs(): Promise<void> {
 
 onMounted(() => {
   void loadTodayLogs()
+  void refreshVideoDevices()
 })
 
 onBeforeUnmount(() => {
@@ -322,19 +393,31 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div
-          v-if="lastResult.allowed"
-          class="inline-flex shrink-0 items-center gap-2 self-start rounded-2xl bg-white px-4 py-2.5 text-sm font-bold sm:self-center"
-          :class="lastResult.isFirstCheckinToday ? 'text-amber-700' : 'text-emerald-800'"
-        >
-          <Flame v-if="lastResult.isFirstCheckinToday" class="h-5 w-5 text-amber-500" aria-hidden="true" />
-          <span>
-            {{
-              lastResult.isFirstCheckinToday
-                ? 'Lần đầu hôm nay (+1 Streak)'
-                : 'Vào lại trong ngày'
-            }}
-          </span>
+        <div class="flex flex-wrap items-center gap-2.5 self-start sm:self-center">
+          <div
+            v-if="lastResult.allowed"
+            class="inline-flex shrink-0 items-center gap-2 rounded-2xl bg-white px-4 py-2.5 text-sm font-bold"
+            :class="lastResult.isFirstCheckinToday ? 'text-amber-700' : 'text-emerald-800'"
+          >
+            <Flame v-if="lastResult.isFirstCheckinToday" class="h-5 w-5 text-amber-500" aria-hidden="true" />
+            <span>
+              {{
+                lastResult.isFirstCheckinToday
+                  ? 'Lần đầu hôm nay (+1 Streak)'
+                  : 'Vào lại trong ngày'
+              }}
+            </span>
+          </div>
+
+          <button
+            v-if="hasCameraApi && !isCameraActive"
+            type="button"
+            class="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2 rounded-2xl bg-black/25 px-4 py-2 text-sm font-bold text-white ring-1 ring-white/30 transition hover:bg-black/35"
+            @click="startCamera"
+          >
+            <Camera class="h-4 w-4" aria-hidden="true" />
+            <span>Quét lượt tiếp theo</span>
+          </button>
         </div>
       </div>
 
@@ -378,7 +461,7 @@ onBeforeUnmount(() => {
               </div>
               <div>
                 <h2 class="text-base font-bold text-slate-900">Quét QR bằng webcam</h2>
-                <p class="text-xs text-slate-500">Tự động tắt sau 15 giây không hoạt động</p>
+                <p class="text-xs text-slate-500">Hỗ trợ mọi trình duyệt · Tự tắt sau {{ CAMERA_IDLE_TIMEOUT_SECONDS }}s chờ</p>
               </div>
             </div>
             <UiBadge v-if="isCameraActive" variant="warning">
@@ -388,27 +471,55 @@ onBeforeUnmount(() => {
         </template>
 
         <div class="space-y-4">
+          <input
+            ref="qrFileInputRef"
+            type="file"
+            accept="image/*"
+            class="sr-only"
+            @change="handleQrImageSelected"
+          />
+
           <UiAlert
-            v-if="!hasBarcodeDetector"
-            variant="info"
-            title="Trình duyệt chưa hỗ trợ quét QR trực tiếp"
+            v-if="!hasCameraApi && !isSecureOrigin"
+            variant="warning"
+            title="Kết nối HTTP chặn quyền camera"
           >
             <p>
-              Trình duyệt hiện tại không có API <code>BarcodeDetector</code>. Vui lòng sử dụng
-              Chrome/Edge phiên bản mới hoặc nhập mã ngắn 8 ký tự ở khung bên cạnh.
+              Trình duyệt chỉ mở webcam trên <code>localhost</code> hoặc kết nối bảo mật
+              <code>HTTPS</code>. Bạn vẫn có thể chọn ảnh QR từ máy hoặc nhập mã ngắn 8 ký tự.
             </p>
           </UiAlert>
 
           <UiAlert v-else-if="!hasCameraApi" variant="warning" title="Không tìm thấy camera">
             <p>
-              Thiết bị không hỗ trợ truy cập camera trên kết nối hiện tại. Vui lòng dùng chức năng
-              nhập mã thủ công.
+              Thiết bị hiện chưa có API truy cập camera. Bạn có thể chọn ảnh chứa mã QR hoặc nhập
+              mã thủ công bên cạnh.
             </p>
           </UiAlert>
 
           <UiAlert v-if="cameraError" variant="warning">
             {{ cameraError }}
           </UiAlert>
+
+          <div v-if="videoDevices.length > 1" class="space-y-1">
+            <label for="checkin-camera-select" class="block text-xs font-medium text-slate-600">
+              Chọn camera tại quầy lễ tân
+            </label>
+            <select
+              id="checkin-camera-select"
+              v-model="selectedDeviceId"
+              class="flex min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus-visible:border-emerald-600 focus-visible:outline-2 focus-visible:outline-emerald-600/25"
+              @change="handleSwitchCameraDevice"
+            >
+              <option
+                v-for="(cam, idx) in videoDevices"
+                :key="cam.deviceId || idx"
+                :value="cam.deviceId"
+              >
+                {{ cam.label || `Camera ${idx + 1}` }}
+              </option>
+            </select>
+          </div>
 
           <div
             class="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-900"
@@ -424,9 +535,12 @@ onBeforeUnmount(() => {
 
             <div
               v-if="isCameraActive"
-              class="pointer-events-none absolute inset-0 flex items-center justify-center"
+              class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2"
             >
               <div class="h-44 w-44 rounded-2xl border-4 border-emerald-400/90 shadow-lg" />
+              <span class="rounded-full bg-black/60 px-3 py-1 text-xs font-medium text-white">
+                Đang dò mã QR từ camera...
+              </span>
             </div>
 
             <div
@@ -443,7 +557,7 @@ onBeforeUnmount(() => {
               v-if="!isCameraActive"
               class="flex-1"
               size="lg"
-              :disabled="cameraStarting || !hasCameraApi || !hasBarcodeDetector"
+              :disabled="cameraStarting || !hasCameraApi"
               @click="startCamera"
             >
               <Camera class="h-4 w-4" aria-hidden="true" />
@@ -458,6 +572,17 @@ onBeforeUnmount(() => {
             >
               <CameraOff class="h-4 w-4" aria-hidden="true" />
               <span>Dừng webcam ({{ cameraCountdown }}s)</span>
+            </UiButton>
+
+            <UiButton
+              type="button"
+              variant="outline"
+              size="lg"
+              :disabled="isVerifying"
+              @click="triggerQrImagePicker"
+            >
+              <ImagePlus class="h-4 w-4" aria-hidden="true" />
+              <span>Quét từ ảnh</span>
             </UiButton>
           </div>
         </div>

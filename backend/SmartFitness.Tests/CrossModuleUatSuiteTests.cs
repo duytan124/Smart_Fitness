@@ -398,7 +398,7 @@ public class CrossModuleUatSuiteTests
     }
 
     [Fact]
-    public async Task X03_SwitchPt_PreservesSellerCommission_CreditsNewPtSessions_AndTransitionsOldChatReadOnly()
+    public async Task X03_SwitchPt_UpdatesCommissionToNewPt_CreditsNewPtSessions_AndTransitionsOldChatReadOnly()
     {
         await using var db = CreateDb();
         var (admin, staff, pt1, pt2, member, _, _) = await SeedBasicActorsAndSubscriptionsAsync(db);
@@ -429,8 +429,9 @@ public class CrossModuleUatSuiteTests
             staff.Id,
             new SwitchPtRequest(pt2.Id, "Đổi sang khung giờ tối của PT2"));
 
-        Assert.Equal(pt1.Id, switched.Subscription.SellerPtId); // Hoa hồng bán giữ nguyên cho PT1
+        Assert.Equal(pt2.Id, switched.Subscription.SellerPtId); // Hoa hồng gói PT cập nhật cho PT2 mới
         Assert.Equal(pt2.Id, switched.Subscription.AssignedPtId); // Phụ trách mới là PT2
+        Assert.Equal(8m, switched.Subscription.CommissionRateSnapshot); // Áp dụng tỷ lệ 8% của PT2
 
         var reloadedOldThread = await db.DirectChatThreads.FindAsync(oldThread.Id);
         Assert.True(reloadedOldThread!.IsReadOnly);
@@ -457,10 +458,23 @@ public class CrossModuleUatSuiteTests
         var payrolls = await payrollService.GenerateMonthlyPayrollAsync(yearMonth, admin.Id);
         var pt1Payroll = payrolls.Single(p => p.PtId == pt1.Id);
         var pt2Payroll = payrolls.Single(p => p.PtId == pt2.Id);
+        var expectedSwitchedCommission = Math.Round(
+            cashSale.Invoice.FinalAmountVnd * 8m / 100m,
+            0,
+            MidpointRounding.AwayFromZero);
 
-        Assert.True(pt1Payroll.CommissionVnd > 0);
+        // PT1 không còn nhận hoa hồng từ hóa đơn của gói đã đổi sang PT2 (chỉ giữ gói ban đầu không đổi PT).
+        Assert.DoesNotContain(
+            pt1Payroll.Lines,
+            l => l.Kind == nameof(PayrollLineKind.Commission) && l.InvoiceId == cashSale.Invoice.Id);
         Assert.Equal(0m, pt1Payroll.SessionPayVnd);
-        Assert.Equal(0m, pt2Payroll.CommissionVnd);
+        // PT2 nhận hoa hồng của gói PT vừa chuyển (8% x FinalAmountVnd) + tiền công buổi dạy.
+        Assert.Equal(expectedSwitchedCommission, pt2Payroll.CommissionVnd);
+        Assert.Contains(
+            pt2Payroll.Lines,
+            l => l.Kind == nameof(PayrollLineKind.Commission) &&
+                 l.InvoiceId == cashSale.Invoice.Id &&
+                 l.AmountVnd == expectedSwitchedCommission);
         Assert.Equal(300_000m, pt2Payroll.SessionPayVnd);
     }
 

@@ -25,6 +25,7 @@ import {
   requestCameraStream,
   stopCameraStream,
 } from '@/platform/camera'
+import { createVideoQrScanner, type VideoQrScanner } from '@/platform/qrScanner'
 import { ApiError } from '@/services/api'
 import { getEquipmentStatusLabel, getEquipmentStatusVariant } from '@/services/equipmentApi'
 import {
@@ -36,19 +37,7 @@ import {
 } from '@/services/exerciseApi'
 import { homeRouteForRole, useAuthStore } from '@/stores/auth'
 
-interface DetectedBarcode {
-  rawValue?: string
-}
-
-interface BarcodeDetectorLike {
-  detect(source: HTMLVideoElement): Promise<DetectedBarcode[]>
-}
-
-interface BarcodeDetectorConstructor {
-  new (options?: { formats?: string[] }): BarcodeDetectorLike
-}
-
-const CAMERA_IDLE_TIMEOUT_SECONDS = 20
+const CAMERA_IDLE_TIMEOUT_SECONDS = 30
 
 const QUICK_CODES = [
   { code: 'EQ-RACK-01', label: 'EQ-RACK-01 (Squat Rack)' },
@@ -57,17 +46,6 @@ const QUICK_CODES = [
   { code: 'EQ-OLDMILL-01', label: 'EQ-OLDMILL-01 (Ngừng dùng)' },
   { code: 'EQ-TREAD-01', label: 'EQ-TREAD-01 (Máy chạy bộ)' },
 ] as const
-
-function getBarcodeDetectorCtor(): BarcodeDetectorConstructor | null {
-  if (typeof window === 'undefined') {
-    return null
-  }
-  const maybeCtor = (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector
-  if (typeof maybeCtor === 'function') {
-    return maybeCtor as BarcodeDetectorConstructor
-  }
-  return null
-}
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -84,12 +62,11 @@ const cameraStarting = ref(false)
 const cameraError = ref('')
 const cameraCountdown = ref(CAMERA_IDLE_TIMEOUT_SECONDS)
 const hasCameraApi = ref(isCameraSupported())
-const hasBarcodeDetector = ref(getBarcodeDetectorCtor() !== null)
 
 let activeStream: MediaStream | null = null
 let scanInterval: ReturnType<typeof setInterval> | null = null
 let timeoutTimer: ReturnType<typeof setInterval> | null = null
-let detector: BarcodeDetectorLike | null = null
+let qrScanner: VideoQrScanner | null = null
 let isDetectingFrame = false
 let isDisposed = false
 
@@ -112,6 +89,8 @@ function stopCamera(reasonMessage = ''): void {
     clearInterval(timeoutTimer)
     timeoutTimer = null
   }
+  qrScanner?.dispose()
+  qrScanner = null
   stopCameraStream(activeStream)
   activeStream = null
   if (videoRef.value) {
@@ -132,26 +111,16 @@ async function startCamera(): Promise<void> {
   }
 
   cameraError.value = ''
-  if (!isCameraSupported()) {
+  hasCameraApi.value = isCameraSupported()
+  if (!hasCameraApi.value) {
     cameraError.value =
       'Thiết bị hoặc trình duyệt hiện tại không hỗ trợ truy cập camera. Vui lòng nhập mã thiết bị thủ công.'
     return
   }
 
-  const BarcodeDetectorCtor = getBarcodeDetectorCtor()
-  if (!BarcodeDetectorCtor) {
-    hasBarcodeDetector.value = false
-    cameraError.value =
-      'Trình duyệt này chưa hỗ trợ API BarcodeDetector để quét QR trực tiếp. Vui lòng dùng Chrome/Edge hoặc nhập mã thiết bị thủ công.'
-    return
-  }
-
   cameraStarting.value = true
   try {
-    const stream = await requestCameraStream({
-      video: { facingMode: 'environment' },
-      audio: false,
-    })
+    const stream = await requestCameraStream()
 
     if (isDisposed) {
       stopCameraStream(stream)
@@ -161,6 +130,7 @@ async function startCamera(): Promise<void> {
     activeStream = stream
     isCameraActive.value = true
     cameraCountdown.value = CAMERA_IDLE_TIMEOUT_SECONDS
+    qrScanner = createVideoQrScanner(720)
 
     await nextTick()
     if (videoRef.value) {
@@ -168,18 +138,16 @@ async function startCamera(): Promise<void> {
       await videoRef.value.play()
     }
 
-    detector = new BarcodeDetectorCtor({ formats: ['qr_code'] })
-
     timeoutTimer = setInterval(() => {
       cameraCountdown.value = Math.max(0, cameraCountdown.value - 1)
       if (cameraCountdown.value <= 0) {
-        stopCamera('Camera đã tự động tắt sau 20 giây để tiết kiệm pin.')
+        stopCamera('Camera đã tự động tắt sau 30 giây để tiết kiệm pin.')
       }
     }, 1000)
 
     scanInterval = setInterval(() => {
       void scanVideoFrame()
-    }, 250)
+    }, 150)
   } catch (error: unknown) {
     stopCamera()
     cameraError.value = mapCameraErrorVi(error).message
@@ -192,21 +160,20 @@ async function scanVideoFrame(): Promise<void> {
   if (
     !isCameraActive.value ||
     !videoRef.value ||
-    !detector ||
+    !qrScanner ||
     isDetectingFrame ||
     isLoading.value
   ) {
     return
   }
 
-  if (videoRef.value.readyState < 2) {
+  if (videoRef.value.readyState < 2 || videoRef.value.videoWidth === 0) {
     return
   }
 
   isDetectingFrame = true
   try {
-    const detected = await detector.detect(videoRef.value)
-    const rawValue = detected[0]?.rawValue?.trim()
+    const rawValue = await qrScanner.detectFromVideo(videoRef.value)
     if (rawValue && rawValue.length > 0) {
       stopCamera()
       manualCode.value = rawValue.toUpperCase()
@@ -319,11 +286,7 @@ onBeforeUnmount(() => {
           </template>
 
           <div class="space-y-3">
-            <UiAlert v-if="!hasBarcodeDetector" variant="info">
-              Trình duyệt hiện tại không hỗ trợ API <code>BarcodeDetector</code>. Bạn có thể nhập mã
-              thiết bị hoặc chọn nhanh ở khung bên cạnh.
-            </UiAlert>
-            <UiAlert v-else-if="!hasCameraApi" variant="warning">
+            <UiAlert v-if="!hasCameraApi" variant="warning">
               Không tìm thấy camera trên thiết bị. Vui lòng nhập mã thiết bị thủ công.
             </UiAlert>
             <UiAlert v-if="cameraError" variant="warning">
@@ -361,7 +324,7 @@ onBeforeUnmount(() => {
                 v-if="!isCameraActive"
                 class="flex-1"
                 size="mobile"
-                :disabled="cameraStarting || !hasCameraApi || !hasBarcodeDetector"
+                :disabled="cameraStarting || !hasCameraApi"
                 @click="startCamera"
               >
                 <Camera class="h-4.5 w-4.5" aria-hidden="true" />

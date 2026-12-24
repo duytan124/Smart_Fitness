@@ -50,7 +50,7 @@ public sealed class SubscriptionActionsController(
     }
 
     /// <summary>
-    /// Đổi huấn luyện viên phụ trách cho gói PT đang hoạt động; giữ nguyên SellerPtId và hoa hồng cho PT bán gói (BR-30).
+    /// Đổi huấn luyện viên phụ trách cho gói PT đang hoạt động; cập nhật luôn người nhận hoa hồng gói PT (SellerPtId) và tỷ lệ hoa hồng sang PT mới.
     /// </summary>
     [HttpPost("{id:guid}/switch-pt")]
     public async Task<ActionResult<SwitchPtResponse>> SwitchPt(

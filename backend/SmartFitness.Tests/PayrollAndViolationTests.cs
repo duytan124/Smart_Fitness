@@ -237,7 +237,7 @@ public class PayrollAndViolationTests
     }
 
     [Fact]
-    public async Task BR30_X03_CommissionStaysWithSellerPtAfterSwitchPt_AndSessionsPayNewPt()
+    public async Task SwitchPt_TransfersPackageCommissionToNewPt_AndSessionsPayNewPt()
     {
         await using var db = CreateDbContext();
         var seed = await SeedBaseAsync(
@@ -290,7 +290,7 @@ public class PayrollAndViolationTests
         db.Subscriptions.Add(subscription);
         await db.SaveChangesAsync();
 
-        // Thực hiện đổi PT phụ trách sang PT2 qua SubscriptionActionService (BR-30).
+        // Thực hiện đổi PT phụ trách sang PT2 qua SubscriptionActionService -> cập nhật hoa hồng cho PT2.
         var actionService = new SubscriptionActionService(db, new EventLogService(db), [], []);
         await actionService.SwitchPtAsync(
             subscription.Id,
@@ -321,17 +321,17 @@ public class PayrollAndViolationTests
         var pt1Period = Assert.Single(periods, p => p.PtId == seed.Pt1.Id);
         var pt2Period = Assert.Single(periods, p => p.PtId == seed.Pt2.Id);
 
-        // PT1 vẫn giữ 10% hoa hồng trên số tiền THỰC THU 8.000.000 = 800.000 (KHÔNG tính trên 10.000.000).
-        Assert.Equal(800_000m, pt1Period.CommissionVnd);
+        // PT1 không còn nhận hoa hồng của gói đã chuyển sang PT2.
+        Assert.Equal(0m, pt1Period.CommissionVnd);
         Assert.Equal(0, pt1Period.PayableSessionsCount);
-        Assert.Equal(5_800_000m, pt1Period.TotalVnd);
-        Assert.Contains(pt1Period.Lines, l => l.Kind == nameof(PayrollLineKind.Commission) && l.InvoiceId == invoice.Id && l.AmountVnd == 800_000m);
+        Assert.Equal(5_000_000m, pt1Period.TotalVnd);
 
-        // PT2 không nhận hoa hồng bán gói, nhưng được trả tiền buổi dạy 250.000.
-        Assert.Equal(0m, pt2Period.CommissionVnd);
+        // PT2 nhận 8% hoa hồng trên số tiền THỰC THU 8.000.000 = 640.000 + tiền buổi dạy 250.000.
+        Assert.Equal(640_000m, pt2Period.CommissionVnd);
+        Assert.Contains(pt2Period.Lines, l => l.Kind == nameof(PayrollLineKind.Commission) && l.InvoiceId == invoice.Id && l.AmountVnd == 640_000m);
         Assert.Equal(1, pt2Period.PayableSessionsCount);
         Assert.Equal(250_000m, pt2Period.SessionPayVnd);
-        Assert.Equal(4_250_000m, pt2Period.TotalVnd);
+        Assert.Equal(4_890_000m, pt2Period.TotalVnd);
     }
 
     [Fact]
