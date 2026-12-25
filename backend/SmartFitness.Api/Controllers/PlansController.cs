@@ -135,7 +135,29 @@ public sealed class PlansController(IPlanPromotionService planPromotionService) 
     [HttpGet("promotions/active")]
     public async Task<ActionResult<IReadOnlyList<PromotionDto>>> ListActivePromotions(CancellationToken ct)
     {
-        var items = await planPromotionService.ListActivePromotionsAsync(ct);
+        var role = User.FindFirstValue(ClaimTypes.Role);
+        var memberId = string.Equals(role, nameof(UserRole.Member), StringComparison.OrdinalIgnoreCase)
+            ? GetCurrentActorId()
+            : (Guid?)null;
+        var items = await planPromotionService.ListActivePromotionsAsync(memberId, ct);
+        return Ok(items);
+    }
+
+    [Authorize(Policy = "MemberOnly")]
+    [HttpGet("member/vouchers")]
+    public async Task<ActionResult<IReadOnlyList<MemberVoucherDto>>> ListMyVouchers(CancellationToken ct)
+    {
+        var items = await planPromotionService.ListMemberVouchersAsync(GetCurrentActorId(), ct);
+        return Ok(items);
+    }
+
+    [Authorize(Policy = "StaffOrAdmin")]
+    [HttpGet("staff/members/{memberId:guid}/vouchers")]
+    public async Task<ActionResult<IReadOnlyList<MemberVoucherDto>>> ListMemberVouchersForStaff(
+        Guid memberId,
+        CancellationToken ct)
+    {
+        var items = await planPromotionService.ListMemberVouchersAsync(memberId, ct);
         return Ok(items);
     }
 
@@ -144,7 +166,11 @@ public sealed class PlansController(IPlanPromotionService planPromotionService) 
         [FromBody] PreviewPromotionRequest request,
         CancellationToken ct)
     {
-        var preview = await planPromotionService.PreviewPromotionAsync(request, ct);
+        var role = User.FindFirstValue(ClaimTypes.Role);
+        var effectiveRequest = string.Equals(role, nameof(UserRole.Member), StringComparison.OrdinalIgnoreCase)
+            ? request with { MemberId = GetCurrentActorId() }
+            : request;
+        var preview = await planPromotionService.PreviewPromotionAsync(effectiveRequest, ct);
         return Ok(preview);
     }
 

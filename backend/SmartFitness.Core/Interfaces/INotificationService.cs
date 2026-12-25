@@ -14,6 +14,15 @@ public interface INotificationService
         string? dedupeKey = null,
         CancellationToken ct = default);
 
+    Task<int> CreateAndDispatchBulkAsync(
+        IReadOnlyList<Guid> userIds,
+        NotificationType type,
+        string title,
+        string body,
+        string? deepLink = null,
+        Func<Guid, string>? dedupeKeyBuilder = null,
+        CancellationToken ct = default);
+
     Task<NotificationDto> DispatchRetentionNotificationAsync(
         Guid memberId,
         string title,

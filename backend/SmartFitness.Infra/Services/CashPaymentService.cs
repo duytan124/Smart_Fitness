@@ -178,6 +178,8 @@ public sealed class CashPaymentService(
                 discountAmountVnd = pricing.DiscountAmountVnd;
                 finalAmountVnd = pricing.FinalAmountVnd;
 
+                await MemberVoucherHelper.ValidateMemberVoucherAsync(dbContext, promotion.Id, member.Id, ct);
+
                 promotion.UsedCount += 1;
                 promotion.UpdatedAt = nowUtc;
             }
@@ -208,6 +210,17 @@ public sealed class CashPaymentService(
             };
 
             dbContext.Invoices.Add(invoice);
+
+            if (promotion is not null)
+            {
+                await MemberVoucherHelper.MarkRedeemedIfPresentAsync(
+                    dbContext,
+                    promotion.Id,
+                    member.Id,
+                    invoice.Id,
+                    nowUtc,
+                    ct);
+            }
 
             Subscription subscription;
             var commissionAmountVnd = 0m;

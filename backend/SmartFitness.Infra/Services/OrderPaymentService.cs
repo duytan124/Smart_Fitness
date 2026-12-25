@@ -164,6 +164,8 @@ public sealed class OrderPaymentService(
             var pricing = PricingAndSubscriptionRules.CalculateDiscount(originalAmountVnd, promotion, nowUtc);
             discountAmountVnd = pricing.DiscountAmountVnd;
             finalAmountVnd = pricing.FinalAmountVnd;
+
+            await MemberVoucherHelper.ValidateMemberVoucherAsync(dbContext, promotion.Id, member.Id, ct);
         }
 
         if (finalAmountVnd <= 0m)
@@ -775,6 +777,14 @@ public sealed class OrderPaymentService(
                         promotion.UsedCount += 1;
                         promotion.UpdatedAt = nowUtc;
                     }
+
+                    await MemberVoucherHelper.MarkRedeemedIfPresentAsync(
+                        dbContext,
+                        invoice.PromotionId.Value,
+                        invoice.MemberId,
+                        invoice.Id,
+                        nowUtc,
+                        ct);
                 }
 
                 var activation = await ActivateSubscriptionForPaidInvoiceAsync(invoice, nowUtc, ct);

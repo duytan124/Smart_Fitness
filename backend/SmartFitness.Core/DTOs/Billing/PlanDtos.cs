@@ -68,7 +68,24 @@ public sealed record PromotionDto(
     DateTimeOffset ValidTo,
     bool IsActive,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    int IssuedVoucherCount = 0);
+
+public sealed record MemberVoucherDto(
+    Guid VoucherId,
+    Guid PromotionId,
+    string Code,
+    string Name,
+    string DiscountType,
+    decimal DiscountValue,
+    DateTimeOffset ValidFrom,
+    DateTimeOffset ValidTo,
+    bool IsPromotionActive,
+    bool IsUsed,
+    DateTimeOffset ReceivedAt,
+    DateTimeOffset? UsedAt,
+    Guid? InvoiceId,
+    string EffectiveStatus);
 
 public sealed record CreatePromotionRequest(
     string Code,
@@ -95,7 +112,8 @@ public sealed record PreviewPromotionRequest(
     string Code,
     decimal? AmountVnd = null,
     Guid? MembershipPlanId = null,
-    Guid? PtPackageId = null);
+    Guid? PtPackageId = null,
+    Guid? MemberId = null);
 
 public sealed record PromotionPreviewDto(
     string Code,
