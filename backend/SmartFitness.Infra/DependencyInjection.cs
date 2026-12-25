@@ -68,11 +68,9 @@ public static class DependencyInjection
     public static VnPayOptions ResolveVnPayOptions(IConfiguration configuration, IHostEnvironment environment)
     {
         var section = configuration.GetSection(VnPayOptions.SectionName);
-        var mode = section["Mode"];
         var tmnCode = section["TmnCode"];
         var hashSecret = section["HashSecret"];
         var baseUrl = section["BaseUrl"];
-        var mockBaseUrl = section["MockBaseUrl"];
         var queryUrl = section["QueryUrl"];
         var returnUrl = section["ReturnUrl"];
         var ipnUrl = section["IpnUrl"];
@@ -105,17 +103,11 @@ public static class DependencyInjection
             }
         }
 
-        var resolvedMode = string.Equals(mode?.Trim(), VnPayOptions.ModeMock, StringComparison.OrdinalIgnoreCase)
-            ? VnPayOptions.ModeMock
-            : VnPayOptions.ModeSandbox;
-
         return new VnPayOptions
         {
-            Mode = resolvedMode,
             TmnCode = tmnCode!.Trim(),
             HashSecret = hashSecret!.Trim(),
             BaseUrl = resolvedBaseUrl,
-            MockBaseUrl = string.IsNullOrWhiteSpace(mockBaseUrl) ? null : mockBaseUrl.Trim(),
             QueryUrl = resolvedQueryUrl,
             ReturnUrl = string.IsNullOrWhiteSpace(returnUrl) ? VnPayOptions.DefaultReturnUrl : returnUrl.Trim(),
             IpnUrl = string.IsNullOrWhiteSpace(ipnUrl) ? VnPayOptions.DefaultIpnUrl : ipnUrl.Trim()
@@ -365,10 +357,7 @@ public static class DependencyInjection
         services.AddScoped<ISubscriptionFreezeHook, DirectChatFreezeHook>();
         services.AddScoped<IPtReassignmentHook, DirectChatPtReassignmentHook>();
         services.AddScoped<BookingBackgroundJobs>();
-        services.AddSingleton<IMockVnPayStore, InMemoryMockVnPayStore>();
-        services.AddScoped<HttpVnPayQueryClient>();
-        services.AddScoped<IVnPayQueryClient, CompositeVnPayQueryClient>();
-        services.AddScoped<IMockPaymentGatewayService, MockPaymentGatewayService>();
+        services.AddScoped<IVnPayQueryClient, HttpVnPayQueryClient>();
         services.AddScoped<VnPayBackgroundJobs>();
         services.AddScoped<IUserLockCache, UserLockCache>();
         services.AddScoped<IAuthService, AuthService>();

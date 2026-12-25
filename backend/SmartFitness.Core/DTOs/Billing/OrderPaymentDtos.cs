@@ -5,8 +5,7 @@ public sealed record CreateOrderRequest(
     Guid? MembershipPlanId = null,
     Guid? PtPackageId = null,
     Guid? AssignedPtId = null,
-    string? PromotionCode = null,
-    string? Gateway = null);
+    string? PromotionCode = null);
 
 public sealed record InvoiceDto(
     Guid Id,
@@ -63,34 +62,3 @@ public sealed record VnPayQueryDrResult(
     string? TransactionNo,
     decimal? AmountVnd,
     string? Message);
-
-public sealed record MockPaymentSessionDto(
-    bool SignatureValid,
-    Guid? OrderId,
-    string? VnpTxnRef,
-    string? MemberName,
-    string? PlanName,
-    string? PromotionCode,
-    decimal OriginalAmountVnd,
-    decimal DiscountAmountVnd,
-    decimal FinalAmountVnd,
-    string? InvoiceStatus,
-    DateTimeOffset? ExpiresAt,
-    string? ReturnUrl,
-    string? Message);
-
-public sealed record CompleteMockPaymentRequest(
-    Dictionary<string, string> Params,
-    string Outcome,
-    string BankCode = "NCB",
-    bool SendIpnImmediately = true);
-
-public sealed record CompleteMockPaymentResponse(
-    string VnpTxnRef,
-    string VnpResponseCode,
-    string VnpTransactionStatus,
-    string? VnpTransactionNo,
-    bool IpnDispatched,
-    string? IpnRspCode,
-    string RedirectUrl,
-    string Message);
