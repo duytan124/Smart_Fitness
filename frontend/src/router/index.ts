@@ -16,6 +16,7 @@ const AdminStaffPtView = () => import('@/modules/m1-profiles/AdminStaffPtView.vu
 const MemberProfileView = () => import('@/modules/m1-profiles/MemberProfileView.vue')
 const AdminPlansView = () => import('@/modules/m2-billing/AdminPlansView.vue')
 const MemberPlansView = () => import('@/modules/m2-billing/MemberPlansView.vue')
+const MockPaymentGatewayView = () => import('@/modules/m2-billing/MockPaymentGatewayView.vue')
 const PaymentReturnView = () => import('@/modules/m2-billing/PaymentReturnView.vue')
 const StaffCashierView = () => import('@/modules/m2-billing/StaffCashierView.vue')
 const StaffFreezeView = () => import('@/modules/m2-billing/StaffFreezeView.vue')
@@ -94,6 +95,15 @@ const routes: RouteRecordRaw[] = [
     component: InstallPwaView,
     meta: {
       title: 'Cài đặt ứng dụng PWA',
+      requiresAuth: false,
+    },
+  },
+  {
+    path: '/mock-payment/vnpay',
+    name: 'mock-vnpay-gateway',
+    component: MockPaymentGatewayView,
+    meta: {
+      title: 'Cổng thanh toán giả lập',
       requiresAuth: false,
     },
   },

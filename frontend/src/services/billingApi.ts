@@ -261,12 +261,15 @@ export interface InvoiceDto {
   updatedAt: string
 }
 
+export type OrderGateway = 'Mock' | 'VnPay'
+
 export interface CreateOrderPayload {
   planKind: SubscriptionKind
   membershipPlanId?: string | null
   ptPackageId?: string | null
   assignedPtId?: string | null
   promotionCode?: string | null
+  gateway?: OrderGateway | null
 }
 
 export interface CreateOrderResponse {
@@ -284,6 +287,35 @@ export interface VnPayReturnResultDto {
   message: string
   sandboxFallbackAvailable?: boolean
   syncNote?: string | null
+}
+
+export type MockPaymentOutcome = 'Success' | 'Cancelled' | 'InsufficientFunds' | 'Error'
+
+export interface MockPaymentSessionDto {
+  signatureValid: boolean
+  orderId: string | null
+  vnpTxnRef: string | null
+  memberName: string | null
+  planName: string | null
+  promotionCode: string | null
+  originalAmountVnd: number
+  discountAmountVnd: number
+  finalAmountVnd: number
+  invoiceStatus: InvoiceStatus | string | null
+  expiresAt: string | null
+  returnUrl: string | null
+  message: string | null
+}
+
+export interface CompleteMockPaymentResponse {
+  vnpTxnRef: string
+  vnpResponseCode: string
+  vnpTransactionStatus: string
+  vnpTransactionNo: string | null
+  ipnDispatched: boolean
+  ipnRspCode: string | null
+  redirectUrl: string
+  message: string
 }
 
 export function listMembershipPlansApi(
@@ -445,7 +477,41 @@ export function createVnPayOrder(payload: CreateOrderPayload): Promise<CreateOrd
       payload.promotionCode && payload.promotionCode.trim().length > 0
         ? payload.promotionCode.trim().toUpperCase()
         : null,
+    gateway: payload.gateway ?? null,
   })
+}
+
+export function getMockPaymentSessionApi(queryString: string): Promise<MockPaymentSessionDto> {
+  const normalized = queryString.startsWith('?')
+    ? queryString
+    : queryString.length > 0
+      ? `?${queryString}`
+      : ''
+  return apiGet<MockPaymentSessionDto>(`/api/v1/payments/mock/session${normalized}`, {
+    skipAuth: true,
+    skipRefresh: true,
+  })
+}
+
+export function completeMockPaymentApi(
+  queryString: string,
+  outcome: MockPaymentOutcome,
+  bankCode: string,
+  sendIpnImmediately: boolean,
+): Promise<CompleteMockPaymentResponse> {
+  return apiPost<CompleteMockPaymentResponse>(
+    '/api/v1/payments/mock/complete',
+    {
+      params: parseVnPayQueryMap(queryString),
+      outcome,
+      bankCode,
+      sendIpnImmediately,
+    },
+    {
+      skipAuth: true,
+      skipRefresh: true,
+    },
+  )
 }
 
 export function getOrder(orderId: string): Promise<InvoiceDto> {
