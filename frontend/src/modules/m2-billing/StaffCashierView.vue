@@ -18,6 +18,7 @@ import UiInput from '@/components/ui/UiInput.vue'
 import { formatDateTimeVi, formatVnd } from '@/platform/format'
 import { ApiError } from '@/services/api'
 import {
+  listActivePromotionsApi,
   listMembershipPlansApi,
   listPtPackagesApi,
   previewPromotionApi,
@@ -25,6 +26,7 @@ import {
   searchMembersForStaff,
   type CashPaymentResponse,
   type MembershipPlanDto,
+  type PromotionDto,
   type PromotionPreviewDto,
   type PtPackageDto,
   type StaffMemberLookupDto,
@@ -38,6 +40,7 @@ const catalogError = ref('')
 const plans = ref<MembershipPlanDto[]>([])
 const ptPackages = ref<PtPackageDto[]>([])
 const pts = ref<PublicPtDto[]>([])
+const activePromotions = ref<PromotionDto[]>([])
 
 // Member search
 const searchQuery = ref('')
@@ -89,14 +92,16 @@ async function loadCatalog(): Promise<void> {
   loadingCatalog.value = true
   catalogError.value = ''
   try {
-    const [plansRes, ptPkgRes, ptsRes] = await Promise.all([
+    const [plansRes, ptPkgRes, ptsRes, promosRes] = await Promise.all([
       listMembershipPlansApi(false),
       listPtPackagesApi(false),
       listPublicPtsApi(),
+      listActivePromotionsApi().catch(() => [] as PromotionDto[]),
     ])
     plans.value = plansRes
     ptPackages.value = ptPkgRes
     pts.value = ptsRes.filter((pt) => pt.isActive)
+    activePromotions.value = promosRes
 
     if (plans.value.length > 0 && !selectedPlanId.value) {
       selectedPlanId.value = plans.value[0].id
@@ -148,6 +153,11 @@ function switchKind(kind: SubscriptionKind): void {
 function clearPromoPreview(): void {
   previewResult.value = null
   previewError.value = ''
+}
+
+function selectActivePromo(code: string): void {
+  promoCode.value = code
+  void handlePreviewPromo()
 }
 
 async function handlePreviewPromo(): Promise<void> {
@@ -449,8 +459,8 @@ onMounted(() => {
               <UiInput
                 id="cashier-promo"
                 v-model="promoCode"
-                placeholder="VD: CHAOHE2026"
-                class="flex-1 uppercase"
+                :placeholder="activePromotions[0]?.code ? `VD: ${activePromotions[0].code}` : 'VD: WELCOME10'"
+                class="flex-1 text-base uppercase sm:text-sm"
                 @update:model-value="clearPromoPreview"
               />
               <UiButton
@@ -463,6 +473,23 @@ onMounted(() => {
                 <Sparkles v-else class="h-4 w-4" aria-hidden="true" />
                 <span>Áp thử</span>
               </UiButton>
+            </div>
+            <div v-if="activePromotions.length > 0" class="flex flex-wrap gap-1.5 pt-1">
+              <button
+                v-for="promo in activePromotions"
+                :key="promo.id"
+                type="button"
+                class="cursor-pointer rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
+                :class="
+                  promoCode.trim().toUpperCase() === promo.code
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                "
+                @click="selectActivePromo(promo.code)"
+              >
+                {{ promo.code }}
+                ({{ promo.discountType === 'Percent' ? `-${promo.discountValue}%` : `-${formatVnd(promo.discountValue)}` }})
+              </button>
             </div>
             <UiAlert v-if="previewError" variant="destructive">{{ previewError }}</UiAlert>
           </div>

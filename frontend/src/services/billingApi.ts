@@ -246,6 +246,8 @@ export interface VnPayReturnResultDto {
   vnpResponseCode: string | null
   amountVnd: number | null
   message: string
+  sandboxFallbackAvailable?: boolean
+  syncNote?: string | null
 }
 
 export function listMembershipPlansApi(
@@ -327,6 +329,10 @@ export function discontinuePtPackageApi(id: string): Promise<PtPackageDto> {
 
 export function listPromotionsApi(): Promise<PromotionDto[]> {
   return apiGet<PromotionDto[]>('/api/v1/admin/promotions')
+}
+
+export function listActivePromotionsApi(): Promise<PromotionDto[]> {
+  return apiGet<PromotionDto[]>('/api/v1/promotions/active')
 }
 
 export function createPromotionApi(payload: CreatePromotionPayload): Promise<PromotionDto> {
@@ -521,6 +527,18 @@ export interface SwitchPtResponse {
   reassignment: PtReassignmentDto
 }
 
+function parseVnPayQueryMap(queryString: string): Record<string, string> {
+  const clean = queryString.startsWith('?') ? queryString.slice(1) : queryString
+  const searchParams = new URLSearchParams(clean)
+  const map: Record<string, string> = {}
+  for (const [key, value] of searchParams.entries()) {
+    if (key && !(key in map)) {
+      map[key] = value
+    }
+  }
+  return map
+}
+
 export function checkVnPayReturn(queryString: string): Promise<VnPayReturnResultDto> {
   const normalized = queryString.startsWith('?')
     ? queryString
@@ -531,6 +549,28 @@ export function checkVnPayReturn(queryString: string): Promise<VnPayReturnResult
     skipAuth: true,
     skipRefresh: true,
   })
+}
+
+export function syncVnPayReturn(queryString: string): Promise<VnPayReturnResultDto> {
+  return apiPost<VnPayReturnResultDto>(
+    '/api/v1/payments/vnpay/sync',
+    parseVnPayQueryMap(queryString),
+    {
+      skipAuth: true,
+      skipRefresh: true,
+    },
+  )
+}
+
+export function confirmSandboxVnPayReturn(queryString: string): Promise<VnPayReturnResultDto> {
+  return apiPost<VnPayReturnResultDto>(
+    '/api/v1/payments/vnpay/sandbox-confirm',
+    parseVnPayQueryMap(queryString),
+    {
+      skipAuth: true,
+      skipRefresh: true,
+    },
+  )
 }
 
 export function searchMembersForStaff(

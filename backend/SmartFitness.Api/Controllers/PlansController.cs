@@ -132,6 +132,13 @@ public sealed class PlansController(IPlanPromotionService planPromotionService) 
         return Ok(updated);
     }
 
+    [HttpGet("promotions/active")]
+    public async Task<ActionResult<IReadOnlyList<PromotionDto>>> ListActivePromotions(CancellationToken ct)
+    {
+        var items = await planPromotionService.ListActivePromotionsAsync(ct);
+        return Ok(items);
+    }
+
     [HttpPost("promotions/preview")]
     public async Task<ActionResult<PromotionPreviewDto>> PreviewPromotion(
         [FromBody] PreviewPromotionRequest request,

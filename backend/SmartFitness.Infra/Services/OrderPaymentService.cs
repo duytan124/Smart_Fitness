@@ -15,7 +15,8 @@ public sealed class OrderPaymentService(
     SmartFitnessDbContext dbContext,
     VnPayOptions vnPayOptions,
     IEventLogService eventLogService,
-    INotificationService? notificationService = null) : IOrderPaymentService
+    INotificationService? notificationService = null,
+    IVnPayQueryClient? vnPayQueryClient = null) : IOrderPaymentService
 {
     public async Task<CreateOrderResponse> CreateVnPayOrderAsync(
         Guid memberId,
@@ -233,8 +234,18 @@ public sealed class OrderPaymentService(
     /// CHỈ ĐỌC trạng thái hóa đơn từ CSDL để hiển thị cho người dùng (BR-11).
     /// Tuyệt đối KHÔNG cập nhật Invoice hoặc kích hoạt Subscription tại đây.
     /// </summary>
+    public Task<VnPayReturnResultDto> ProcessVnPayReturnAsync(
+        IDictionary<string, string> queryParams,
+        CancellationToken ct = default) =>
+        ProcessVnPayReturnAsync(queryParams, allowSandboxFallback: false, ct);
+
+    /// <summary>
+    /// CHỈ ĐỌC trạng thái hóa đơn từ CSDL để hiển thị cho người dùng (BR-11).
+    /// Tuyệt đối KHÔNG cập nhật Invoice hoặc kích hoạt Subscription tại đây.
+    /// </summary>
     public async Task<VnPayReturnResultDto> ProcessVnPayReturnAsync(
         IDictionary<string, string> queryParams,
+        bool allowSandboxFallback,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(queryParams);
@@ -283,6 +294,7 @@ public sealed class OrderPaymentService(
                 Message: "Không tìm thấy hóa đơn tương ứng với giao dịch này.");
         }
 
+        var sandboxFallbackAvailable = CanOfferSandboxFallback(queryParams, invoice, allowSandboxFallback);
         var message = invoice.Status switch
         {
             InvoiceStatus.Paid => "Thanh toán thành công. Gói tập của bạn đã được kích hoạt.",
@@ -290,6 +302,11 @@ public sealed class OrderPaymentService(
             InvoiceStatus.Expired => "Đơn hàng đã quá thời hạn thanh toán.",
             _ => "Hệ thống đã tiếp nhận phản hồi từ VNPay và đang chờ xác nhận IPN chính thức. Gói tập sẽ được kích hoạt tự động sau khi xác nhận."
         };
+        string? syncNote = null;
+        if (sandboxFallbackAvailable && invoice.Status == InvoiceStatus.Expired)
+        {
+            syncNote = "Đơn hàng đã quá hạn chờ IPN trên hệ thống, nhưng phản hồi có chữ ký VNPay Sandbox đã thanh toán thành công (00). Bạn có thể xác nhận kích hoạt bên dưới.";
+        }
 
         return new VnPayReturnResultDto(
             SignatureValid: true,
@@ -298,7 +315,209 @@ public sealed class OrderPaymentService(
             InvoiceStatus: invoice.Status.ToString(),
             VnpResponseCode: responseCode ?? invoice.VnpResponseCode,
             AmountVnd: invoice.FinalAmountVnd,
-            Message: message);
+            Message: message,
+            SandboxFallbackAvailable: sandboxFallbackAvailable,
+            SyncNote: syncNote);
+    }
+
+    /// <summary>
+    /// Chủ động đối soát Server-to-Server (QueryDR) theo đơn hàng khi người dùng quay về từ VNPay.
+    /// </summary>
+    public async Task<VnPayReturnResultDto> SyncVnPayOrderFromReturnAsync(
+        IDictionary<string, string> queryParams,
+        bool allowSandboxFallback,
+        string? clientIp = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(queryParams);
+
+        var initial = await ProcessVnPayReturnAsync(queryParams, allowSandboxFallback, ct);
+        if (!initial.SignatureValid || string.IsNullOrWhiteSpace(initial.VnpTxnRef) || initial.OrderId is null)
+        {
+            return initial;
+        }
+
+        if (string.Equals(initial.InvoiceStatus, nameof(InvoiceStatus.Paid), StringComparison.Ordinal))
+        {
+            return initial;
+        }
+
+        var invoice = await dbContext.Invoices
+            .AsNoTracking()
+            .FirstOrDefaultAsync(i => i.Id == initial.OrderId.Value, ct);
+        if (invoice is null)
+        {
+            return initial;
+        }
+
+        string? syncNote = initial.SyncNote;
+        if (invoice.Status is InvoiceStatus.Pending or InvoiceStatus.Expired &&
+            vnPayQueryClient is not null)
+        {
+            var qdr = await vnPayQueryClient.QueryTransactionAsync(invoice, ct);
+            if (qdr.RequestSucceeded && qdr.IsPaid)
+            {
+                await ConfirmPaidInvoiceFromQueryDrAsync(
+                    invoice.VnpTxnRef,
+                    qdr.TransactionNo,
+                    qdr.ResponseCode,
+                    qdr.AmountVnd,
+                    ct);
+
+                var updated = await dbContext.Invoices
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(i => i.Id == invoice.Id, ct);
+
+                if (updated is not null && updated.Status == InvoiceStatus.Paid)
+                {
+                    return new VnPayReturnResultDto(
+                        SignatureValid: true,
+                        OrderId: updated.Id,
+                        VnpTxnRef: updated.VnpTxnRef,
+                        InvoiceStatus: updated.Status.ToString(),
+                        VnpResponseCode: initial.VnpResponseCode ?? updated.VnpResponseCode,
+                        AmountVnd: updated.FinalAmountVnd,
+                        Message: "Đã đối soát thành công qua VNPay QueryDR. Gói tập của bạn đã được kích hoạt.",
+                        SandboxFallbackAvailable: false,
+                        SyncNote: null);
+                }
+            }
+            else
+            {
+                var qdrDetail = !string.IsNullOrWhiteSpace(qdr.Message)
+                    ? qdr.Message
+                    : !string.IsNullOrWhiteSpace(qdr.ResponseCode)
+                        ? $"Mã {qdr.ResponseCode}"
+                        : "không có phản hồi";
+                syncNote =
+                    $"Chưa nhận được webhook IPN từ VNPay (tunnel IPN chưa hoạt động hoặc chưa khớp trên cổng VNPay) và VNPay QueryDR phản hồi: {qdrDetail}.";
+            }
+        }
+        else if (vnPayQueryClient is null)
+        {
+            syncNote ??= "Chưa nhận được webhook IPN từ VNPay.";
+        }
+
+        var refreshed = await ProcessVnPayReturnAsync(queryParams, allowSandboxFallback, ct);
+        return refreshed with
+        {
+            SyncNote = syncNote ?? refreshed.SyncNote
+        };
+    }
+
+    /// <summary>
+    /// Chỉ dùng trong môi trường Development/Sandbox khi VNPay không gọi được IPN về localhost:
+    /// xác thực đầy đủ chữ ký HMAC-SHA512 của VNPay rồi mới kích hoạt idempotent.
+    /// </summary>
+    public async Task<VnPayReturnResultDto> ConfirmSandboxOrderFromSignedReturnAsync(
+        IDictionary<string, string> queryParams,
+        bool isDevelopment,
+        string? clientIp = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(queryParams);
+
+        if (!isDevelopment)
+        {
+            throw new DomainException(
+                "SANDBOX_CONFIRM_FORBIDDEN",
+                "Chức năng xác nhận từ phản hồi trình duyệt chỉ khả dụng ở môi trường Development.",
+                403);
+        }
+
+        var txnRef = GetQueryValue(queryParams, "vnp_TxnRef")?.Trim();
+        var responseCode = GetQueryValue(queryParams, "vnp_ResponseCode")?.Trim();
+        var transactionStatus = GetQueryValue(queryParams, "vnp_TransactionStatus")?.Trim();
+        var transactionNo = GetQueryValue(queryParams, "vnp_TransactionNo")?.Trim();
+        var amountRaw = GetQueryValue(queryParams, "vnp_Amount")?.Trim();
+        var receivedTmnCode = GetQueryValue(queryParams, "vnp_TmnCode")?.Trim();
+
+        if (!VnPayHelper.VerifySignature(queryParams, vnPayOptions.HashSecret))
+        {
+            await eventLogService.LogAsync(
+                actorId: null,
+                actorRole: "VNPay",
+                action: "VNPAY_SANDBOX_INVALID_SIGNATURE",
+                entity: "invoices",
+                entityId: txnRef,
+                metadata: new
+                {
+                    vnpTxnRef = txnRef,
+                    vnpResponseCode = responseCode,
+                    vnpTransactionStatus = transactionStatus
+                },
+                ipAddress: clientIp,
+                ct: ct);
+
+            throw new DomainException(
+                "INVALID_VNPAY_SIGNATURE",
+                "Chữ ký xác thực từ VNPay không hợp lệ.",
+                400);
+        }
+
+        if (string.IsNullOrWhiteSpace(txnRef))
+        {
+            throw new DomainException("MISSING_TXN_REF", "Thiếu mã tham chiếu giao dịch từ VNPay.", 400);
+        }
+
+        if (!string.IsNullOrWhiteSpace(receivedTmnCode) &&
+            !string.Equals(receivedTmnCode, vnPayOptions.TmnCode, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new DomainException("INVALID_TMN_CODE", "Mã website VNPay (TmnCode) không khớp cấu hình.", 400);
+        }
+
+        if (!string.Equals(responseCode, "00", StringComparison.Ordinal) ||
+            !string.Equals(transactionStatus, "00", StringComparison.Ordinal))
+        {
+            throw new DomainException(
+                "VNPAY_PAYMENT_NOT_SUCCESS",
+                "Giao dịch VNPay chưa ở trạng thái thành công (00).",
+                400);
+        }
+
+        if (!long.TryParse(amountRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var amountMinor))
+        {
+            throw new DomainException("INVALID_AMOUNT", "Số tiền phản hồi từ VNPay không hợp lệ.", 400);
+        }
+
+        var ipnResult = await ProcessVerifiedTransactionAsync(
+            vnpTxnRef: txnRef,
+            vnpAmountMinor: amountMinor,
+            vnpResponseCode: responseCode,
+            vnpTransactionStatus: transactionStatus,
+            vnpTransactionNo: transactionNo,
+            source: "SandboxSignedReturn",
+            clientIp: clientIp,
+            ct: ct);
+
+        if (string.Equals(ipnResult.RspCode, "01", StringComparison.Ordinal))
+        {
+            throw new DomainException("ORDER_NOT_FOUND", "Không tìm thấy hóa đơn tương ứng.", 404);
+        }
+
+        if (string.Equals(ipnResult.RspCode, "04", StringComparison.Ordinal))
+        {
+            throw new DomainException(
+                "VNPAY_AMOUNT_MISMATCH",
+                "Số tiền giao dịch từ VNPay không khớp với hóa đơn.",
+                400);
+        }
+
+        var confirmed = await dbContext.Invoices
+            .AsNoTracking()
+            .FirstOrDefaultAsync(i => i.VnpTxnRef == txnRef, ct)
+            ?? throw new DomainException("ORDER_NOT_FOUND", "Không tìm thấy hóa đơn tương ứng.", 404);
+
+        return new VnPayReturnResultDto(
+            SignatureValid: true,
+            OrderId: confirmed.Id,
+            VnpTxnRef: confirmed.VnpTxnRef,
+            InvoiceStatus: confirmed.Status.ToString(),
+            VnpResponseCode: responseCode ?? confirmed.VnpResponseCode,
+            AmountVnd: confirmed.FinalAmountVnd,
+            Message: "Đã xác nhận thanh toán bằng chữ ký VNPay (Sandbox Dev). Gói tập của bạn đã được kích hoạt.",
+            SandboxFallbackAvailable: false,
+            SyncNote: null);
     }
 
     /// <summary>
@@ -565,7 +784,12 @@ public sealed class OrderPaymentService(
                 await eventLogService.LogAsync(
                     actorId: invoice.MemberId,
                     actorRole: "VNPay",
-                    action: source == "QueryDR" ? "VNPAY_QUERYDR_CONFIRMED" : "VNPAY_PAYMENT_CONFIRMED",
+                    action: source switch
+                    {
+                        "QueryDR" => "VNPAY_QUERYDR_CONFIRMED",
+                        "SandboxSignedReturn" => "VNPAY_SANDBOX_CONFIRMED",
+                        _ => "VNPAY_PAYMENT_CONFIRMED"
+                    },
                     entity: "invoices",
                     entityId: invoice.Id.ToString(),
                     metadata: new
@@ -767,6 +991,36 @@ public sealed class OrderPaymentService(
             "INVALID_PLAN_KIND",
             "Loại gói không hợp lệ. Chỉ chấp nhận Hv hoặc Pt.",
             400);
+    }
+
+    private bool CanOfferSandboxFallback(
+        IDictionary<string, string> queryParams,
+        Invoice invoice,
+        bool allowSandboxFallback)
+    {
+        if (!allowSandboxFallback || invoice.Status is not (InvoiceStatus.Pending or InvoiceStatus.Expired))
+        {
+            return false;
+        }
+
+        var responseCode = GetQueryValue(queryParams, "vnp_ResponseCode")?.Trim();
+        var transactionStatus = GetQueryValue(queryParams, "vnp_TransactionStatus")?.Trim();
+        if (!string.Equals(responseCode, "00", StringComparison.Ordinal) ||
+            !string.Equals(transactionStatus, "00", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var receivedTmnCode = GetQueryValue(queryParams, "vnp_TmnCode")?.Trim();
+        if (!string.IsNullOrWhiteSpace(receivedTmnCode) &&
+            !string.Equals(receivedTmnCode, vnPayOptions.TmnCode, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var amountRaw = GetQueryValue(queryParams, "vnp_Amount")?.Trim();
+        return long.TryParse(amountRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var minor) &&
+               minor == VnPayHelper.ToVnPayAmount(invoice.FinalAmountVnd);
     }
 
     private static string? GetQueryValue(IDictionary<string, string> queryParams, string key)
