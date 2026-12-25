@@ -8,7 +8,9 @@ namespace SmartFitness.Api.Controllers;
 [ApiController]
 [Route("api/v1/payments/vnpay")]
 [AllowAnonymous]
-public sealed class VnPayController(IOrderPaymentService orderPaymentService) : ControllerBase
+public sealed class VnPayController(
+    IOrderPaymentService orderPaymentService,
+    IHostEnvironment hostEnvironment) : ControllerBase
 {
     /// <summary>
     /// Return URL từ trình duyệt: CHỈ HIỂN THỊ trạng thái hiện tại trong CSDL, KHÔNG kích hoạt gói (BR-11).
@@ -17,7 +19,50 @@ public sealed class VnPayController(IOrderPaymentService orderPaymentService) : 
     public async Task<ActionResult<VnPayReturnResultDto>> Return(CancellationToken ct)
     {
         var queryParams = ExtractQueryParams();
-        var result = await orderPaymentService.ProcessVnPayReturnAsync(queryParams, ct);
+        var result = await orderPaymentService.ProcessVnPayReturnAsync(
+            queryParams,
+            allowSandboxFallback: hostEnvironment.IsDevelopment(),
+            ct);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Chủ động đối soát Server-to-Server (QueryDR) với VNPay từ tham số đã ký trên Return URL.
+    /// </summary>
+    [HttpPost("sync")]
+    public async Task<ActionResult<VnPayReturnResultDto>> SyncFromReturn(
+        [FromBody] Dictionary<string, string>? bodyParams,
+        CancellationToken ct)
+    {
+        var parameters = MergeParams(bodyParams);
+        var result = await orderPaymentService.SyncVnPayOrderFromReturnAsync(
+            parameters,
+            allowSandboxFallback: hostEnvironment.IsDevelopment(),
+            GetClientIp(),
+            ct);
+        return Ok(result);
+    }
+
+    /// <summary>
+    /// Chỉ khả dụng ở môi trường Development/Sandbox khi tunnel IPN không kết nối được localhost:
+    /// xác nhận bằng chính chữ ký HMAC-SHA512 của VNPay.
+    /// </summary>
+    [HttpPost("sandbox-confirm")]
+    public async Task<ActionResult<VnPayReturnResultDto>> ConfirmSandbox(
+        [FromBody] Dictionary<string, string>? bodyParams,
+        CancellationToken ct)
+    {
+        if (!hostEnvironment.IsDevelopment())
+        {
+            return NotFound();
+        }
+
+        var parameters = MergeParams(bodyParams);
+        var result = await orderPaymentService.ConfirmSandboxOrderFromSignedReturnAsync(
+            parameters,
+            isDevelopment: true,
+            GetClientIp(),
+            ct);
         return Ok(result);
     }
 
@@ -64,6 +109,23 @@ public sealed class VnPayController(IOrderPaymentService orderPaymentService) : 
         }
 
         return result;
+    }
+
+    private Dictionary<string, string> MergeParams(IDictionary<string, string>? bodyParams)
+    {
+        var merged = ExtractQueryParams();
+        if (bodyParams is not null)
+        {
+            foreach (var kvp in bodyParams)
+            {
+                if (!string.IsNullOrEmpty(kvp.Key) && !merged.ContainsKey(kvp.Key))
+                {
+                    merged[kvp.Key] = kvp.Value ?? string.Empty;
+                }
+            }
+        }
+
+        return merged;
     }
 
     private string? GetClientIp() =>

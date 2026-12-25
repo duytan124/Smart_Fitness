@@ -536,4 +536,194 @@ public class VnPayIpnIdempotencyTests
         Assert.Equal(InvoiceStatus.Pending, (await db.Invoices.SingleAsync(i => i.Id == activePending.Id)).Status);
         Assert.Equal(InvoiceStatus.Paid, (await db.Invoices.SingleAsync(i => i.Id == overduePaid.Id)).Status);
     }
+
+    [Fact]
+    public async Task SyncVnPayOrderFromReturn_WhenQueryDrConfirmsPaid_ActivatesSubscriptionImmediately()
+    {
+        var dbOptions = new DbContextOptionsBuilder<SmartFitnessDbContext>()
+            .UseInMemoryDatabase($"vnpay_sync_qdr_{Guid.NewGuid():N}")
+            .Options;
+        await using var db = new SmartFitnessDbContext(dbOptions);
+
+        var options = new VnPayOptions
+        {
+            TmnCode = TestTmnCode,
+            HashSecret = TestHashSecret,
+            BaseUrl = VnPayOptions.DefaultSandboxBaseUrl,
+            QueryUrl = VnPayOptions.DefaultSandboxQueryUrl,
+            ReturnUrl = VnPayOptions.DefaultReturnUrl,
+            IpnUrl = VnPayOptions.DefaultIpnUrl
+        };
+        var eventLogService = new EventLogService(db);
+        var nowUtc = VietnamTime.NowUtc;
+        var seed = await SeedCatalogAsync(db, nowUtc);
+
+        var fakeClient = new FakeVnPayQueryClient();
+        var service = new OrderPaymentService(db, options, eventLogService, notificationService: null, fakeClient);
+
+        var order = await service.CreateVnPayOrderAsync(
+            seed.Member.Id,
+            new CreateOrderRequest("Pt", PtPackageId: seed.PtPkg.Id, AssignedPtId: seed.Pt.Id, PromotionCode: "GIAM10"),
+            "127.0.0.1");
+
+        fakeClient.Handler = inv => new VnPayQueryDrResult(
+            RequestSucceeded: true,
+            IsPaid: true,
+            ResponseCode: "00",
+            TransactionStatus: "00",
+            TransactionNo: "QDR_SYNC_01",
+            AmountVnd: inv.FinalAmountVnd,
+            Message: "OK");
+
+        var signedReturn = BuildSignedCallbackParams(order.Invoice.VnpTxnRef, order.Invoice.FinalAmountVnd, "00", "00");
+        var synced = await service.SyncVnPayOrderFromReturnAsync(signedReturn, allowSandboxFallback: true, "127.0.0.1");
+
+        Assert.True(synced.SignatureValid);
+        Assert.Equal("Paid", synced.InvoiceStatus);
+        Assert.False(synced.SandboxFallbackAvailable);
+        Assert.Single(await db.Subscriptions.Where(s => s.InvoiceId == order.Invoice.Id).ToListAsync());
+    }
+
+    [Fact]
+    public async Task SandboxConfirm_BlockedOutsideDev_AndConfirmsSignedReturnIdempotentlyInDev()
+    {
+        var dbOptions = new DbContextOptionsBuilder<SmartFitnessDbContext>()
+            .UseInMemoryDatabase($"vnpay_sandbox_{Guid.NewGuid():N}")
+            .Options;
+        await using var db = new SmartFitnessDbContext(dbOptions);
+
+        var options = new VnPayOptions
+        {
+            TmnCode = TestTmnCode,
+            HashSecret = TestHashSecret,
+            BaseUrl = VnPayOptions.DefaultSandboxBaseUrl,
+            QueryUrl = VnPayOptions.DefaultSandboxQueryUrl,
+            ReturnUrl = VnPayOptions.DefaultReturnUrl,
+            IpnUrl = VnPayOptions.DefaultIpnUrl
+        };
+        var eventLogService = new EventLogService(db);
+        var nowUtc = VietnamTime.NowUtc;
+        var seed = await SeedCatalogAsync(db, nowUtc);
+
+        var fakeClient = new FakeVnPayQueryClient
+        {
+            Handler = _ => new VnPayQueryDrResult(false, false, "99", null, null, null, "Unexpected error")
+        };
+        var service = new OrderPaymentService(db, options, eventLogService, notificationService: null, fakeClient);
+
+        var order = await service.CreateVnPayOrderAsync(
+            seed.Member.Id,
+            new CreateOrderRequest("Pt", PtPackageId: seed.PtPkg.Id, AssignedPtId: seed.Pt.Id, PromotionCode: "GIAM10"),
+            "127.0.0.1");
+        Assert.Equal(4_500_000m, order.Invoice.FinalAmountVnd);
+
+        var signedReturn = BuildSignedCallbackParams(order.Invoice.VnpTxnRef, order.Invoice.FinalAmountVnd, "00", "00");
+
+        // Sync detects QueryDR failed and exposes SandboxFallbackAvailable in Dev
+        var syncDev = await service.SyncVnPayOrderFromReturnAsync(signedReturn, allowSandboxFallback: true, "127.0.0.1");
+        Assert.Equal("Pending", syncDev.InvoiceStatus);
+        Assert.True(syncDev.SandboxFallbackAvailable);
+        Assert.NotNull(syncDev.SyncNote);
+
+        // Production forbids sandbox confirm
+        var prodEx = await Assert.ThrowsAsync<DomainException>(() =>
+            service.ConfirmSandboxOrderFromSignedReturnAsync(signedReturn, isDevelopment: false, "127.0.0.1"));
+        Assert.Equal(403, prodEx.StatusCode);
+
+        // Tampered signature rejected even in Dev
+        var tampered = new Dictionary<string, string>(signedReturn, StringComparer.Ordinal)
+        {
+            ["vnp_Amount"] = "100000"
+        };
+        await Assert.ThrowsAsync<DomainException>(() =>
+            service.ConfirmSandboxOrderFromSignedReturnAsync(tampered, isDevelopment: true, "127.0.0.1"));
+
+        // Valid signed return confirms in Dev & activates once
+        var confirmed = await service.ConfirmSandboxOrderFromSignedReturnAsync(signedReturn, isDevelopment: true, "127.0.0.1");
+        var confirmedAgain = await service.ConfirmSandboxOrderFromSignedReturnAsync(signedReturn, isDevelopment: true, "127.0.0.1");
+
+        Assert.Equal("Paid", confirmed.InvoiceStatus);
+        Assert.Equal("Paid", confirmedAgain.InvoiceStatus);
+        Assert.Single(await db.Subscriptions.Where(s => s.InvoiceId == order.Invoice.Id).ToListAsync());
+        Assert.Equal(1, (await db.Promotions.SingleAsync(p => p.Id == seed.Promo.Id)).UsedCount);
+    }
+
+    [Fact]
+    public async Task ListActivePromotions_FiltersInactiveExpiredAndExhaustedPromotions()
+    {
+        var dbOptions = new DbContextOptionsBuilder<SmartFitnessDbContext>()
+            .UseInMemoryDatabase($"active_promos_{Guid.NewGuid():N}")
+            .Options;
+        await using var db = new SmartFitnessDbContext(dbOptions);
+
+        var nowUtc = VietnamTime.NowUtc;
+        db.Promotions.AddRange(
+            new Promotion
+            {
+                Id = Guid.NewGuid(),
+                Code = "ACTIVE_OK",
+                Name = "Khả dụng",
+                DiscountType = DiscountType.FixedAmount,
+                DiscountValue = 50_000m,
+                MaxUses = 10,
+                UsedCount = 3,
+                ValidFrom = nowUtc.AddDays(-2),
+                ValidTo = nowUtc.AddDays(5),
+                IsActive = true,
+                CreatedAt = nowUtc,
+                UpdatedAt = nowUtc
+            },
+            new Promotion
+            {
+                Id = Guid.NewGuid(),
+                Code = "EXHAUSTED",
+                Name = "Hết lượt",
+                DiscountType = DiscountType.Percent,
+                DiscountValue = 20m,
+                MaxUses = 5,
+                UsedCount = 5,
+                ValidFrom = nowUtc.AddDays(-2),
+                ValidTo = nowUtc.AddDays(5),
+                IsActive = true,
+                CreatedAt = nowUtc,
+                UpdatedAt = nowUtc
+            },
+            new Promotion
+            {
+                Id = Guid.NewGuid(),
+                Code = "EXPIRED",
+                Name = "Hết hạn",
+                DiscountType = DiscountType.Percent,
+                DiscountValue = 15m,
+                MaxUses = null,
+                UsedCount = 0,
+                ValidFrom = nowUtc.AddDays(-10),
+                ValidTo = nowUtc.AddDays(-1),
+                IsActive = true,
+                CreatedAt = nowUtc,
+                UpdatedAt = nowUtc
+            },
+            new Promotion
+            {
+                Id = Guid.NewGuid(),
+                Code = "INACTIVE",
+                Name = "Tạm tắt",
+                DiscountType = DiscountType.Percent,
+                DiscountValue = 15m,
+                MaxUses = null,
+                UsedCount = 0,
+                ValidFrom = nowUtc.AddDays(-1),
+                ValidTo = nowUtc.AddDays(10),
+                IsActive = false,
+                CreatedAt = nowUtc,
+                UpdatedAt = nowUtc
+            });
+        await db.SaveChangesAsync();
+
+        var service = new PlanPromotionService(db, new EventLogService(db));
+        var active = await service.ListActivePromotionsAsync();
+
+        var item = Assert.Single(active);
+        Assert.Equal("ACTIVE_OK", item.Code);
+    }
 }

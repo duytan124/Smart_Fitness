@@ -14,6 +14,23 @@ public interface IOrderPaymentService
         IDictionary<string, string> queryParams,
         CancellationToken ct = default);
 
+    Task<VnPayReturnResultDto> ProcessVnPayReturnAsync(
+        IDictionary<string, string> queryParams,
+        bool allowSandboxFallback,
+        CancellationToken ct = default);
+
+    Task<VnPayReturnResultDto> SyncVnPayOrderFromReturnAsync(
+        IDictionary<string, string> queryParams,
+        bool allowSandboxFallback,
+        string? clientIp = null,
+        CancellationToken ct = default);
+
+    Task<VnPayReturnResultDto> ConfirmSandboxOrderFromSignedReturnAsync(
+        IDictionary<string, string> queryParams,
+        bool isDevelopment,
+        string? clientIp = null,
+        CancellationToken ct = default);
+
     Task<VnPayIpnResponse> ProcessVnPayIpnAsync(
         IDictionary<string, string> queryParams,
         string? clientIp = null,

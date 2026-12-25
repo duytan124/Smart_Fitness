@@ -385,6 +385,23 @@ public sealed class PlanPromotionService(
         return rows.Select(MapPromotion).ToList();
     }
 
+    public async Task<IReadOnlyList<PromotionDto>> ListActivePromotionsAsync(CancellationToken ct = default)
+    {
+        var nowUtc = VietnamTime.NowUtc;
+        var rows = await dbContext.Promotions
+            .AsNoTracking()
+            .Where(p =>
+                p.IsActive &&
+                p.ValidFrom <= nowUtc &&
+                p.ValidTo >= nowUtc &&
+                (!p.MaxUses.HasValue || p.UsedCount < p.MaxUses.Value))
+            .OrderBy(p => p.ValidTo)
+            .ThenByDescending(p => p.CreatedAt)
+            .ToListAsync(ct);
+
+        return rows.Select(MapPromotion).ToList();
+    }
+
     public async Task<PromotionDto> CreatePromotionAsync(
         CreatePromotionRequest request,
         Guid actorId,

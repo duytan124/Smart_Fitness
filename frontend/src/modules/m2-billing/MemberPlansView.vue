@@ -1,21 +1,23 @@
 <script setup lang="ts">
 import {
   ArrowLeft,
+  Check,
   CreditCard,
   Dumbbell,
   Loader2,
   ReceiptText,
   Sparkles,
   Tag,
+  X,
 } from 'lucide-vue-next'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiCard from '@/components/ui/UiCard.vue'
 import UiInput from '@/components/ui/UiInput.vue'
-import { formatDateTimeVi, formatVnd } from '@/platform/format'
+import { formatDateVi, formatDateTimeVi, formatVnd } from '@/platform/format'
 import { ApiError } from '@/services/api'
 import {
   INVOICE_STATUS_LABELS,
@@ -23,6 +25,7 @@ import {
   SUBSCRIPTION_STATUS_LABELS,
   createVnPayOrder,
   getMySubscriptionsApi,
+  listActivePromotionsApi,
   listMemberInvoices,
   listMembershipPlansApi,
   listPtPackagesApi,
@@ -30,20 +33,25 @@ import {
   type InvoiceDto,
   type MemberSubscriptionsOverviewDto,
   type MembershipPlanDto,
+  type PromotionDto,
   type PromotionPreviewDto,
   type PtPackageDto,
 } from '@/services/billingApi'
 import { listPublicPtsApi, type PublicPtDto } from '@/services/profileApi'
 
+type CheckoutTarget =
+  | { kind: 'hv'; plan: MembershipPlanDto }
+  | { kind: 'pt'; pkg: PtPackageDto }
+
 const loading = ref(true)
 const errorMessage = ref('')
 const checkoutError = ref('')
-const checkingOutKey = ref('')
 
 const overview = ref<MemberSubscriptionsOverviewDto | null>(null)
 const plans = ref<MembershipPlanDto[]>([])
 const ptPackages = ref<PtPackageDto[]>([])
 const pts = ref<PublicPtDto[]>([])
+const activePromotions = ref<PromotionDto[]>([])
 const invoices = ref<InvoiceDto[]>([])
 
 const selectedTargetKey = ref('')
@@ -52,6 +60,15 @@ const promoCode = ref('')
 const previewLoading = ref(false)
 const previewError = ref('')
 const previewResult = ref<PromotionPreviewDto | null>(null)
+
+// Checkout confirmation modal + inline voucher
+const checkoutTarget = ref<CheckoutTarget | null>(null)
+const checkoutPromoCode = ref('')
+const checkoutPromoLoading = ref(false)
+const checkoutPromoError = ref('')
+const checkoutPromoPreview = ref<PromotionPreviewDto | null>(null)
+const checkoutSubmitting = ref(false)
+const checkoutModalError = ref('')
 
 const selectableTargets = computed(() => {
   const hvItems = plans.value.map((p) => ({
@@ -68,6 +85,38 @@ const selectableTargets = computed(() => {
   }))
   return [...hvItems, ...ptItems]
 })
+
+const checkoutTargetName = computed(() => {
+  if (!checkoutTarget.value) return ''
+  return checkoutTarget.value.kind === 'hv'
+    ? checkoutTarget.value.plan.name
+    : checkoutTarget.value.pkg.name
+})
+
+const checkoutTargetSubtitle = computed(() => {
+  if (!checkoutTarget.value) return ''
+  if (checkoutTarget.value.kind === 'hv') {
+    const p = checkoutTarget.value.plan
+    return p.durationMonths > 0
+      ? `Thời hạn: ${p.durationDays} ngày (${p.durationMonths} tháng)`
+      : `Thời hạn: ${p.durationDays} ngày`
+  }
+  const pkg = checkoutTarget.value.pkg
+  return `${pkg.totalSessions} buổi tập PT · Hạn ${pkg.validityDays} ngày`
+})
+
+const checkoutOriginalPrice = computed(() => {
+  if (!checkoutTarget.value) return 0
+  return checkoutTarget.value.kind === 'hv'
+    ? checkoutTarget.value.plan.priceVnd
+    : checkoutTarget.value.pkg.priceVnd
+})
+
+const checkoutFinalPrice = computed(() =>
+  checkoutPromoPreview.value
+    ? checkoutPromoPreview.value.finalAmountVnd
+    : checkoutOriginalPrice.value,
+)
 
 function statusLabel(status: string): string {
   return SUBSCRIPTION_STATUS_LABELS[status] ?? status
@@ -95,22 +144,36 @@ function paymentMethodLabel(method: string): string {
   return PAYMENT_METHOD_LABELS[method] ?? method
 }
 
+function formatPromoValue(promo: PromotionDto): string {
+  return promo.discountType === 'Percent'
+    ? `-${promo.discountValue}%`
+    : `-${formatVnd(promo.discountValue)}`
+}
+
+function remainingUsesLabel(promo: PromotionDto): string | null {
+  if (promo.maxUses === null) return null
+  const left = Math.max(0, promo.maxUses - promo.usedCount)
+  return `Còn ${left} lượt`
+}
+
 async function loadData(): Promise<void> {
   loading.value = true
   errorMessage.value = ''
   try {
-    const [subRes, plansRes, ptPkgRes, ptsRes, invoicesRes] = await Promise.all([
+    const [subRes, plansRes, ptPkgRes, ptsRes, invoicesRes, activePromoRes] = await Promise.all([
       getMySubscriptionsApi(),
       listMembershipPlansApi(false),
       listPtPackagesApi(false),
       listPublicPtsApi(),
       listMemberInvoices(),
+      listActivePromotionsApi().catch(() => [] as PromotionDto[]),
     ])
     overview.value = subRes
     plans.value = plansRes
     ptPackages.value = ptPkgRes
     pts.value = ptsRes.filter((pt) => pt.isActive)
     invoices.value = invoicesRes
+    activePromotions.value = activePromoRes
 
     if (!selectedTargetKey.value && selectableTargets.value.length > 0) {
       selectedTargetKey.value = selectableTargets.value[0].key
@@ -166,67 +229,179 @@ async function handlePreviewPromo(): Promise<void> {
 
 function selectForPreview(kind: 'hv' | 'pt', id: string): void {
   selectedTargetKey.value = `${kind}:${id}`
+  previewError.value = ''
+  if (promoCode.value.trim()) {
+    void handlePreviewPromo()
+  } else {
+    previewResult.value = null
+  }
+}
+
+function applyPromoChipInPreview(code: string): void {
+  promoCode.value = code
+  void handlePreviewPromo()
+}
+
+function clearTopPromo(): void {
+  promoCode.value = ''
   previewResult.value = null
   previewError.value = ''
 }
 
-function resolvePromoForOrder(kind: 'hv' | 'pt', id: string): string | null {
-  const code = promoCode.value.trim().toUpperCase()
-  if (!code) {
-    return null
+function openCheckoutModal(target: CheckoutTarget): void {
+  checkoutError.value = ''
+  checkoutModalError.value = ''
+  checkoutPromoError.value = ''
+  checkoutPromoPreview.value = null
+
+  if (target.kind === 'pt') {
+    const selectedPt = selectedPtByPackage.value[target.pkg.id]
+    if (!selectedPt) {
+      checkoutError.value = 'Vui lòng chọn huấn luyện viên trước khi thanh toán gói PT.'
+      return
+    }
   }
-  return selectedTargetKey.value === `${kind}:${id}` ? code : null
+
+  checkoutTarget.value = target
+  const targetKey = target.kind === 'hv' ? `hv:${target.plan.id}` : `pt:${target.pkg.id}`
+  selectedTargetKey.value = targetKey
+
+  const existingCode = promoCode.value.trim().toUpperCase()
+  checkoutPromoCode.value = existingCode
+
+  if (existingCode) {
+    void applyCheckoutPromo(existingCode)
+  }
 }
 
-async function handleCheckoutHv(plan: MembershipPlanDto): Promise<void> {
-  checkoutError.value = ''
-  const key = `hv:${plan.id}`
-  checkingOutKey.value = key
+function closeCheckoutModal(): void {
+  if (checkoutSubmitting.value) {
+    return
+  }
+  checkoutTarget.value = null
+  checkoutModalError.value = ''
+  checkoutPromoError.value = ''
+  checkoutPromoPreview.value = null
+}
+
+function onCheckoutPromoInput(value: string): void {
+  checkoutPromoCode.value = value
+  checkoutPromoError.value = ''
+  const normalized = value.trim().toUpperCase()
+  if (checkoutPromoPreview.value && checkoutPromoPreview.value.code !== normalized) {
+    checkoutPromoPreview.value = null
+  }
+}
+
+function clearCheckoutPromo(): void {
+  checkoutPromoCode.value = ''
+  checkoutPromoPreview.value = null
+  checkoutPromoError.value = ''
+}
+
+async function applyCheckoutPromo(explicitCode?: string): Promise<boolean> {
+  if (!checkoutTarget.value) return false
+
+  const code = (explicitCode ?? checkoutPromoCode.value).trim().toUpperCase()
+  checkoutPromoCode.value = code
+  checkoutPromoError.value = ''
+
+  if (!code) {
+    checkoutPromoPreview.value = null
+    checkoutPromoError.value = 'Vui lòng nhập hoặc chọn một mã giảm giá.'
+    return false
+  }
+
+  checkoutPromoLoading.value = true
   try {
-    const res = await createVnPayOrder({
-      planKind: 'Hv',
-      membershipPlanId: plan.id,
-      promotionCode: resolvePromoForOrder('hv', plan.id),
+    const preview = await previewPromotionApi({
+      code,
+      membershipPlanId: checkoutTarget.value.kind === 'hv' ? checkoutTarget.value.plan.id : null,
+      ptPackageId: checkoutTarget.value.kind === 'pt' ? checkoutTarget.value.pkg.id : null,
     })
+    checkoutPromoPreview.value = preview
+    promoCode.value = code
+    previewResult.value = preview
+    return true
+  } catch (err) {
+    checkoutPromoPreview.value = null
+    checkoutPromoError.value =
+      err instanceof ApiError ? err.message : 'Mã giảm giá không hợp lệ hoặc đã hết hạn.'
+    return false
+  } finally {
+    checkoutPromoLoading.value = false
+  }
+}
+
+async function confirmCheckoutVnPay(): Promise<void> {
+  if (!checkoutTarget.value || checkoutSubmitting.value) return
+  checkoutModalError.value = ''
+  checkoutPromoError.value = ''
+
+  const target = checkoutTarget.value
+  let assignedPtId: string | null = null
+  if (target.kind === 'pt') {
+    assignedPtId = selectedPtByPackage.value[target.pkg.id] ?? null
+    if (!assignedPtId) {
+      checkoutModalError.value = 'Vui lòng chọn huấn luyện viên trước khi thanh toán gói PT.'
+      return
+    }
+  }
+
+  const enteredCode = checkoutPromoCode.value.trim().toUpperCase()
+  let promotionCodeToSend: string | null = null
+  if (enteredCode) {
+    if (!checkoutPromoPreview.value || checkoutPromoPreview.value.code !== enteredCode) {
+      const ok = await applyCheckoutPromo(enteredCode)
+      if (!ok) {
+        return
+      }
+    }
+    promotionCodeToSend = enteredCode
+  }
+
+  checkoutSubmitting.value = true
+  try {
+    const res =
+      target.kind === 'hv'
+        ? await createVnPayOrder({
+            planKind: 'Hv',
+            membershipPlanId: target.plan.id,
+            promotionCode: promotionCodeToSend,
+          })
+        : await createVnPayOrder({
+            planKind: 'Pt',
+            ptPackageId: target.pkg.id,
+            assignedPtId,
+            promotionCode: promotionCodeToSend,
+          })
     window.location.assign(res.paymentUrl)
   } catch (err) {
-    checkoutError.value =
+    checkoutModalError.value =
       err instanceof ApiError
         ? err.message
         : 'Không thể khởi tạo giao dịch VNPay. Vui lòng thử lại.'
-    checkingOutKey.value = ''
+    checkoutSubmitting.value = false
   }
 }
 
-async function handleCheckoutPt(pkg: PtPackageDto): Promise<void> {
-  checkoutError.value = ''
-  const assignedPtId = selectedPtByPackage.value[pkg.id]
-  if (!assignedPtId) {
-    checkoutError.value = 'Vui lòng chọn huấn luyện viên trước khi thanh toán gói PT.'
-    return
-  }
-
-  const key = `pt:${pkg.id}`
-  checkingOutKey.value = key
-  try {
-    const res = await createVnPayOrder({
-      planKind: 'Pt',
-      ptPackageId: pkg.id,
-      assignedPtId,
-      promotionCode: resolvePromoForOrder('pt', pkg.id),
-    })
-    window.location.assign(res.paymentUrl)
-  } catch (err) {
-    checkoutError.value =
-      err instanceof ApiError
-        ? err.message
-        : 'Không thể khởi tạo giao dịch VNPay cho gói PT. Vui lòng thử lại.'
-    checkingOutKey.value = ''
+function handleKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape' && checkoutTarget.value && !checkoutSubmitting.value) {
+    closeCheckoutModal()
   }
 }
 
 onMounted(() => {
   void loadData()
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', handleKeydown)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', handleKeydown)
+  }
 })
 </script>
 
@@ -243,7 +418,7 @@ onMounted(() => {
         </RouterLink>
         <h2 class="text-xl font-bold tracking-tight text-slate-900">Gói tập &amp; Khuyến mãi</h2>
         <p class="text-sm text-slate-600">
-          Theo dõi gói hội viên/PT hiện tại, thanh toán VNPay và xem lịch sử hóa đơn.
+          Theo dõi gói hội viên/PT hiện tại, áp mã giảm giá và thanh toán qua VNPay.
         </p>
       </div>
       <UiBadge v-if="overview" :variant="statusVariant(overview.currentGateStatus)">
@@ -362,79 +537,134 @@ onMounted(() => {
         <p v-else class="text-sm text-slate-500">Bạn chưa có gói PT nào.</p>
       </UiCard>
 
-      <!-- Promo Code Preview Box -->
+      <!-- Active Promotions & Preview Box -->
       <UiCard>
         <template #header>
-          <div class="flex items-center gap-2">
-            <Tag class="h-5 w-5 text-emerald-600" aria-hidden="true" />
-            <h3 class="text-base font-bold text-slate-900">Áp thử mã khuyến mãi</h3>
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <Tag class="h-5 w-5 text-emerald-600" aria-hidden="true" />
+              <h3 class="text-base font-bold text-slate-900">Mã giảm giá &amp; Ưu đãi đang mở</h3>
+            </div>
+            <UiBadge v-if="activePromotions.length > 0" variant="success">
+              {{ activePromotions.length }} mã khả dụng
+            </UiBadge>
           </div>
         </template>
 
-        <form class="space-y-4" novalidate @submit.prevent="handlePreviewPromo">
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div class="space-y-1.5">
-              <label for="preview-target" class="block text-sm font-medium text-slate-800">
-                Chọn gói muốn áp mã
-              </label>
-              <select
-                id="preview-target"
-                v-model="selectedTargetKey"
-                class="flex min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus-visible:border-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-emerald-600/25"
-              >
-                <option v-if="selectableTargets.length === 0" value="">
-                  Chưa có gói đang mở bán
-                </option>
-                <option v-for="t in selectableTargets" :key="t.key" :value="t.key">
-                  {{ t.label }}
-                </option>
-              </select>
-            </div>
-            <div class="space-y-1.5">
-              <label for="preview-code" class="block text-sm font-medium text-slate-800">
-                Mã khuyến mãi
-              </label>
-              <UiInput id="preview-code" v-model="promoCode" placeholder="VD: CHAOHE2026" />
-            </div>
-          </div>
-
-          <div class="flex justify-end">
-            <UiButton type="submit" :disabled="previewLoading || selectableTargets.length === 0">
-              <Loader2 v-if="previewLoading" class="h-4 w-4 animate-spin" aria-hidden="true" />
-              <Sparkles v-else class="h-4 w-4" aria-hidden="true" />
-              <span>Kiểm tra mã giảm giá</span>
-            </UiButton>
-          </div>
-
-          <UiAlert v-if="previewError" variant="destructive">{{ previewError }}</UiAlert>
-
-          <div
-            v-if="previewResult"
-            class="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm"
-          >
-            <p class="font-semibold text-emerald-900">
-              {{ previewResult.code }} — {{ previewResult.name }}
-            </p>
-            <div class="flex justify-between text-slate-700">
-              <span>Giá gốc:</span>
-              <span>{{ formatVnd(previewResult.originalAmountVnd) }}</span>
-            </div>
-            <div class="flex justify-between text-emerald-700">
-              <span>Giảm giá:</span>
-              <span>-{{ formatVnd(previewResult.discountAmountVnd) }}</span>
-            </div>
-            <div
-              class="flex justify-between border-t border-emerald-200 pt-2 text-base font-bold text-slate-900"
+        <div class="space-y-4">
+          <div v-if="activePromotions.length > 0" class="grid gap-2.5 sm:grid-cols-2">
+            <button
+              v-for="promo in activePromotions"
+              :key="promo.id"
+              type="button"
+              class="flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 text-left transition-colors"
+              :class="
+                promoCode.trim().toUpperCase() === promo.code
+                  ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500'
+                  : 'border-slate-200 bg-slate-50 hover:border-emerald-300 hover:bg-emerald-50/40'
+              "
+              @click="applyPromoChipInPreview(promo.code)"
             >
-              <span>Thành tiền dự kiến:</span>
-              <span>{{ formatVnd(previewResult.finalAmountVnd) }}</span>
-            </div>
-            <p class="text-xs text-emerald-800/80">
-              Mã sẽ được áp dụng khi bạn nhấn "Thanh toán VNPay" cho đúng gói đã chọn ở trên (chỉ
-              trừ lượt sau khi thanh toán thành công).
-            </p>
+              <div class="min-w-0 space-y-0.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="font-mono text-sm font-bold text-emerald-800">{{ promo.code }}</span>
+                  <UiBadge variant="success">{{ formatPromoValue(promo) }}</UiBadge>
+                </div>
+                <p class="truncate text-xs text-slate-700">{{ promo.name }}</p>
+                <p class="text-[11px] text-slate-500">
+                  HSD: {{ formatDateVi(promo.validTo) }}
+                  <span v-if="remainingUsesLabel(promo)"> · {{ remainingUsesLabel(promo) }}</span>
+                </p>
+              </div>
+              <span class="shrink-0 text-xs font-semibold text-emerald-700">
+                {{ promoCode.trim().toUpperCase() === promo.code ? 'Đang chọn' : 'Chọn mã' }}
+              </span>
+            </button>
           </div>
-        </form>
+
+          <form class="space-y-4" novalidate @submit.prevent="handlePreviewPromo">
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div class="space-y-1.5">
+                <label for="preview-target" class="block text-sm font-medium text-slate-800">
+                  Chọn gói muốn áp thử
+                </label>
+                <select
+                  id="preview-target"
+                  v-model="selectedTargetKey"
+                  class="flex min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-base text-slate-900 sm:text-sm focus-visible:border-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-emerald-600/25"
+                  @change="promoCode.trim() ? handlePreviewPromo() : (previewResult = null)"
+                >
+                  <option v-if="selectableTargets.length === 0" value="">
+                    Chưa có gói đang mở bán
+                  </option>
+                  <option v-for="t in selectableTargets" :key="t.key" :value="t.key">
+                    {{ t.label }}
+                  </option>
+                </select>
+              </div>
+              <div class="space-y-1.5">
+                <label for="preview-code" class="block text-sm font-medium text-slate-800">
+                  Nhập mã giảm giá
+                </label>
+                <UiInput
+                  id="preview-code"
+                  v-model="promoCode"
+                  :placeholder="
+                    activePromotions[0]?.code
+                      ? `VD: ${activePromotions[0].code}`
+                      : 'VD: WELCOME10'
+                  "
+                  class="text-base uppercase sm:text-sm"
+                />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap justify-end gap-2">
+              <UiButton
+                v-if="promoCode.trim() || previewResult"
+                type="button"
+                variant="outline"
+                @click="clearTopPromo"
+              >
+                Bỏ chọn mã
+              </UiButton>
+              <UiButton type="submit" :disabled="previewLoading || selectableTargets.length === 0">
+                <Loader2 v-if="previewLoading" class="h-4 w-4 animate-spin" aria-hidden="true" />
+                <Sparkles v-else class="h-4 w-4" aria-hidden="true" />
+                <span>Kiểm tra mã giảm giá</span>
+              </UiButton>
+            </div>
+
+            <UiAlert v-if="previewError" variant="destructive">{{ previewError }}</UiAlert>
+
+            <div
+              v-if="previewResult"
+              class="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm"
+            >
+              <p class="font-semibold text-emerald-900">
+                {{ previewResult.code }} — {{ previewResult.name }}
+              </p>
+              <div class="flex justify-between text-slate-700">
+                <span>Giá gốc:</span>
+                <span>{{ formatVnd(previewResult.originalAmountVnd) }}</span>
+              </div>
+              <div class="flex justify-between text-emerald-700">
+                <span>Giảm giá:</span>
+                <span>-{{ formatVnd(previewResult.discountAmountVnd) }}</span>
+              </div>
+              <div
+                class="flex justify-between border-t border-emerald-200 pt-2 text-base font-bold text-slate-900"
+              >
+                <span>Thành tiền dự kiến:</span>
+                <span>{{ formatVnd(previewResult.finalAmountVnd) }}</span>
+              </div>
+              <p class="text-xs text-emerald-800/80">
+                Bạn cũng có thể nhập hoặc đổi mã giảm giá trực tiếp trong bước xác nhận khi nhấn
+                "Thanh toán VNPay" ở bất kỳ gói nào bên dưới.
+              </p>
+            </div>
+          </form>
+        </div>
       </UiCard>
 
       <!-- Available Membership Plans -->
@@ -456,10 +686,10 @@ onMounted(() => {
               </p>
               <p v-if="plan.description" class="text-xs text-slate-600">{{ plan.description }}</p>
               <p
-                v-if="promoCode.trim() && selectedTargetKey === `hv:${plan.id}`"
-                class="text-xs font-medium text-emerald-700"
+                v-if="previewResult && selectedTargetKey === `hv:${plan.id}`"
+                class="text-xs font-semibold text-emerald-700"
               >
-                Sẽ áp mã: {{ promoCode.trim().toUpperCase() }}
+                Áp mã {{ previewResult.code }} → {{ formatVnd(previewResult.finalAmountVnd) }}
               </p>
             </div>
             <div class="flex flex-col gap-2 border-t border-slate-100 pt-3">
@@ -472,16 +702,11 @@ onMounted(() => {
                 </UiButton>
               </div>
               <UiButton
-                class="w-full"
-                :disabled="checkingOutKey.length > 0"
-                @click="handleCheckoutHv(plan)"
+                class="w-full min-h-12"
+                :disabled="checkoutSubmitting"
+                @click="openCheckoutModal({ kind: 'hv', plan })"
               >
-                <Loader2
-                  v-if="checkingOutKey === `hv:${plan.id}`"
-                  class="h-4 w-4 animate-spin"
-                  aria-hidden="true"
-                />
-                <CreditCard v-else class="h-4 w-4" aria-hidden="true" />
+                <CreditCard class="h-4 w-4" aria-hidden="true" />
                 <span>Thanh toán VNPay</span>
               </UiButton>
             </div>
@@ -520,7 +745,7 @@ onMounted(() => {
                 <select
                   :id="`pt-select-${pkg.id}`"
                   v-model="selectedPtByPackage[pkg.id]"
-                  class="flex min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus-visible:border-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-emerald-600/25"
+                  class="flex min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-base text-slate-900 sm:text-sm focus-visible:border-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-emerald-600/25"
                 >
                   <option v-if="pts.length === 0" value="">
                     Hiện chưa có huấn luyện viên khả dụng
@@ -532,10 +757,10 @@ onMounted(() => {
               </div>
 
               <p
-                v-if="promoCode.trim() && selectedTargetKey === `pt:${pkg.id}`"
-                class="text-xs font-medium text-emerald-700"
+                v-if="previewResult && selectedTargetKey === `pt:${pkg.id}`"
+                class="text-xs font-semibold text-emerald-700"
               >
-                Sẽ áp mã: {{ promoCode.trim().toUpperCase() }}
+                Áp mã {{ previewResult.code }} → {{ formatVnd(previewResult.finalAmountVnd) }}
               </p>
             </div>
             <div class="flex flex-col gap-2 border-t border-slate-100 pt-3">
@@ -548,16 +773,11 @@ onMounted(() => {
                 </UiButton>
               </div>
               <UiButton
-                class="w-full"
-                :disabled="checkingOutKey.length > 0 || pts.length === 0"
-                @click="handleCheckoutPt(pkg)"
+                class="w-full min-h-12"
+                :disabled="checkoutSubmitting || pts.length === 0"
+                @click="openCheckoutModal({ kind: 'pt', pkg })"
               >
-                <Loader2
-                  v-if="checkingOutKey === `pt:${pkg.id}`"
-                  class="h-4 w-4 animate-spin"
-                  aria-hidden="true"
-                />
-                <CreditCard v-else class="h-4 w-4" aria-hidden="true" />
+                <CreditCard class="h-4 w-4" aria-hidden="true" />
                 <span>Thanh toán VNPay</span>
               </UiButton>
             </div>
@@ -614,5 +834,187 @@ onMounted(() => {
         <p v-else class="text-sm text-slate-500">Bạn chưa có hóa đơn nào.</p>
       </UiCard>
     </template>
+
+    <!-- Checkout Confirmation Modal with Inline Voucher Application -->
+    <div
+      v-if="checkoutTarget"
+      class="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="checkout-modal-title"
+      @click.self="closeCheckoutModal"
+    >
+      <div
+        class="max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-w-lg sm:rounded-2xl sm:p-6"
+      >
+        <div class="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+              Xác nhận đơn hàng VNPay
+            </p>
+            <h3 id="checkout-modal-title" class="mt-0.5 text-lg font-bold text-slate-900">
+              {{ checkoutTargetName }}
+            </h3>
+            <p class="text-xs text-slate-600">{{ checkoutTargetSubtitle }}</p>
+          </div>
+          <button
+            type="button"
+            class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            aria-label="Đóng cửa sổ thanh toán"
+            :disabled="checkoutSubmitting"
+            @click="closeCheckoutModal"
+          >
+            <X class="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div class="mt-4 space-y-4">
+          <!-- PT selector inside modal if PT package -->
+          <div v-if="checkoutTarget.kind === 'pt'" class="space-y-1.5">
+            <label for="checkout-pt-select" class="block text-sm font-medium text-slate-800">
+              Huấn luyện viên phụ trách
+            </label>
+            <select
+              id="checkout-pt-select"
+              v-model="selectedPtByPackage[checkoutTarget.pkg.id]"
+              class="flex min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-base text-slate-900 sm:text-sm focus-visible:border-emerald-600 focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-emerald-600/25"
+            >
+              <option v-for="pt in pts" :key="pt.id" :value="pt.id">
+                {{ pt.fullName }} ({{ pt.tier }})
+              </option>
+            </select>
+          </div>
+
+          <!-- Voucher Input & Quick-Pick -->
+          <div class="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+            <label
+              for="checkout-promo-code"
+              class="flex items-center gap-1.5 text-sm font-semibold text-slate-800"
+            >
+              <Tag class="h-4 w-4 text-emerald-600" aria-hidden="true" />
+              <span>Mã giảm giá (voucher)</span>
+            </label>
+
+            <div class="flex gap-2">
+              <UiInput
+                id="checkout-promo-code"
+                :model-value="checkoutPromoCode"
+                :placeholder="
+                  activePromotions[0]?.code ? `VD: ${activePromotions[0].code}` : 'Nhập mã giảm giá'
+                "
+                class="flex-1 text-base uppercase"
+                @update:model-value="onCheckoutPromoInput"
+                @keyup.enter.prevent="applyCheckoutPromo()"
+              />
+              <UiButton
+                type="button"
+                variant="outline"
+                class="min-h-11 shrink-0"
+                :disabled="checkoutPromoLoading || checkoutSubmitting"
+                @click="applyCheckoutPromo()"
+              >
+                <Loader2
+                  v-if="checkoutPromoLoading"
+                  class="h-4 w-4 animate-spin"
+                  aria-hidden="true"
+                />
+                <span v-else>Áp dụng</span>
+              </UiButton>
+            </div>
+
+            <div v-if="activePromotions.length > 0" class="flex flex-wrap gap-1.5">
+              <button
+                v-for="promo in activePromotions"
+                :key="promo.id"
+                type="button"
+                class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
+                :class="
+                  checkoutPromoPreview?.code === promo.code
+                    ? 'border-emerald-600 bg-emerald-600 text-white'
+                    : 'border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50'
+                "
+                :disabled="checkoutPromoLoading || checkoutSubmitting"
+                @click="applyCheckoutPromo(promo.code)"
+              >
+                <Check
+                  v-if="checkoutPromoPreview?.code === promo.code"
+                  class="h-3.5 w-3.5"
+                  aria-hidden="true"
+                />
+                <span>{{ promo.code }}</span>
+                <span class="opacity-85">({{ formatPromoValue(promo) }})</span>
+              </button>
+            </div>
+
+            <UiAlert v-if="checkoutPromoError" variant="destructive">
+              {{ checkoutPromoError }}
+            </UiAlert>
+
+            <div
+              v-if="checkoutPromoPreview"
+              class="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900"
+            >
+              <span>
+                Đã áp mã <strong>{{ checkoutPromoPreview.code }}</strong> (giảm
+                <strong>{{ formatVnd(checkoutPromoPreview.discountAmountVnd) }}</strong
+                >)
+              </span>
+              <button
+                type="button"
+                class="cursor-pointer font-semibold text-red-600 hover:underline"
+                :disabled="checkoutSubmitting"
+                @click="clearCheckoutPromo"
+              >
+                Bỏ mã
+              </button>
+            </div>
+          </div>
+
+          <!-- Order Summary -->
+          <div class="space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-sm">
+            <div class="flex justify-between text-slate-600">
+              <span>Giá gốc gói:</span>
+              <span>{{ formatVnd(checkoutOriginalPrice) }}</span>
+            </div>
+            <div v-if="checkoutPromoPreview" class="flex justify-between text-emerald-700">
+              <span>Giảm giá ({{ checkoutPromoPreview.code }}):</span>
+              <span>-{{ formatVnd(checkoutPromoPreview.discountAmountVnd) }}</span>
+            </div>
+            <div
+              class="flex items-baseline justify-between border-t border-slate-200 pt-2.5 text-base font-bold text-slate-900"
+            >
+              <span>Tổng thanh toán VNPay:</span>
+              <span class="text-xl text-emerald-700">{{ formatVnd(checkoutFinalPrice) }}</span>
+            </div>
+          </div>
+
+          <UiAlert v-if="checkoutModalError" variant="destructive">
+            {{ checkoutModalError }}
+          </UiAlert>
+
+          <div class="flex flex-col-reverse gap-2 sm:flex-row">
+            <UiButton
+              type="button"
+              variant="outline"
+              class="min-h-12 flex-1"
+              :disabled="checkoutSubmitting"
+              @click="closeCheckoutModal"
+            >
+              Hủy
+            </UiButton>
+            <UiButton
+              type="button"
+              class="min-h-12 flex-1"
+              :disabled="checkoutSubmitting || checkoutPromoLoading"
+              @click="confirmCheckoutVnPay"
+            >
+              <Loader2 v-if="checkoutSubmitting" class="h-4 w-4 animate-spin" aria-hidden="true" />
+              <CreditCard v-else class="h-4 w-4" aria-hidden="true" />
+              <span>Thanh toán {{ formatVnd(checkoutFinalPrice) }}</span>
+            </UiButton>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
