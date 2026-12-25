@@ -46,7 +46,9 @@ public sealed record VnPayReturnResultDto(
     string? InvoiceStatus,
     string? VnpResponseCode,
     decimal? AmountVnd,
-    string Message);
+    string Message,
+    bool SandboxFallbackAvailable = false,
+    string? SyncNote = null);
 
 public sealed record VnPayIpnResponse(
     string RspCode,
