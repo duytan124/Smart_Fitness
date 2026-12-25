@@ -1638,6 +1638,57 @@ namespace SmartFitness.Infra.Migrations
                         });
                 });
 
+            modelBuilder.Entity("SmartFitness.Core.Entities.MemberVoucher", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("InvoiceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<bool>("IsUsed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_used");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<Guid>("PromotionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("promotion_id");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("InvoiceId");
+
+                    b.HasIndex("PromotionId", "MemberId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_member_vouchers_promotion_member");
+
+                    b.HasIndex("MemberId", "IsUsed", "ReceivedAt")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_member_vouchers_member_status");
+
+                    b.ToTable("member_vouchers", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_member_vouchers_used_consistency", "used_at IS NULL OR is_used = true");
+                        });
+                });
+
             modelBuilder.Entity("SmartFitness.Core.Entities.MembershipPlan", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3420,6 +3471,32 @@ namespace SmartFitness.Infra.Migrations
                         .IsRequired();
 
                     b.Navigation("Member");
+                });
+
+            modelBuilder.Entity("SmartFitness.Core.Entities.MemberVoucher", b =>
+                {
+                    b.HasOne("SmartFitness.Core.Entities.Invoice", "Invoice")
+                        .WithMany()
+                        .HasForeignKey("InvoiceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("SmartFitness.Core.Entities.User", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("SmartFitness.Core.Entities.Promotion", "Promotion")
+                        .WithMany()
+                        .HasForeignKey("PromotionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Invoice");
+
+                    b.Navigation("Member");
+
+                    b.Navigation("Promotion");
                 });
 
             modelBuilder.Entity("SmartFitness.Core.Entities.Notification", b =>

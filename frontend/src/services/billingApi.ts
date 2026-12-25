@@ -120,6 +120,41 @@ export interface PromotionDto {
   isActive: boolean
   createdAt: string
   updatedAt: string
+  issuedVoucherCount?: number
+}
+
+export const MEMBER_VOUCHER_STATUSES = [
+  'Available',
+  'Upcoming',
+  'Used',
+  'Expired',
+  'Inactive',
+] as const
+export type MemberVoucherStatus = (typeof MEMBER_VOUCHER_STATUSES)[number]
+
+export const MEMBER_VOUCHER_STATUS_LABELS: Record<string, string> = {
+  Available: 'Có thể dùng',
+  Upcoming: 'Sắp mở',
+  Used: 'Đã sử dụng',
+  Expired: 'Đã hết hạn',
+  Inactive: 'Tạm ngưng',
+}
+
+export interface MemberVoucherDto {
+  voucherId: string
+  promotionId: string
+  code: string
+  name: string
+  discountType: DiscountType | string
+  discountValue: number
+  validFrom: string
+  validTo: string
+  isPromotionActive: boolean
+  isUsed: boolean
+  receivedAt: string
+  usedAt: string | null
+  invoiceId: string | null
+  effectiveStatus: MemberVoucherStatus | string
 }
 
 export interface CreatePromotionPayload {
@@ -150,6 +185,7 @@ export interface PreviewPromotionPayload {
   amountVnd?: number | null
   membershipPlanId?: string | null
   ptPackageId?: string | null
+  memberId?: string | null
 }
 
 export interface PromotionPreviewDto {
@@ -335,6 +371,16 @@ export function listActivePromotionsApi(): Promise<PromotionDto[]> {
   return apiGet<PromotionDto[]>('/api/v1/promotions/active')
 }
 
+export function listMyVouchersApi(): Promise<MemberVoucherDto[]> {
+  return apiGet<MemberVoucherDto[]>('/api/v1/member/vouchers')
+}
+
+export function listMemberVouchersForStaffApi(memberId: string): Promise<MemberVoucherDto[]> {
+  return apiGet<MemberVoucherDto[]>(
+    `/api/v1/staff/members/${encodeURIComponent(memberId)}/vouchers`,
+  )
+}
+
 export function createPromotionApi(payload: CreatePromotionPayload): Promise<PromotionDto> {
   return apiPost<PromotionDto>('/api/v1/admin/promotions', {
     code: payload.code,
@@ -373,6 +419,7 @@ export function previewPromotionApi(
     amountVnd: typeof payload.amountVnd === 'number' ? payload.amountVnd : null,
     membershipPlanId: payload.membershipPlanId ?? null,
     ptPackageId: payload.ptPackageId ?? null,
+    memberId: payload.memberId ?? null,
   })
 }
 

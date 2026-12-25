@@ -17,6 +17,7 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
     public DbSet<MembershipPlan> MembershipPlans => Set<MembershipPlan>();
     public DbSet<PtPackage> PtPackages => Set<PtPackage>();
     public DbSet<Promotion> Promotions => Set<Promotion>();
+    public DbSet<MemberVoucher> MemberVouchers => Set<MemberVoucher>();
     public DbSet<Subscription> Subscriptions => Set<Subscription>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<FreezeRecord> FreezeRecords => Set<FreezeRecord>();
@@ -732,6 +733,67 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
             entity.HasIndex(x => x.Code)
                 .IsUnique()
                 .HasDatabaseName("ix_promotions_code");
+        });
+
+        modelBuilder.Entity<MemberVoucher>(entity =>
+        {
+            entity.ToTable("member_vouchers", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_member_vouchers_used_consistency",
+                    "used_at IS NULL OR is_used = true");
+            });
+
+            entity.HasKey(x => x.Id);
+
+            entity.Property(x => x.Id)
+                .HasColumnName("id");
+
+            entity.Property(x => x.PromotionId)
+                .HasColumnName("promotion_id")
+                .IsRequired();
+
+            entity.Property(x => x.MemberId)
+                .HasColumnName("member_id")
+                .IsRequired();
+
+            entity.Property(x => x.ReceivedAt)
+                .HasColumnName("received_at")
+                .IsRequired();
+
+            entity.Property(x => x.IsUsed)
+                .HasColumnName("is_used")
+                .HasDefaultValue(false)
+                .IsRequired();
+
+            entity.Property(x => x.UsedAt)
+                .HasColumnName("used_at");
+
+            entity.Property(x => x.InvoiceId)
+                .HasColumnName("invoice_id");
+
+            entity.HasOne(x => x.Promotion)
+                .WithMany()
+                .HasForeignKey(x => x.PromotionId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Member)
+                .WithMany()
+                .HasForeignKey(x => x.MemberId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(x => x.Invoice)
+                .WithMany()
+                .HasForeignKey(x => x.InvoiceId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasIndex(x => new { x.PromotionId, x.MemberId })
+                .IsUnique()
+                .HasDatabaseName("ux_member_vouchers_promotion_member");
+
+            entity.HasIndex(x => new { x.MemberId, x.IsUsed, x.ReceivedAt })
+                .IsDescending(false, false, true)
+                .HasDatabaseName("ix_member_vouchers_member_status");
         });
 
         modelBuilder.Entity<Subscription>(entity =>

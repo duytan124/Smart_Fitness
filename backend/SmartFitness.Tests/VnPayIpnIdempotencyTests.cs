@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using SmartFitness.Core.Common;
 using SmartFitness.Core.DTOs.Billing;
@@ -17,6 +18,24 @@ public class VnPayIpnIdempotencyTests
 {
     private const string TestTmnCode = "SANDBOX01";
     private const string TestHashSecret = "TEST_VNPAY_SECRET_FOR_IPN_TESTS_ONLY";
+
+    private sealed class NoOpEmailSender : IEmailSender
+    {
+        public Task SendAsync(string to, string subject, string body, CancellationToken ct = default) =>
+            Task.CompletedTask;
+    }
+
+    private sealed class StubWebPushClient : IWebPushClient
+    {
+        public string? VapidPublicKey => null;
+
+        public Task SendAsync(
+            PushSubscriptionRecord sub,
+            string title,
+            string body,
+            string? deepLink,
+            CancellationToken ct = default) => Task.CompletedTask;
+    }
 
     private sealed class FakeVnPayQueryClient : IVnPayQueryClient
     {
@@ -725,5 +744,205 @@ public class VnPayIpnIdempotencyTests
 
         var item = Assert.Single(active);
         Assert.Equal("ACTIVE_OK", item.Code);
+    }
+
+    [Fact]
+    public async Task CreatePromotion_DistributesToAllMembersWithNotifications_AndAllowsEachMemberOnceUntilExpiry()
+    {
+        var dbOptions = new DbContextOptionsBuilder<SmartFitnessDbContext>()
+            .UseInMemoryDatabase($"member_vouchers_{Guid.NewGuid():N}")
+            .Options;
+        await using var db = new SmartFitnessDbContext(dbOptions);
+
+        var nowUtc = VietnamTime.NowUtc;
+        var admin = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "admin@voucher.local",
+            FullName = "Admin",
+            PasswordHash = "h",
+            Role = UserRole.Admin,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+        var member1 = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "m1@voucher.local",
+            FullName = "Hội viên 1",
+            PasswordHash = "h",
+            Role = UserRole.Member,
+            IsLocked = false,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+        var member2 = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "m2@voucher.local",
+            FullName = "Hội viên 2",
+            PasswordHash = "h",
+            Role = UserRole.Member,
+            IsLocked = false,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+        var lockedMember = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "locked@voucher.local",
+            FullName = "Hội viên khóa",
+            PasswordHash = "h",
+            Role = UserRole.Member,
+            IsLocked = true,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+        var staff = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "staff@voucher.local",
+            FullName = "Lễ tân",
+            PasswordHash = "h",
+            Role = UserRole.Staff,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+        var hvPlan = new MembershipPlan
+        {
+            Id = Guid.NewGuid(),
+            Name = "Gói 1 tháng",
+            DurationDays = 30,
+            DurationMonths = 1,
+            PriceVnd = 1_000_000m,
+            IsDiscontinued = false,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+
+        db.Users.AddRange(admin, member1, member2, lockedMember, staff);
+        db.MembershipPlans.Add(hvPlan);
+        await db.SaveChangesAsync();
+
+        var eventLogService = new EventLogService(db);
+        var notificationService = new NotificationService(
+            db,
+            new NullNotificationRealtimeNotifier(),
+            new StubWebPushClient(),
+            eventLogService,
+            NullLogger<NotificationService>.Instance);
+
+        var planService = new PlanPromotionService(db, eventLogService, notificationService);
+        var orderService = new OrderPaymentService(
+            db,
+            new VnPayOptions
+            {
+                TmnCode = TestTmnCode,
+                HashSecret = TestHashSecret,
+                BaseUrl = VnPayOptions.DefaultSandboxBaseUrl,
+                QueryUrl = VnPayOptions.DefaultSandboxQueryUrl,
+                ReturnUrl = VnPayOptions.DefaultReturnUrl,
+                IpnUrl = VnPayOptions.DefaultIpnUrl
+            },
+            eventLogService);
+        var cashService = new CashPaymentService(db, eventLogService);
+
+        var promo = await planService.CreatePromotionAsync(
+            new CreatePromotionRequest(
+                "TET2027",
+                "Vé ưu đãi Tết 2027",
+                "FixedAmount",
+                100_000m,
+                MaxUses: null,
+                ValidFrom: nowUtc.AddHours(-1),
+                ValidTo: nowUtc.AddDays(15),
+                IsActive: true),
+            admin.Id,
+            "127.0.0.1");
+
+        Assert.Null(promo.MaxUses);
+        Assert.Equal(3, promo.IssuedVoucherCount); // 3 Member accounts (excl. Staff)
+
+        // Notifications sent to non-locked members only, with /member/plans deepLink
+        var notifs = await db.Notifications.ToListAsync();
+        Assert.Equal(2, notifs.Count);
+        Assert.All(notifs, n =>
+        {
+            Assert.Contains("TET2027", n.Title);
+            Assert.Equal("/member/plans", n.DeepLink);
+        });
+        Assert.DoesNotContain(notifs, n => n.UserId == lockedMember.Id || n.UserId == staff.Id);
+
+        // Member 1 uses TET2027 via VNPay
+        var m1VouchersBefore = await planService.ListMemberVouchersAsync(member1.Id);
+        var m1Voucher = Assert.Single(m1VouchersBefore);
+        Assert.Equal("Available", m1Voucher.EffectiveStatus);
+
+        var order1 = await orderService.CreateVnPayOrderAsync(
+            member1.Id,
+            new CreateOrderRequest("Hv", MembershipPlanId: hvPlan.Id, PromotionCode: "TET2027"),
+            "127.0.0.1");
+        Assert.Equal(900_000m, order1.Invoice.FinalAmountVnd);
+
+        var ipn1 = await orderService.ProcessVnPayIpnAsync(
+            BuildSignedCallbackParams(order1.Invoice.VnpTxnRef, 900_000m));
+        Assert.Equal("00", ipn1.RspCode);
+
+        var m1VouchersAfter = await planService.ListMemberVouchersAsync(member1.Id);
+        var m1UsedVoucher = Assert.Single(m1VouchersAfter);
+        Assert.True(m1UsedVoucher.IsUsed);
+        Assert.Equal("Used", m1UsedVoucher.EffectiveStatus);
+        Assert.Equal(order1.Invoice.Id, m1UsedVoucher.InvoiceId);
+
+        // Member 1 cannot preview or reuse TET2027 again
+        var reuseEx = await Assert.ThrowsAsync<DomainException>(() =>
+            planService.PreviewPromotionAsync(
+                new PreviewPromotionRequest("TET2027", MembershipPlanId: hvPlan.Id, MemberId: member1.Id)));
+        Assert.Equal("VOUCHER_ALREADY_USED", reuseEx.Code);
+        Assert.Equal(409, reuseEx.StatusCode);
+
+        var cashReuseEx = await Assert.ThrowsAsync<DomainException>(() =>
+            cashService.RecordCashPaymentAsync(
+                staff.Id,
+                new CashPaymentRequest(member1.Id, "Hv", MembershipPlanId: hvPlan.Id, PromotionCode: "TET2027")));
+        Assert.Equal("VOUCHER_ALREADY_USED", cashReuseEx.Code);
+
+        // Member 2 can still use their own TET2027 voucher via Cash
+        var cash2 = await cashService.RecordCashPaymentAsync(
+            staff.Id,
+            new CashPaymentRequest(member2.Id, "Hv", MembershipPlanId: hvPlan.Id, PromotionCode: "TET2027"));
+        Assert.Equal(900_000m, cash2.Invoice.FinalAmountVnd);
+
+        var m2Used = Assert.Single(await planService.ListMemberVouchersAsync(member2.Id));
+        Assert.Equal("Used", m2Used.EffectiveStatus);
+        Assert.Equal(2, (await db.Promotions.SingleAsync(p => p.Id == promo.Id)).UsedCount);
+
+        // Brand-new Member registered afterwards also receives active TET2027 voucher automatically
+        var authService = new AuthService(
+            db,
+            new JwtTokenService(new JwtOptions
+            {
+                Issuer = "Test",
+                Audience = "Test",
+                SecretKey = new string('x', 48),
+                AccessTokenMinutes = 15
+            }),
+            eventLogService,
+            new NoOpEmailSender(),
+            new UserLockCache(db, new MemoryCache(new MemoryCacheOptions()), NullLogger<UserLockCache>.Instance, redis: null),
+            planService);
+
+        var registered = await authService.RegisterAsync(
+            new SmartFitness.Core.DTOs.Auth.RegisterRequest(
+                "newmember@voucher.local",
+                null,
+                "Password@123",
+                "Hội viên Mới"),
+            "127.0.0.1");
+
+        var newMemberVouchers = await planService.ListMemberVouchersAsync(registered.User.Id);
+        var newVoucher = Assert.Single(newMemberVouchers);
+        Assert.Equal("TET2027", newVoucher.Code);
+        Assert.Equal("Available", newVoucher.EffectiveStatus);
     }
 }
