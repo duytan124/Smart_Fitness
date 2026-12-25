@@ -4,7 +4,6 @@ import {
   ClipboardList,
   Download,
   Dumbbell,
-  Home,
   LogOut,
   MessageSquare,
   Users,
@@ -55,7 +54,7 @@ function isActive(to: string): boolean {
   <div class="flex min-h-svh bg-slate-50 text-slate-900">
     <!-- Desktop Sidebar -->
     <aside
-      class="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-slate-900 text-slate-100 md:flex"
+      class="sticky top-0 hidden h-svh w-64 shrink-0 flex-col border-r border-slate-200 bg-slate-900 text-slate-100 md:flex"
       aria-label="Điều hướng huấn luyện viên"
     >
       <RouterLink
@@ -73,7 +72,7 @@ function isActive(to: string): boolean {
         </div>
       </RouterLink>
 
-      <nav class="flex-1 space-y-1 p-3">
+      <nav class="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
         <RouterLink
           v-for="item in navItems"
           :key="item.to"
@@ -93,20 +92,13 @@ function isActive(to: string): boolean {
         </RouterLink>
       </nav>
 
-      <div class="space-y-1 border-t border-slate-800 p-3">
+      <div class="shrink-0 space-y-1 border-t border-slate-800 p-3">
         <RouterLink
           to="/install"
           class="flex min-h-11 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-emerald-300 transition-colors hover:bg-slate-800"
         >
           <Download class="h-5 w-5 shrink-0" aria-hidden="true" />
           <span>Cài đặt PWA</span>
-        </RouterLink>
-        <RouterLink
-          to="/"
-          class="flex min-h-11 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-300 transition-colors hover:bg-slate-800"
-        >
-          <Home class="h-5 w-5 shrink-0" aria-hidden="true" />
-          <span>Cổng xem trước</span>
         </RouterLink>
         <button
           type="button"

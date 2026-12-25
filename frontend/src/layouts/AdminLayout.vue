@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import {
   CreditCard,
-  Download,
   Dumbbell,
-  Home,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -65,7 +63,7 @@ function isActive(item: NavItem): boolean {
   <div class="flex min-h-svh bg-slate-50 text-slate-900">
     <!-- Sidebar Desktop -->
     <aside
-      class="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-slate-950 text-slate-100 lg:flex"
+      class="sticky top-0 hidden h-svh w-64 shrink-0 flex-col border-r border-slate-200 bg-slate-950 text-slate-100 lg:flex"
       aria-label="Điều hướng quản trị"
     >
       <div class="flex h-16 items-center gap-3 border-b border-slate-800 px-5">
@@ -80,7 +78,7 @@ function isActive(item: NavItem): boolean {
         </div>
       </div>
 
-      <nav class="flex-1 space-y-1 p-3">
+      <nav class="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
         <RouterLink
           v-for="item in navItems"
           :key="item.to"
@@ -100,21 +98,7 @@ function isActive(item: NavItem): boolean {
         </RouterLink>
       </nav>
 
-      <div class="space-y-1 border-t border-slate-800 p-3">
-        <RouterLink
-          to="/install"
-          class="flex min-h-11 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-emerald-300 transition-colors hover:bg-slate-800 hover:text-emerald-200"
-        >
-          <Download class="h-5 w-5 shrink-0" aria-hidden="true" />
-          <span>Cài đặt PWA</span>
-        </RouterLink>
-        <RouterLink
-          to="/"
-          class="flex min-h-11 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
-        >
-          <Home class="h-5 w-5 shrink-0" aria-hidden="true" />
-          <span>Cổng xem trước</span>
-        </RouterLink>
+      <div class="shrink-0 space-y-1 border-t border-slate-800 p-3">
         <button
           type="button"
           class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-red-300 transition-colors hover:bg-slate-800 hover:text-red-200"
@@ -153,7 +137,7 @@ function isActive(item: NavItem): boolean {
           </button>
         </div>
 
-        <nav class="flex-1 space-y-1 p-3">
+        <nav class="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
           <RouterLink
             v-for="item in navItems"
             :key="item.to"
@@ -174,23 +158,7 @@ function isActive(item: NavItem): boolean {
           </RouterLink>
         </nav>
 
-        <div class="space-y-1 border-t border-slate-800 p-3">
-          <RouterLink
-            to="/install"
-            class="flex min-h-12 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-emerald-300 hover:bg-slate-800"
-            @click="mobileMenuOpen = false"
-          >
-            <Download class="h-5 w-5 shrink-0" aria-hidden="true" />
-            <span>Cài đặt PWA</span>
-          </RouterLink>
-          <RouterLink
-            to="/"
-            class="flex min-h-12 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-300 hover:bg-slate-800"
-            @click="mobileMenuOpen = false"
-          >
-            <Home class="h-5 w-5 shrink-0" aria-hidden="true" />
-            <span>Cổng xem trước</span>
-          </RouterLink>
+        <div class="shrink-0 space-y-1 border-t border-slate-800 p-3">
           <button
             type="button"
             class="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-red-300 hover:bg-slate-800"
@@ -233,13 +201,6 @@ function isActive(item: NavItem): boolean {
             {{ appStore.isOnline ? 'Trực tuyến' : 'Ngoại tuyến' }}
           </UiBadge>
           <NotificationBell />
-          <RouterLink
-            to="/install"
-            class="hidden min-h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 sm:inline-flex"
-          >
-            <Download class="h-4 w-4 text-emerald-600" aria-hidden="true" />
-            <span>Cài đặt PWA</span>
-          </RouterLink>
           <button
             type="button"
             class="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"

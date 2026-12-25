@@ -95,7 +95,8 @@ function readStoredSession(): StoredSession {
     return { user: null, accessToken: null, refreshToken: null }
   }
   try {
-    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY)
+    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY)
+    window.localStorage.removeItem(SESSION_STORAGE_KEY)
     if (!raw) {
       return { user: null, accessToken: null, refreshToken: null }
     }
@@ -135,12 +136,14 @@ function writeStoredSession(session: StoredSession): void {
   }
   try {
     if (!session.user && !session.accessToken && !session.refreshToken) {
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY)
       window.localStorage.removeItem(SESSION_STORAGE_KEY)
       return
     }
-    window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session))
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session))
+    window.localStorage.removeItem(SESSION_STORAGE_KEY)
   } catch {
-    // Bỏ qua lỗi lưu trữ khi trình duyệt chặn localStorage (chế độ riêng tư / hết quota).
+    // Bỏ qua lỗi lưu trữ khi trình duyệt chặn sessionStorage (chế độ riêng tư / hết quota).
   }
 }
 

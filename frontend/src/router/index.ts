@@ -8,7 +8,6 @@ const StaffLayout = () => import('@/layouts/StaffLayout.vue')
 const InstallPwaView = () => import('@/modules/m0-shell/InstallPwaView.vue')
 const RoleDashboardPlaceholderView = () =>
   import('@/modules/m0-shell/RoleDashboardPlaceholderView.vue')
-const WelcomeHubView = () => import('@/modules/m0-shell/WelcomeHubView.vue')
 const AdminMembersView = () => import('@/modules/m1-auth/AdminMembersView.vue')
 const ForgotPasswordView = () => import('@/modules/m1-auth/ForgotPasswordView.vue')
 const LoginView = () => import('@/modules/m1-auth/LoginView.vue')
@@ -55,11 +54,11 @@ declare module 'vue-router' {
 const routes: RouteRecordRaw[] = [
   {
     path: '/',
-    name: 'welcome-hub',
-    component: WelcomeHubView,
-    meta: {
-      title: 'Smart Fitness — Cổng xem trước',
-      requiresAuth: false,
+    redirect: () => {
+      const authStore = useAuthStore()
+      return authStore.isAuthenticated && authStore.user
+        ? homeRouteForRole(authStore.user.role)
+        : '/login'
     },
   },
   {
