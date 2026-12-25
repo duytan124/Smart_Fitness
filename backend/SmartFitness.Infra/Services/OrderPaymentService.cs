@@ -18,53 +18,13 @@ public sealed class OrderPaymentService(
     INotificationService? notificationService = null,
     IVnPayQueryClient? vnPayQueryClient = null) : IOrderPaymentService
 {
-    public Task<CreateOrderResponse> CreateVnPayOrderAsync(
-        Guid memberId,
-        CreateOrderRequest request,
-        string clientIp,
-        CancellationToken ct = default) =>
-        CreateVnPayOrderAsync(
-            memberId,
-            request,
-            clientIp,
-            allowMockGateway: false,
-            requestOrigin: null,
-            ct);
-
     public async Task<CreateOrderResponse> CreateVnPayOrderAsync(
         Guid memberId,
         CreateOrderRequest request,
         string clientIp,
-        bool allowMockGateway,
-        string? requestOrigin = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-
-        var requestedGateway = request.Gateway?.Trim();
-        bool useMockGateway;
-        if (string.Equals(requestedGateway, "Mock", StringComparison.OrdinalIgnoreCase))
-        {
-            if (!allowMockGateway)
-            {
-                throw new DomainException(
-                    "MOCK_GATEWAY_FORBIDDEN",
-                    "Cổng thanh toán giả lập chỉ khả dụng ở môi trường phát triển (Development).",
-                    403);
-            }
-
-            useMockGateway = true;
-        }
-        else if (string.Equals(requestedGateway, "VnPay", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(requestedGateway, "Sandbox", StringComparison.OrdinalIgnoreCase))
-        {
-            useMockGateway = false;
-        }
-        else
-        {
-            useMockGateway = allowMockGateway &&
-                             string.Equals(vnPayOptions.Mode, VnPayOptions.ModeMock, StringComparison.OrdinalIgnoreCase);
-        }
 
         if (!vnPayOptions.IsConfigured())
         {
@@ -242,10 +202,7 @@ public sealed class OrderPaymentService(
         dbContext.Invoices.Add(invoice);
         await dbContext.SaveChangesAsync(ct);
 
-        var vnPayConfig = useMockGateway
-            ? vnPayOptions.ToConfig(vnPayOptions.ResolveMockGatewayUrl(requestOrigin))
-            : vnPayOptions.ToConfig();
-        var paymentUrl = VnPayHelper.BuildPaymentUrl(vnPayConfig, invoice, clientIp, nowUtc);
+        var paymentUrl = VnPayHelper.BuildPaymentUrl(vnPayOptions.ToConfig(), invoice, clientIp, nowUtc);
 
         await eventLogService.LogAsync(
             actorId: memberId,
@@ -257,7 +214,6 @@ public sealed class OrderPaymentService(
             {
                 invoiceId = invoice.Id,
                 vnpTxnRef = invoice.VnpTxnRef,
-                gateway = useMockGateway ? "Mock" : "VnPay",
                 planKind = invoice.PlanKind.ToString(),
                 membershipPlanId = invoice.MembershipPlanId,
                 ptPackageId = invoice.PtPackageId,

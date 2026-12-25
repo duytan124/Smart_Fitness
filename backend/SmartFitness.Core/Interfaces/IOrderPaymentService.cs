@@ -10,14 +10,6 @@ public interface IOrderPaymentService
         string clientIp,
         CancellationToken ct = default);
 
-    Task<CreateOrderResponse> CreateVnPayOrderAsync(
-        Guid memberId,
-        CreateOrderRequest request,
-        string clientIp,
-        bool allowMockGateway,
-        string? requestOrigin = null,
-        CancellationToken ct = default);
-
     Task<VnPayReturnResultDto> ProcessVnPayReturnAsync(
         IDictionary<string, string> queryParams,
         CancellationToken ct = default);
