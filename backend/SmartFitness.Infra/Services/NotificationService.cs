@@ -150,6 +150,142 @@ public sealed class NotificationService(
         return dto;
     }
 
+    public async Task<int> CreateAndDispatchBulkAsync(
+        IReadOnlyList<Guid> userIds,
+        NotificationType type,
+        string title,
+        string body,
+        string? deepLink = null,
+        Func<Guid, string>? dedupeKeyBuilder = null,
+        CancellationToken ct = default)
+    {
+        if (userIds is null || userIds.Count == 0)
+        {
+            return 0;
+        }
+
+        var normalizedTitle = NormalizeRequired(title, MaxTitleLength, "Tiêu đề thông báo không được để trống.");
+        var normalizedBody = NormalizeRequired(body, MaxBodyLength, "Nội dung thông báo không được để trống.");
+        var normalizedDeepLink = NormalizeOptional(deepLink, MaxDeepLinkLength);
+
+        var distinctUsers = userIds.Where(id => id != Guid.Empty).Distinct().ToList();
+        if (distinctUsers.Count == 0)
+        {
+            return 0;
+        }
+
+        HashSet<string>? existingKeys = null;
+        if (dedupeKeyBuilder is not null)
+        {
+            var candidateKeys = distinctUsers
+                .Select(id => NormalizeOptional(dedupeKeyBuilder(id), MaxDedupeKeyLength))
+                .Where(k => k is not null)
+                .Select(k => k!)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            if (candidateKeys.Count > 0)
+            {
+                var found = await dbContext.Notifications
+                    .AsNoTracking()
+                    .Where(n => n.DedupeKey != null && candidateKeys.Contains(n.DedupeKey))
+                    .Select(n => n.DedupeKey!)
+                    .ToListAsync(ct);
+                existingKeys = found.ToHashSet(StringComparer.Ordinal);
+            }
+        }
+
+        var nowUtc = UtcNow;
+        var entities = new List<Notification>(distinctUsers.Count);
+        foreach (var uid in distinctUsers)
+        {
+            var dedupeKey = dedupeKeyBuilder is not null
+                ? NormalizeOptional(dedupeKeyBuilder(uid), MaxDedupeKeyLength)
+                : null;
+            if (dedupeKey is not null && existingKeys is not null && existingKeys.Contains(dedupeKey))
+            {
+                continue;
+            }
+
+            entities.Add(new Notification
+            {
+                UserId = uid,
+                Type = type,
+                Title = normalizedTitle,
+                Body = normalizedBody,
+                DeepLink = normalizedDeepLink,
+                DedupeKey = dedupeKey,
+                IsRead = false,
+                ReadAt = null,
+                ExpiresAt = nowUtc.AddDays(RetentionDays),
+                CreatedAt = nowUtc
+            });
+        }
+
+        if (entities.Count == 0)
+        {
+            return 0;
+        }
+
+        dbContext.Notifications.AddRange(entities);
+        await dbContext.SaveChangesAsync(ct);
+
+        var targetIds = entities.Select(e => e.UserId).Distinct().ToList();
+        var unreadMap = await dbContext.Notifications
+            .AsNoTracking()
+            .Where(n => targetIds.Contains(n.UserId) && !n.IsRead && n.ExpiresAt > nowUtc)
+            .GroupBy(n => n.UserId)
+            .Select(g => new { UserId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.UserId, x => x.Count, ct);
+
+        var pushByUser = (await dbContext.PushSubscriptionRecords
+            .AsNoTracking()
+            .Where(s => targetIds.Contains(s.UserId))
+            .ToListAsync(ct))
+            .GroupBy(s => s.UserId)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        foreach (var entity in entities)
+        {
+            var dto = MapToDto(entity);
+            var unreadCount = unreadMap.TryGetValue(entity.UserId, out var count) ? count : 1;
+
+            try
+            {
+                await realtimeNotifier.NotifyReceivedAsync(entity.UserId, dto, unreadCount, ct);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(
+                    ex,
+                    "Không thể đẩy thông báo hàng loạt qua SignalR cho user={UserId}, notificationId={NotificationId}.",
+                    entity.UserId,
+                    entity.Id);
+            }
+
+            if (pushByUser.TryGetValue(entity.UserId, out var subs))
+            {
+                foreach (var sub in subs)
+                {
+                    try
+                    {
+                        await webPushClient.SendAsync(sub, normalizedTitle, normalizedBody, normalizedDeepLink, ct);
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogWarning(
+                            ex,
+                            "Không thể gửi Web Push hàng loạt cho user={UserId}, subscription={SubscriptionId}.",
+                            entity.UserId,
+                            sub.Id);
+                    }
+                }
+            }
+        }
+
+        return entities.Count;
+    }
+
     public async Task<NotificationDto> DispatchRetentionNotificationAsync(
         Guid memberId,
         string title,

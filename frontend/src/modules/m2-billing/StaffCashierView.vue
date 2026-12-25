@@ -19,12 +19,14 @@ import { formatDateTimeVi, formatVnd } from '@/platform/format'
 import { ApiError } from '@/services/api'
 import {
   listActivePromotionsApi,
+  listMemberVouchersForStaffApi,
   listMembershipPlansApi,
   listPtPackagesApi,
   previewPromotionApi,
   recordCashPayment,
   searchMembersForStaff,
   type CashPaymentResponse,
+  type MemberVoucherDto,
   type MembershipPlanDto,
   type PromotionDto,
   type PromotionPreviewDto,
@@ -41,6 +43,7 @@ const plans = ref<MembershipPlanDto[]>([])
 const ptPackages = ref<PtPackageDto[]>([])
 const pts = ref<PublicPtDto[]>([])
 const activePromotions = ref<PromotionDto[]>([])
+const selectedMemberVouchers = ref<MemberVoucherDto[]>([])
 
 // Member search
 const searchQuery = ref('')
@@ -134,11 +137,40 @@ async function handleSearchMembers(): Promise<void> {
   }
 }
 
+async function loadSelectedMemberVouchers(memberId: string): Promise<void> {
+  try {
+    selectedMemberVouchers.value = await listMemberVouchersForStaffApi(memberId)
+  } catch {
+    selectedMemberVouchers.value = []
+  }
+}
+
 function selectMember(member: StaffMemberLookupDto): void {
   selectedMember.value = member
   submitError.value = ''
   receiptResult.value = null
+  clearPromoPreview()
+  void loadSelectedMemberVouchers(member.id)
 }
+
+const cashierQuickPromos = computed(() => {
+  if (selectedMember.value && selectedMemberVouchers.value.length > 0) {
+    return selectedMemberVouchers.value
+      .filter((v) => v.effectiveStatus === 'Available')
+      .map((v) => ({
+        id: v.voucherId,
+        code: v.code,
+        discountType: v.discountType,
+        discountValue: v.discountValue,
+      }))
+  }
+  return activePromotions.value.map((p) => ({
+    id: p.id,
+    code: p.code,
+    discountType: p.discountType,
+    discountValue: p.discountValue,
+  }))
+})
 
 function switchKind(kind: SubscriptionKind): void {
   if (planKind.value === kind) {
@@ -185,6 +217,7 @@ async function handlePreviewPromo(): Promise<void> {
       code,
       membershipPlanId: planKind.value === 'Hv' ? selectedPlanId.value : null,
       ptPackageId: planKind.value === 'Pt' ? selectedPtPackageId.value : null,
+      memberId: selectedMember.value?.id ?? null,
     })
   } catch (err) {
     previewError.value =
@@ -220,6 +253,9 @@ async function handleSubmitReceipt(): Promise<void> {
     receiptResult.value = res
     promoCode.value = ''
     previewResult.value = null
+    if (selectedMember.value) {
+      void loadSelectedMemberVouchers(selectedMember.value.id)
+    }
   } catch (err) {
     submitError.value =
       err instanceof ApiError ? err.message : 'Không thể lập phiếu thu tiền mặt. Vui lòng thử lại.'
@@ -474,9 +510,9 @@ onMounted(() => {
                 <span>Áp thử</span>
               </UiButton>
             </div>
-            <div v-if="activePromotions.length > 0" class="flex flex-wrap gap-1.5 pt-1">
+            <div v-if="cashierQuickPromos.length > 0" class="flex flex-wrap gap-1.5 pt-1">
               <button
-                v-for="promo in activePromotions"
+                v-for="promo in cashierQuickPromos"
                 :key="promo.id"
                 type="button"
                 class="cursor-pointer rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"

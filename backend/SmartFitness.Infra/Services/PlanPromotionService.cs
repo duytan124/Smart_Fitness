@@ -11,7 +11,8 @@ namespace SmartFitness.Infra.Services;
 
 public sealed class PlanPromotionService(
     SmartFitnessDbContext dbContext,
-    IEventLogService eventLogService) : IPlanPromotionService
+    IEventLogService eventLogService,
+    INotificationService? notificationService = null) : IPlanPromotionService
 {
     public async Task<IReadOnlyList<MembershipPlanDto>> ListMembershipPlansAsync(
         bool includeDiscontinued,
@@ -382,10 +383,27 @@ public sealed class PlanPromotionService(
             .ThenByDescending(p => p.CreatedAt)
             .ToListAsync(ct);
 
-        return rows.Select(MapPromotion).ToList();
+        var promoIds = rows.Select(p => p.Id).ToList();
+        var issuedCounts = promoIds.Count == 0
+            ? new Dictionary<Guid, int>()
+            : await dbContext.MemberVouchers
+                .AsNoTracking()
+                .Where(v => promoIds.Contains(v.PromotionId))
+                .GroupBy(v => v.PromotionId)
+                .Select(g => new { PromotionId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.PromotionId, x => x.Count, ct);
+
+        return rows
+            .Select(p => MapPromotion(p, issuedCounts.TryGetValue(p.Id, out var count) ? count : 0))
+            .ToList();
     }
 
-    public async Task<IReadOnlyList<PromotionDto>> ListActivePromotionsAsync(CancellationToken ct = default)
+    public Task<IReadOnlyList<PromotionDto>> ListActivePromotionsAsync(CancellationToken ct = default) =>
+        ListActivePromotionsAsync(memberId: null, ct);
+
+    public async Task<IReadOnlyList<PromotionDto>> ListActivePromotionsAsync(
+        Guid? memberId,
+        CancellationToken ct = default)
     {
         var nowUtc = VietnamTime.NowUtc;
         var rows = await dbContext.Promotions
@@ -399,7 +417,156 @@ public sealed class PlanPromotionService(
             .ThenByDescending(p => p.CreatedAt)
             .ToListAsync(ct);
 
-        return rows.Select(MapPromotion).ToList();
+        if (!memberId.HasValue || rows.Count == 0)
+        {
+            return rows.Select(p => MapPromotion(p, 0)).ToList();
+        }
+
+        var promoIds = rows.Select(p => p.Id).ToList();
+        var distributedPromoIds = (await dbContext.MemberVouchers
+            .AsNoTracking()
+            .Where(v => promoIds.Contains(v.PromotionId))
+            .Select(v => v.PromotionId)
+            .Distinct()
+            .ToListAsync(ct))
+            .ToHashSet();
+
+        var availableMemberPromoIds = (await dbContext.MemberVouchers
+            .AsNoTracking()
+            .Where(v => v.MemberId == memberId.Value && promoIds.Contains(v.PromotionId) && !v.IsUsed)
+            .Select(v => v.PromotionId)
+            .ToListAsync(ct))
+            .ToHashSet();
+
+        return rows
+            .Where(p => !distributedPromoIds.Contains(p.Id) || availableMemberPromoIds.Contains(p.Id))
+            .Select(p => MapPromotion(p, 0))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<MemberVoucherDto>> ListMemberVouchersAsync(
+        Guid memberId,
+        CancellationToken ct = default)
+    {
+        var nowUtc = VietnamTime.NowUtc;
+        var rows = await dbContext.MemberVouchers
+            .AsNoTracking()
+            .Include(v => v.Promotion)
+            .Where(v => v.MemberId == memberId && v.Promotion != null)
+            .OrderByDescending(v => v.ReceivedAt)
+            .ToListAsync(ct);
+
+        var items = rows
+            .Select(v =>
+            {
+                var p = v.Promotion!;
+                var effectiveStatus = ResolveVoucherEffectiveStatus(v, p, nowUtc);
+                return new MemberVoucherDto(
+                    VoucherId: v.Id,
+                    PromotionId: p.Id,
+                    Code: p.Code,
+                    Name: p.Name,
+                    DiscountType: p.DiscountType.ToString(),
+                    DiscountValue: p.DiscountValue,
+                    ValidFrom: p.ValidFrom,
+                    ValidTo: p.ValidTo,
+                    IsPromotionActive: p.IsActive,
+                    IsUsed: v.IsUsed,
+                    ReceivedAt: v.ReceivedAt,
+                    UsedAt: v.UsedAt,
+                    InvoiceId: v.InvoiceId,
+                    EffectiveStatus: effectiveStatus);
+            })
+            .OrderBy(v => VoucherStatusPriority(v.EffectiveStatus))
+            .ThenBy(v => v.ValidTo)
+            .ThenByDescending(v => v.ReceivedAt)
+            .ToList();
+
+        return items;
+    }
+
+    public async Task<int> DistributeActiveVouchersToMemberAsync(
+        Guid memberId,
+        CancellationToken ct = default)
+    {
+        if (memberId == Guid.Empty)
+        {
+            return 0;
+        }
+
+        var member = await dbContext.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(u => u.Id == memberId && u.Role == UserRole.Member, ct);
+        if (member is null)
+        {
+            return 0;
+        }
+
+        var nowUtc = VietnamTime.NowUtc;
+        var activePromos = await dbContext.Promotions
+            .AsNoTracking()
+            .Where(p => p.IsActive && p.ValidTo > nowUtc)
+            .OrderBy(p => p.ValidTo)
+            .ToListAsync(ct);
+
+        if (activePromos.Count == 0)
+        {
+            return 0;
+        }
+
+        var existingPromoIds = (await dbContext.MemberVouchers
+            .AsNoTracking()
+            .Where(v => v.MemberId == memberId)
+            .Select(v => v.PromotionId)
+            .ToListAsync(ct))
+            .ToHashSet();
+
+        var newlyIssuedPromos = activePromos
+            .Where(p => !existingPromoIds.Contains(p.Id))
+            .ToList();
+
+        if (newlyIssuedPromos.Count == 0)
+        {
+            return 0;
+        }
+
+        var newVouchers = newlyIssuedPromos
+            .Select(p => new MemberVoucher
+            {
+                Id = Guid.NewGuid(),
+                PromotionId = p.Id,
+                MemberId = memberId,
+                ReceivedAt = nowUtc,
+                IsUsed = false
+            })
+            .ToList();
+
+        dbContext.MemberVouchers.AddRange(newVouchers);
+        await dbContext.SaveChangesAsync(ct);
+
+        if (!member.IsLocked && notificationService is not null)
+        {
+            foreach (var promo in newlyIssuedPromos)
+            {
+                try
+                {
+                    await notificationService.CreateAndDispatchAsync(
+                        memberId,
+                        NotificationType.System,
+                        BuildVoucherNotificationTitle(promo),
+                        BuildVoucherNotificationBody(promo, nowUtc),
+                        deepLink: "/member/plans",
+                        dedupeKey: $"promo-voucher:{promo.Id}:{memberId}",
+                        ct: ct);
+                }
+                catch
+                {
+                    // Không làm gián đoạn luồng đăng ký nếu push notification gặp lỗi tạm thời.
+                }
+            }
+        }
+
+        return newVouchers.Count;
     }
 
     public async Task<PromotionDto> CreatePromotionAsync(
@@ -450,6 +617,12 @@ public sealed class PlanPromotionService(
         dbContext.Promotions.Add(promo);
         await SavePromotionWithUniqueConflictHandlingAsync(code, existingId: null, ct);
 
+        var distributedCount = 0;
+        if (promo.IsActive && promo.ValidTo > nowUtc)
+        {
+            distributedCount = await DistributePromotionToAllMembersAsync(promo, nowUtc, ct);
+        }
+
         await eventLogService.LogAsync(
             actorId: actorId,
             actorRole: nameof(UserRole.Admin),
@@ -464,12 +637,13 @@ public sealed class PlanPromotionService(
                 maxUses = promo.MaxUses,
                 validFrom = promo.ValidFrom,
                 validTo = promo.ValidTo,
-                isActive = promo.IsActive
+                isActive = promo.IsActive,
+                issuedVoucherCount = distributedCount
             },
             ipAddress: ipAddress,
             ct: ct);
 
-        return MapPromotion(promo);
+        return MapPromotion(promo, distributedCount);
     }
 
     public async Task<PromotionDto> UpdatePromotionAsync(
@@ -553,8 +727,18 @@ public sealed class PlanPromotionService(
             promo.IsActive = request.IsActive.Value;
         }
 
-        promo.UpdatedAt = VietnamTime.NowUtc;
+        var nowUtc = VietnamTime.NowUtc;
+        promo.UpdatedAt = nowUtc;
         await SavePromotionWithUniqueConflictHandlingAsync(updatedCode ?? promo.Code, promo.Id, ct);
+
+        if (promo.IsActive && promo.ValidTo > nowUtc)
+        {
+            await DistributePromotionToAllMembersAsync(promo, nowUtc, ct);
+        }
+
+        var issuedCount = await dbContext.MemberVouchers
+            .AsNoTracking()
+            .CountAsync(v => v.PromotionId == promo.Id, ct);
 
         await eventLogService.LogAsync(
             actorId: actorId,
@@ -570,12 +754,13 @@ public sealed class PlanPromotionService(
                 maxUses = promo.MaxUses,
                 validFrom = promo.ValidFrom,
                 validTo = promo.ValidTo,
-                isActive = promo.IsActive
+                isActive = promo.IsActive,
+                issuedVoucherCount = issuedCount
             },
             ipAddress: ipAddress,
             ct: ct);
 
-        return MapPromotion(promo);
+        return MapPromotion(promo, issuedCount);
     }
 
     public async Task<PromotionPreviewDto> PreviewPromotionAsync(
@@ -601,6 +786,15 @@ public sealed class PlanPromotionService(
             originalAmount,
             promo,
             VietnamTime.NowUtc);
+
+        if (request.MemberId.HasValue)
+        {
+            await MemberVoucherHelper.ValidateMemberVoucherAsync(
+                dbContext,
+                promo.Id,
+                request.MemberId.Value,
+                ct);
+        }
 
         return new PromotionPreviewDto(
             Code: promo.Code,
@@ -876,7 +1070,136 @@ public sealed class PlanPromotionService(
         CreatedAt: p.CreatedAt,
         UpdatedAt: p.UpdatedAt);
 
-    private static PromotionDto MapPromotion(Promotion p) => new(
+    private async Task<int> DistributePromotionToAllMembersAsync(
+        Promotion promo,
+        DateTimeOffset nowUtc,
+        CancellationToken ct)
+    {
+        var members = await dbContext.Users
+            .AsNoTracking()
+            .Where(u => u.Role == UserRole.Member)
+            .Select(u => new { u.Id, u.IsLocked })
+            .ToListAsync(ct);
+
+        if (members.Count == 0)
+        {
+            return 0;
+        }
+
+        var existingMemberIds = (await dbContext.MemberVouchers
+            .AsNoTracking()
+            .Where(v => v.PromotionId == promo.Id)
+            .Select(v => v.MemberId)
+            .ToListAsync(ct))
+            .ToHashSet();
+
+        var missingMembers = members
+            .Where(m => !existingMemberIds.Contains(m.Id))
+            .ToList();
+
+        if (missingMembers.Count > 0)
+        {
+            var newVouchers = missingMembers
+                .Select(m => new MemberVoucher
+                {
+                    Id = Guid.NewGuid(),
+                    PromotionId = promo.Id,
+                    MemberId = m.Id,
+                    ReceivedAt = nowUtc,
+                    IsUsed = false
+                })
+                .ToList();
+
+            dbContext.MemberVouchers.AddRange(newVouchers);
+            await dbContext.SaveChangesAsync(ct);
+        }
+
+        if (notificationService is not null)
+        {
+            var notifyTargets = missingMembers
+                .Where(m => !m.IsLocked)
+                .Select(m => m.Id)
+                .ToList();
+
+            if (notifyTargets.Count > 0)
+            {
+                try
+                {
+                    await notificationService.CreateAndDispatchBulkAsync(
+                        notifyTargets,
+                        NotificationType.System,
+                        BuildVoucherNotificationTitle(promo),
+                        BuildVoucherNotificationBody(promo, nowUtc),
+                        deepLink: "/member/plans",
+                        dedupeKeyBuilder: uid => $"promo-voucher:{promo.Id}:{uid}",
+                        ct: ct);
+                }
+                catch
+                {
+                    // Không làm thất bại thao tác tạo mã nếu gửi thông báo gặp lỗi tạm thời.
+                }
+            }
+        }
+
+        return missingMembers.Count;
+    }
+
+    private static string BuildVoucherNotificationTitle(Promotion promo) =>
+        $"Bạn nhận được vé giảm giá {promo.Code}";
+
+    private static string BuildVoucherNotificationBody(Promotion promo, DateTimeOffset nowUtc)
+    {
+        var valueLabel = promo.DiscountType == DiscountType.Percent
+            ? $"giảm {promo.DiscountValue:0.##}%"
+            : $"giảm {VietnamTime.FormatVnd(promo.DiscountValue)}";
+
+        var fromLabel = $"{VietnamTime.FormatDate(promo.ValidFrom)} {VietnamTime.FormatTime(promo.ValidFrom)}";
+        var toLabel = $"{VietnamTime.FormatDate(promo.ValidTo)} {VietnamTime.FormatTime(promo.ValidTo)}";
+
+        return promo.ValidFrom.ToUniversalTime() > nowUtc.ToUniversalTime()
+            ? $"{promo.Name} ({valueLabel}). Hiệu lực từ {fromLabel} đến {toLabel}."
+            : $"{promo.Name} ({valueLabel}). Áp dụng ngay đến {toLabel}.";
+    }
+
+    private static string ResolveVoucherEffectiveStatus(
+        MemberVoucher voucher,
+        Promotion promo,
+        DateTimeOffset nowUtc)
+    {
+        if (voucher.IsUsed)
+        {
+            return "Used";
+        }
+
+        if (!promo.IsActive)
+        {
+            return "Inactive";
+        }
+
+        var utcNow = nowUtc.ToUniversalTime();
+        if (utcNow > promo.ValidTo.ToUniversalTime())
+        {
+            return "Expired";
+        }
+
+        if (utcNow < promo.ValidFrom.ToUniversalTime())
+        {
+            return "Upcoming";
+        }
+
+        return "Available";
+    }
+
+    private static int VoucherStatusPriority(string effectiveStatus) => effectiveStatus switch
+    {
+        "Available" => 0,
+        "Upcoming" => 1,
+        "Used" => 2,
+        "Expired" => 3,
+        _ => 4
+    };
+
+    private static PromotionDto MapPromotion(Promotion p, int issuedVoucherCount = 0) => new(
         Id: p.Id,
         Code: p.Code,
         Name: p.Name,
@@ -888,5 +1211,6 @@ public sealed class PlanPromotionService(
         ValidTo: p.ValidTo,
         IsActive: p.IsActive,
         CreatedAt: p.CreatedAt,
-        UpdatedAt: p.UpdatedAt);
+        UpdatedAt: p.UpdatedAt,
+        IssuedVoucherCount: issuedVoucherCount);
 }

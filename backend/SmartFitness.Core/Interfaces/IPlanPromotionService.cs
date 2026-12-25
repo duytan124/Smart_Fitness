@@ -54,6 +54,18 @@ public interface IPlanPromotionService
 
     Task<IReadOnlyList<PromotionDto>> ListActivePromotionsAsync(CancellationToken ct = default);
 
+    Task<IReadOnlyList<PromotionDto>> ListActivePromotionsAsync(
+        Guid? memberId,
+        CancellationToken ct = default);
+
+    Task<IReadOnlyList<MemberVoucherDto>> ListMemberVouchersAsync(
+        Guid memberId,
+        CancellationToken ct = default);
+
+    Task<int> DistributeActiveVouchersToMemberAsync(
+        Guid memberId,
+        CancellationToken ct = default);
+
     Task<PromotionDto> CreatePromotionAsync(
         CreatePromotionRequest request,
         Guid actorId,

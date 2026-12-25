@@ -17,23 +17,24 @@ import UiBadge from '@/components/ui/UiBadge.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiCard from '@/components/ui/UiCard.vue'
 import UiInput from '@/components/ui/UiInput.vue'
-import { formatDateVi, formatDateTimeVi, formatVnd } from '@/platform/format'
+import { formatDateTimeVi, formatVnd } from '@/platform/format'
 import { ApiError } from '@/services/api'
 import {
   INVOICE_STATUS_LABELS,
+  MEMBER_VOUCHER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
   SUBSCRIPTION_STATUS_LABELS,
   createVnPayOrder,
   getMySubscriptionsApi,
-  listActivePromotionsApi,
   listMemberInvoices,
   listMembershipPlansApi,
+  listMyVouchersApi,
   listPtPackagesApi,
   previewPromotionApi,
   type InvoiceDto,
   type MemberSubscriptionsOverviewDto,
+  type MemberVoucherDto,
   type MembershipPlanDto,
-  type PromotionDto,
   type PromotionPreviewDto,
   type PtPackageDto,
 } from '@/services/billingApi'
@@ -51,8 +52,12 @@ const overview = ref<MemberSubscriptionsOverviewDto | null>(null)
 const plans = ref<MembershipPlanDto[]>([])
 const ptPackages = ref<PtPackageDto[]>([])
 const pts = ref<PublicPtDto[]>([])
-const activePromotions = ref<PromotionDto[]>([])
+const myVouchers = ref<MemberVoucherDto[]>([])
 const invoices = ref<InvoiceDto[]>([])
+
+const availableVouchers = computed(() =>
+  myVouchers.value.filter((v) => v.effectiveStatus === 'Available'),
+)
 
 const selectedTargetKey = ref('')
 const selectedPtByPackage = ref<Record<string, string>>({})
@@ -144,36 +149,43 @@ function paymentMethodLabel(method: string): string {
   return PAYMENT_METHOD_LABELS[method] ?? method
 }
 
-function formatPromoValue(promo: PromotionDto): string {
-  return promo.discountType === 'Percent'
-    ? `-${promo.discountValue}%`
-    : `-${formatVnd(promo.discountValue)}`
+function formatVoucherValue(voucher: { discountType: string; discountValue: number }): string {
+  return voucher.discountType === 'Percent'
+    ? `-${voucher.discountValue}%`
+    : `-${formatVnd(voucher.discountValue)}`
 }
 
-function remainingUsesLabel(promo: PromotionDto): string | null {
-  if (promo.maxUses === null) return null
-  const left = Math.max(0, promo.maxUses - promo.usedCount)
-  return `Còn ${left} lượt`
+function voucherStatusLabel(status: string): string {
+  return MEMBER_VOUCHER_STATUS_LABELS[status] ?? status
+}
+
+function voucherStatusVariant(
+  status: string,
+): 'success' | 'warning' | 'destructive' | 'secondary' {
+  if (status === 'Available') return 'success'
+  if (status === 'Upcoming') return 'warning'
+  if (status === 'Expired') return 'destructive'
+  return 'secondary'
 }
 
 async function loadData(): Promise<void> {
   loading.value = true
   errorMessage.value = ''
   try {
-    const [subRes, plansRes, ptPkgRes, ptsRes, invoicesRes, activePromoRes] = await Promise.all([
+    const [subRes, plansRes, ptPkgRes, ptsRes, invoicesRes, vouchersRes] = await Promise.all([
       getMySubscriptionsApi(),
       listMembershipPlansApi(false),
       listPtPackagesApi(false),
       listPublicPtsApi(),
       listMemberInvoices(),
-      listActivePromotionsApi().catch(() => [] as PromotionDto[]),
+      listMyVouchersApi().catch(() => [] as MemberVoucherDto[]),
     ])
     overview.value = subRes
     plans.value = plansRes
     ptPackages.value = ptPkgRes
     pts.value = ptsRes.filter((pt) => pt.isActive)
     invoices.value = invoicesRes
-    activePromotions.value = activePromoRes
+    myVouchers.value = vouchersRes
 
     if (!selectedTargetKey.value && selectableTargets.value.length > 0) {
       selectedTargetKey.value = selectableTargets.value[0].key
@@ -537,50 +549,72 @@ onBeforeUnmount(() => {
         <p v-else class="text-sm text-slate-500">Bạn chưa có gói PT nào.</p>
       </UiCard>
 
-      <!-- Active Promotions & Preview Box -->
+      <!-- Member Voucher Wallet & Preview Box -->
       <UiCard>
         <template #header>
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <Tag class="h-5 w-5 text-emerald-600" aria-hidden="true" />
-              <h3 class="text-base font-bold text-slate-900">Mã giảm giá &amp; Ưu đãi đang mở</h3>
+              <h3 class="text-base font-bold text-slate-900">Ví vé giảm giá của bạn</h3>
             </div>
-            <UiBadge v-if="activePromotions.length > 0" variant="success">
-              {{ activePromotions.length }} mã khả dụng
+            <UiBadge v-if="availableVouchers.length > 0" variant="success">
+              {{ availableVouchers.length }} vé khả dụng
             </UiBadge>
           </div>
         </template>
 
         <div class="space-y-4">
-          <div v-if="activePromotions.length > 0" class="grid gap-2.5 sm:grid-cols-2">
+          <div v-if="myVouchers.length > 0" class="grid gap-2.5 sm:grid-cols-2">
             <button
-              v-for="promo in activePromotions"
-              :key="promo.id"
+              v-for="voucher in myVouchers"
+              :key="voucher.voucherId"
               type="button"
-              class="flex min-h-12 cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 text-left transition-colors"
+              :disabled="voucher.effectiveStatus !== 'Available'"
+              class="flex min-h-14 items-center justify-between gap-3 rounded-xl border p-3 text-left transition-colors"
               :class="
-                promoCode.trim().toUpperCase() === promo.code
-                  ? 'border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500'
-                  : 'border-slate-200 bg-slate-50 hover:border-emerald-300 hover:bg-emerald-50/40'
+                voucher.effectiveStatus !== 'Available'
+                  ? 'cursor-not-allowed border-slate-200 bg-slate-100/75 opacity-70'
+                  : promoCode.trim().toUpperCase() === voucher.code
+                    ? 'cursor-pointer border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500'
+                    : 'cursor-pointer border-slate-200 bg-slate-50 hover:border-emerald-300 hover:bg-emerald-50/40'
               "
-              @click="applyPromoChipInPreview(promo.code)"
+              @click="
+                voucher.effectiveStatus === 'Available' && applyPromoChipInPreview(voucher.code)
+              "
             >
-              <div class="min-w-0 space-y-0.5">
+              <div class="min-w-0 space-y-1">
                 <div class="flex flex-wrap items-center gap-1.5">
-                  <span class="font-mono text-sm font-bold text-emerald-800">{{ promo.code }}</span>
-                  <UiBadge variant="success">{{ formatPromoValue(promo) }}</UiBadge>
+                  <span class="font-mono text-sm font-bold text-slate-900">{{ voucher.code }}</span>
+                  <UiBadge variant="outline">{{ formatVoucherValue(voucher) }}</UiBadge>
+                  <UiBadge :variant="voucherStatusVariant(voucher.effectiveStatus)">
+                    {{ voucherStatusLabel(voucher.effectiveStatus) }}
+                  </UiBadge>
                 </div>
-                <p class="truncate text-xs text-slate-700">{{ promo.name }}</p>
+                <p class="truncate text-xs text-slate-700">{{ voucher.name }}</p>
                 <p class="text-[11px] text-slate-500">
-                  HSD: {{ formatDateVi(promo.validTo) }}
-                  <span v-if="remainingUsesLabel(promo)"> · {{ remainingUsesLabel(promo) }}</span>
+                  <span v-if="voucher.isUsed && voucher.usedAt">
+                    Đã dùng lúc {{ formatDateTimeVi(voucher.usedAt) }}
+                  </span>
+                  <span v-else-if="voucher.effectiveStatus === 'Upcoming'">
+                    Mở từ {{ formatDateTimeVi(voucher.validFrom) }}
+                  </span>
+                  <span v-else>
+                    HSD: {{ formatDateTimeVi(voucher.validTo) }}
+                  </span>
                 </p>
               </div>
-              <span class="shrink-0 text-xs font-semibold text-emerald-700">
-                {{ promoCode.trim().toUpperCase() === promo.code ? 'Đang chọn' : 'Chọn mã' }}
+              <span
+                v-if="voucher.effectiveStatus === 'Available'"
+                class="shrink-0 text-xs font-semibold text-emerald-700"
+              >
+                {{ promoCode.trim().toUpperCase() === voucher.code ? 'Đang chọn' : 'Dùng vé' }}
               </span>
             </button>
           </div>
+          <p v-else class="text-sm text-slate-500">
+            Bạn chưa nhận được vé giảm giá nào. Khi có ưu đãi mới, vé sẽ tự động gửi vào ví này
+            và thông báo cho bạn.
+          </p>
 
           <form class="space-y-4" novalidate @submit.prevent="handlePreviewPromo">
             <div class="grid gap-3 sm:grid-cols-2">
@@ -604,14 +638,14 @@ onBeforeUnmount(() => {
               </div>
               <div class="space-y-1.5">
                 <label for="preview-code" class="block text-sm font-medium text-slate-800">
-                  Nhập mã giảm giá
+                  Nhập mã vé giảm giá
                 </label>
                 <UiInput
                   id="preview-code"
                   v-model="promoCode"
                   :placeholder="
-                    activePromotions[0]?.code
-                      ? `VD: ${activePromotions[0].code}`
+                    availableVouchers[0]?.code
+                      ? `VD: ${availableVouchers[0].code}`
                       : 'VD: WELCOME10'
                   "
                   class="text-base uppercase sm:text-sm"
@@ -900,7 +934,9 @@ onBeforeUnmount(() => {
                 id="checkout-promo-code"
                 :model-value="checkoutPromoCode"
                 :placeholder="
-                  activePromotions[0]?.code ? `VD: ${activePromotions[0].code}` : 'Nhập mã giảm giá'
+                  availableVouchers[0]?.code
+                    ? `VD: ${availableVouchers[0].code}`
+                    : 'Nhập mã vé giảm giá'
                 "
                 class="flex-1 text-base uppercase"
                 @update:model-value="onCheckoutPromoInput"
@@ -922,29 +958,32 @@ onBeforeUnmount(() => {
               </UiButton>
             </div>
 
-            <div v-if="activePromotions.length > 0" class="flex flex-wrap gap-1.5">
+            <div v-if="availableVouchers.length > 0" class="flex flex-wrap gap-1.5">
               <button
-                v-for="promo in activePromotions"
-                :key="promo.id"
+                v-for="voucher in availableVouchers"
+                :key="voucher.voucherId"
                 type="button"
                 class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors"
                 :class="
-                  checkoutPromoPreview?.code === promo.code
+                  checkoutPromoPreview?.code === voucher.code
                     ? 'border-emerald-600 bg-emerald-600 text-white'
                     : 'border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50'
                 "
                 :disabled="checkoutPromoLoading || checkoutSubmitting"
-                @click="applyCheckoutPromo(promo.code)"
+                @click="applyCheckoutPromo(voucher.code)"
               >
                 <Check
-                  v-if="checkoutPromoPreview?.code === promo.code"
+                  v-if="checkoutPromoPreview?.code === voucher.code"
                   class="h-3.5 w-3.5"
                   aria-hidden="true"
                 />
-                <span>{{ promo.code }}</span>
-                <span class="opacity-85">({{ formatPromoValue(promo) }})</span>
+                <span>{{ voucher.code }}</span>
+                <span class="opacity-85">({{ formatVoucherValue(voucher) }})</span>
               </button>
             </div>
+            <p v-else class="text-xs text-slate-500">
+              Bạn hiện không có vé giảm giá khả dụng trong ví.
+            </p>
 
             <UiAlert v-if="checkoutPromoError" variant="destructive">
               {{ checkoutPromoError }}

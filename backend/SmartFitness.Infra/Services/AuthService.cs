@@ -15,7 +15,8 @@ public sealed class AuthService(
     IJwtTokenService jwtTokenService,
     IEventLogService eventLogService,
     IEmailSender emailSender,
-    IUserLockCache userLockCache) : IAuthService
+    IUserLockCache userLockCache,
+    IPlanPromotionService? planPromotionService = null) : IAuthService
 {
     private const int BcryptWorkFactor = 11;
     private const int MinPasswordLength = 8;
@@ -121,6 +122,11 @@ public sealed class AuthService(
 
         await userLockCache.SetUserLockedAsync(user.Id, false, ct);
 
+        if (planPromotionService is not null)
+        {
+            await planPromotionService.DistributeActiveVouchersToMemberAsync(user.Id, ct);
+        }
+
         await eventLogService.LogAsync(
             actorId: user.Id,
             actorRole: user.Role.ToString(),
@@ -201,6 +207,11 @@ public sealed class AuthService(
         await dbContext.SaveChangesAsync(ct);
 
         await userLockCache.SetUserLockedAsync(user.Id, false, ct);
+
+        if (planPromotionService is not null)
+        {
+            await planPromotionService.DistributeActiveVouchersToMemberAsync(user.Id, ct);
+        }
 
         await eventLogService.LogAsync(
             actorId: user.Id,

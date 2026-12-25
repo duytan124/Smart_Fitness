@@ -134,6 +134,24 @@ function formatDiscountSummary(promo: PromotionDto): string {
   return formatVnd(promo.discountValue)
 }
 
+function promoStatusLabel(promo: PromotionDto): string {
+  if (!promo.isActive) return 'Tạm ngưng'
+  const now = Date.now()
+  if (now > new Date(promo.validTo).getTime()) return 'Đã hết hạn'
+  if (now < new Date(promo.validFrom).getTime()) return 'Sắp diễn ra'
+  return 'Đang áp dụng'
+}
+
+function promoStatusVariant(
+  promo: PromotionDto,
+): 'success' | 'warning' | 'destructive' | 'secondary' {
+  if (!promo.isActive) return 'secondary'
+  const now = Date.now()
+  if (now > new Date(promo.validTo).getTime()) return 'destructive'
+  if (now < new Date(promo.validFrom).getTime()) return 'warning'
+  return 'success'
+}
+
 async function loadPlans(): Promise<void> {
   loading.value = true
   errorMessage.value = ''
@@ -436,7 +454,7 @@ function openEditPromoModal(promo: PromotionDto): void {
     name: promo.name,
     discountType: promo.discountType === 'FixedAmount' ? 'FixedAmount' : 'Percent',
     discountValue: String(promo.discountValue),
-    maxUses: promo.maxUses !== null ? String(promo.maxUses) : '',
+    maxUses: '',
     validFrom: toLocalDateTimeInput(promo.validFrom),
     validTo: toLocalDateTimeInput(promo.validTo),
     isActive: promo.isActive,
@@ -449,8 +467,6 @@ async function submitPromoForm(): Promise<void> {
   const code = promoForm.value.code.trim().toUpperCase()
   const name = promoForm.value.name.trim()
   const discountValue = Number(promoForm.value.discountValue)
-  const rawMaxUses = promoForm.value.maxUses.trim()
-  const maxUses = rawMaxUses === '' ? null : Number(rawMaxUses)
 
   if (!code) {
     promoModalError.value = 'Vui lòng nhập mã khuyến mãi.'
@@ -468,10 +484,6 @@ async function submitPromoForm(): Promise<void> {
     promoModalError.value = 'Phần trăm giảm giá không được vượt quá 100%.'
     return
   }
-  if (maxUses !== null && (!Number.isInteger(maxUses) || maxUses <= 0)) {
-    promoModalError.value = 'Số lượt sử dụng tối đa phải là số nguyên lớn hơn 0.'
-    return
-  }
   if (!promoForm.value.validFrom || !promoForm.value.validTo) {
     promoModalError.value = 'Vui lòng chọn thời gian bắt đầu và kết thúc khuyến mãi.'
     return
@@ -487,30 +499,30 @@ async function submitPromoForm(): Promise<void> {
   promoSubmitting.value = true
   try {
     if (editingPromo.value) {
-      await updatePromotionApi(editingPromo.value.id, {
+      const updated = await updatePromotionApi(editingPromo.value.id, {
         code,
         name,
         discountType: promoForm.value.discountType,
         discountValue,
-        maxUses,
-        clearMaxUses: maxUses === null,
+        maxUses: null,
+        clearMaxUses: true,
         validFrom: validFromIso,
         validTo: validToIso,
         isActive: promoForm.value.isActive,
       })
-      successMessage.value = `Đã cập nhật mã khuyến mãi "${code}".`
+      successMessage.value = `Đã cập nhật vé giảm giá "${code}" (${updated.issuedVoucherCount ?? 0} hội viên đang sở hữu vé).`
     } else {
-      await createPromotionApi({
+      const created = await createPromotionApi({
         code,
         name,
         discountType: promoForm.value.discountType,
         discountValue,
-        maxUses,
+        maxUses: null,
         validFrom: validFromIso,
         validTo: validToIso,
         isActive: promoForm.value.isActive,
       })
-      successMessage.value = `Đã tạo mã khuyến mãi "${code}".`
+      successMessage.value = `Đã tạo vé giảm giá "${code}" và gửi đến ${created.issuedVoucherCount ?? 0} tài khoản hội viên.`
     }
     promoModalOpen.value = false
     await loadPromotions()
@@ -787,7 +799,7 @@ onMounted(() => {
               <tr>
                 <th class="px-4 py-3">Mã / Tên</th>
                 <th class="px-4 py-3">Mức giảm</th>
-                <th class="px-4 py-3">Lượt dùng</th>
+                <th class="px-4 py-3">Phát hành / Đã dùng</th>
                 <th class="px-4 py-3">Hiệu lực (VN)</th>
                 <th class="px-4 py-3">Trạng thái</th>
                 <th class="px-4 py-3 text-right">Thao tác</th>
@@ -803,15 +815,16 @@ onMounted(() => {
                   {{ formatDiscountSummary(promo) }}
                 </td>
                 <td class="px-4 py-3 whitespace-nowrap text-slate-700">
-                  {{ promo.usedCount }} / {{ promo.maxUses ?? '∞' }}
+                  <div>{{ promo.issuedVoucherCount ?? 0 }} vé đã gửi</div>
+                  <div class="text-xs text-slate-500">Đã dùng: {{ promo.usedCount }}</div>
                 </td>
                 <td class="px-4 py-3 whitespace-nowrap text-xs text-slate-600">
                   <div>{{ formatDateTimeVi(promo.validFrom) }}</div>
                   <div class="text-slate-400">đến {{ formatDateTimeVi(promo.validTo) }}</div>
                 </td>
                 <td class="px-4 py-3 whitespace-nowrap">
-                  <UiBadge :variant="promo.isActive ? 'success' : 'secondary'">
-                    {{ promo.isActive ? 'Đang áp dụng' : 'Tạm ngưng' }}
+                  <UiBadge :variant="promoStatusVariant(promo)">
+                    {{ promoStatusLabel(promo) }}
                   </UiBadge>
                 </td>
                 <td class="px-4 py-3 text-right whitespace-nowrap">
@@ -1039,19 +1052,11 @@ onMounted(() => {
               </label>
               <UiInput id="promo-to" v-model="promoForm.validTo" type="datetime-local" />
             </div>
-            <div class="space-y-1.5">
-              <label class="block text-sm font-medium text-slate-800" for="promo-max">
-                Số lượt tối đa
-              </label>
-              <UiInput
-                id="promo-max"
-                v-model="promoForm.maxUses"
-                type="number"
-                min="1"
-                placeholder="Để trống = không giới hạn"
-              />
+            <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-900 sm:col-span-2">
+              Mỗi vé giảm giá sau khi tạo sẽ tự động gửi đến <strong>từng tài khoản hội viên</strong> (kèm thông báo),
+              <strong>không giới hạn số lượt áp mã</strong> và chỉ kết thúc theo thời hạn bên trên.
             </div>
-            <label class="flex min-h-11 cursor-pointer items-center gap-2.5 self-end pb-2 text-sm text-slate-700">
+            <label class="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-slate-700 sm:col-span-2">
               <input v-model="promoForm.isActive" type="checkbox" class="h-4 w-4 accent-emerald-600" />
               <span>Đang kích hoạt</span>
             </label>

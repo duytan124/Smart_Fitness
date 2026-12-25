@@ -318,7 +318,7 @@ public static class DemoScenarioSeeder
                 Name = "Ưu đãi chào mừng hội viên mới 10%",
                 DiscountType = DiscountType.Percent,
                 DiscountValue = 10m,
-                MaxUses = 500,
+                MaxUses = null,
                 UsedCount = 0,
                 ValidFrom = nowUtc.AddDays(-30),
                 ValidTo = nowUtc.AddDays(365),
@@ -327,6 +327,11 @@ public static class DemoScenarioSeeder
                 UpdatedAt = nowUtc
             };
             dbContext.Promotions.Add(welcomePromo);
+        }
+        else if (welcomePromo.MaxUses is not null)
+        {
+            welcomePromo.MaxUses = null;
+            welcomePromo.UpdatedAt = nowUtc;
         }
 
         await dbContext.SaveChangesAsync(ct);
@@ -369,6 +374,24 @@ public static class DemoScenarioSeeder
         await dbContext.SaveChangesAsync(ct);
 
         var memberIds = memberUsers.Select(u => u.Id).ToList();
+        var existingWelcomeVoucherMemberIds = await dbContext.MemberVouchers
+            .Where(v => v.PromotionId == welcomePromo.Id && memberIds.Contains(v.MemberId))
+            .Select(v => v.MemberId)
+            .ToHashSetAsync(ct);
+        foreach (var memberId in memberIds)
+        {
+            if (!existingWelcomeVoucherMemberIds.Contains(memberId))
+            {
+                dbContext.MemberVouchers.Add(new MemberVoucher
+                {
+                    Id = Guid.NewGuid(),
+                    PromotionId = welcomePromo.Id,
+                    MemberId = memberId,
+                    ReceivedAt = nowUtc,
+                    IsUsed = false
+                });
+            }
+        }
         var existingProfileIds = await dbContext.MemberProfiles
             .Where(p => memberIds.Contains(p.UserId))
             .Select(p => p.UserId)
