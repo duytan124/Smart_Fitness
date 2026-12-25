@@ -2,8 +2,6 @@
 import {
   Banknote,
   ClipboardCheck,
-  Download,
-  Home,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -82,7 +80,7 @@ onUnmounted(() => {
   <div class="flex min-h-svh bg-slate-50 text-slate-900">
     <!-- Sidebar Desktop -->
     <aside
-      class="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex"
+      class="sticky top-0 hidden h-svh w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex"
       aria-label="Điều hướng lễ tân"
     >
       <div class="flex h-16 items-center gap-3 border-b border-slate-200 px-5">
@@ -95,7 +93,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <nav class="flex-1 space-y-1 p-3">
+      <nav class="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
         <RouterLink
           v-for="item in navItems"
           :key="item.to"
@@ -119,21 +117,7 @@ onUnmounted(() => {
         </RouterLink>
       </nav>
 
-      <div class="space-y-1 border-t border-slate-200 p-3">
-        <RouterLink
-          to="/install"
-          class="flex min-h-11 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-50"
-        >
-          <Download class="h-5 w-5 shrink-0" aria-hidden="true" />
-          <span>Cài đặt PWA</span>
-        </RouterLink>
-        <RouterLink
-          to="/"
-          class="flex min-h-11 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100"
-        >
-          <Home class="h-5 w-5 shrink-0" aria-hidden="true" />
-          <span>Cổng xem trước</span>
-        </RouterLink>
+      <div class="shrink-0 space-y-1 border-t border-slate-200 p-3">
         <button
           type="button"
           class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
@@ -169,7 +153,7 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <nav class="flex-1 space-y-1 p-3">
+        <nav class="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
           <RouterLink
             v-for="item in navItems"
             :key="item.to"
@@ -190,23 +174,7 @@ onUnmounted(() => {
           </RouterLink>
         </nav>
 
-        <div class="space-y-1 border-t border-slate-200 p-3">
-          <RouterLink
-            to="/install"
-            class="flex min-h-12 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-emerald-700 hover:bg-emerald-50"
-            @click="mobileMenuOpen = false"
-          >
-            <Download class="h-5 w-5 shrink-0" aria-hidden="true" />
-            <span>Cài đặt PWA</span>
-          </RouterLink>
-          <RouterLink
-            to="/"
-            class="flex min-h-12 items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100"
-            @click="mobileMenuOpen = false"
-          >
-            <Home class="h-5 w-5 shrink-0" aria-hidden="true" />
-            <span>Cổng xem trước</span>
-          </RouterLink>
+        <div class="shrink-0 space-y-1 border-t border-slate-200 p-3">
           <button
             type="button"
             class="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium text-red-600 hover:bg-red-50"
@@ -252,13 +220,6 @@ onUnmounted(() => {
             {{ appStore.isOnline ? 'Sẵn sàng quét' : 'Ngoại tuyến' }}
           </UiBadge>
           <NotificationBell />
-          <RouterLink
-            to="/install"
-            class="hidden min-h-10 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 sm:inline-flex"
-          >
-            <Download class="h-4 w-4 text-emerald-600" aria-hidden="true" />
-            <span>Cài đặt PWA</span>
-          </RouterLink>
           <button
             type="button"
             class="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-red-600 transition-colors hover:bg-red-50"
