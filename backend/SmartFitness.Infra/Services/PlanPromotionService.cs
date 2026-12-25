@@ -452,7 +452,7 @@ public sealed class PlanPromotionService(
         var rows = await dbContext.MemberVouchers
             .AsNoTracking()
             .Include(v => v.Promotion)
-            .Where(v => v.MemberId == memberId && v.Promotion != null)
+            .Where(v => v.MemberId == memberId && !v.IsUsed && v.Promotion != null)
             .OrderByDescending(v => v.ReceivedAt)
             .ToListAsync(ct);
 

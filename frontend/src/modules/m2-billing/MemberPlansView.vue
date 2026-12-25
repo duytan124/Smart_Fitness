@@ -68,6 +68,8 @@ const previewResult = ref<PromotionPreviewDto | null>(null)
 
 // Checkout confirmation modal + inline voucher
 const checkoutTarget = ref<CheckoutTarget | null>(null)
+const isDevMode = import.meta.env.DEV
+const checkoutGateway = ref<'Mock' | 'VnPay'>(isDevMode ? 'Mock' : 'VnPay')
 const checkoutPromoCode = ref('')
 const checkoutPromoLoading = ref(false)
 const checkoutPromoError = ref('')
@@ -185,7 +187,7 @@ async function loadData(): Promise<void> {
     ptPackages.value = ptPkgRes
     pts.value = ptsRes.filter((pt) => pt.isActive)
     invoices.value = invoicesRes
-    myVouchers.value = vouchersRes
+    myVouchers.value = vouchersRes.filter((v) => !v.isUsed && v.effectiveStatus !== 'Used')
 
     if (!selectedTargetKey.value && selectableTargets.value.length > 0) {
       selectedTargetKey.value = selectableTargets.value[0].key
@@ -380,12 +382,14 @@ async function confirmCheckoutVnPay(): Promise<void> {
             planKind: 'Hv',
             membershipPlanId: target.plan.id,
             promotionCode: promotionCodeToSend,
+            gateway: checkoutGateway.value,
           })
         : await createVnPayOrder({
             planKind: 'Pt',
             ptPackageId: target.pkg.id,
             assignedPtId,
             promotionCode: promotionCodeToSend,
+            gateway: checkoutGateway.value,
           })
     window.location.assign(res.paymentUrl)
   } catch (err) {
@@ -612,8 +616,8 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <p v-else class="text-sm text-slate-500">
-            Bạn chưa nhận được vé giảm giá nào. Khi có ưu đãi mới, vé sẽ tự động gửi vào ví này
-            và thông báo cho bạn.
+            Bạn hiện không còn vé giảm giá khả dụng nào. Khi Admin phát hành ưu đãi mới, vé sẽ tự
+            động gửi vào ví này và thông báo cho bạn.
           </p>
 
           <form class="space-y-4" novalidate @submit.prevent="handlePreviewPromo">
@@ -1009,6 +1013,41 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
+          <!-- Gateway Selector (Dev Mock Gateway vs VNPay Sandbox) -->
+          <div v-if="isDevMode" class="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+            <p class="text-sm font-semibold text-slate-800">Cổng thanh toán</p>
+            <div class="grid gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                class="flex min-h-12 cursor-pointer flex-col items-start justify-center rounded-xl border p-3 text-left transition-colors"
+                :class="
+                  checkoutGateway === 'Mock'
+                    ? 'border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                "
+                :disabled="checkoutSubmitting"
+                @click="checkoutGateway = 'Mock'"
+              >
+                <span class="text-xs font-bold text-slate-900">Cổng thanh toán giả lập</span>
+                <span class="text-[11px] text-slate-500">Mock Gateway · IPN tức thì</span>
+              </button>
+              <button
+                type="button"
+                class="flex min-h-12 cursor-pointer flex-col items-start justify-center rounded-xl border p-3 text-left transition-colors"
+                :class="
+                  checkoutGateway === 'VnPay'
+                    ? 'border-emerald-600 bg-emerald-50 ring-1 ring-emerald-600'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
+                "
+                :disabled="checkoutSubmitting"
+                @click="checkoutGateway = 'VnPay'"
+              >
+                <span class="text-xs font-bold text-slate-900">VNPay Sandbox</span>
+                <span class="text-[11px] text-slate-500">Cổng thử nghiệm trực tuyến</span>
+              </button>
+            </div>
+          </div>
+
           <!-- Order Summary -->
           <div class="space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-sm">
             <div class="flex justify-between text-slate-600">
@@ -1022,7 +1061,7 @@ onBeforeUnmount(() => {
             <div
               class="flex items-baseline justify-between border-t border-slate-200 pt-2.5 text-base font-bold text-slate-900"
             >
-              <span>Tổng thanh toán VNPay:</span>
+              <span>Tổng thanh toán:</span>
               <span class="text-xl text-emerald-700">{{ formatVnd(checkoutFinalPrice) }}</span>
             </div>
           </div>
