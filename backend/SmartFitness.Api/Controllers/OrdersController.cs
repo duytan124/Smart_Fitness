@@ -11,7 +11,9 @@ namespace SmartFitness.Api.Controllers;
 [ApiController]
 [Route("api/v1")]
 [Authorize]
-public sealed class OrdersController(IOrderPaymentService orderPaymentService) : ControllerBase
+public sealed class OrdersController(
+    IOrderPaymentService orderPaymentService,
+    IHostEnvironment hostEnvironment) : ControllerBase
 {
     /// <summary>
     /// Tạo hóa đơn thanh toán VNPay cho gói hội viên hoặc gói PT.
@@ -25,8 +27,32 @@ public sealed class OrdersController(IOrderPaymentService orderPaymentService) :
     {
         var memberId = GetCurrentUserId();
         var clientIp = GetClientIp();
-        var response = await orderPaymentService.CreateVnPayOrderAsync(memberId, request, clientIp, ct);
+        var requestOrigin = ResolveRequestOrigin();
+        var response = await orderPaymentService.CreateVnPayOrderAsync(
+            memberId,
+            request,
+            clientIp,
+            allowMockGateway: hostEnvironment.IsDevelopment(),
+            requestOrigin: requestOrigin,
+            ct: ct);
         return StatusCode(StatusCodes.Status201Created, response);
+    }
+
+    private string? ResolveRequestOrigin()
+    {
+        var origin = Request.Headers.Origin.FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(origin))
+        {
+            return origin;
+        }
+
+        var referer = Request.Headers.Referer.FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(referer) && Uri.TryCreate(referer, UriKind.Absolute, out var uri))
+        {
+            return $"{uri.Scheme}://{uri.Authority}";
+        }
+
+        return null;
     }
 
     [HttpGet("orders/{orderId:guid}")]

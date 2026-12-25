@@ -1,3 +1,4 @@
+using System.Web;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -8,6 +9,7 @@ using SmartFitness.Core.Enums;
 using SmartFitness.Core.Interfaces;
 using SmartFitness.Core.Rules;
 using SmartFitness.Infra.BackgroundJobs;
+using SmartFitness.Infra.External;
 using SmartFitness.Infra.Persistence;
 using SmartFitness.Infra.Services;
 using Xunit;
@@ -888,11 +890,14 @@ public class VnPayIpnIdempotencyTests
             BuildSignedCallbackParams(order1.Invoice.VnpTxnRef, 900_000m));
         Assert.Equal("00", ipn1.RspCode);
 
+        // Used vouchers are no longer returned to member wallet
         var m1VouchersAfter = await planService.ListMemberVouchersAsync(member1.Id);
-        var m1UsedVoucher = Assert.Single(m1VouchersAfter);
-        Assert.True(m1UsedVoucher.IsUsed);
-        Assert.Equal("Used", m1UsedVoucher.EffectiveStatus);
-        Assert.Equal(order1.Invoice.Id, m1UsedVoucher.InvoiceId);
+        Assert.Empty(m1VouchersAfter);
+
+        var m1DbVoucher = await db.MemberVouchers
+            .SingleAsync(v => v.PromotionId == promo.Id && v.MemberId == member1.Id);
+        Assert.True(m1DbVoucher.IsUsed);
+        Assert.Equal(order1.Invoice.Id, m1DbVoucher.InvoiceId);
 
         // Member 1 cannot preview or reuse TET2027 again
         var reuseEx = await Assert.ThrowsAsync<DomainException>(() =>
@@ -913,8 +918,7 @@ public class VnPayIpnIdempotencyTests
             new CashPaymentRequest(member2.Id, "Hv", MembershipPlanId: hvPlan.Id, PromotionCode: "TET2027"));
         Assert.Equal(900_000m, cash2.Invoice.FinalAmountVnd);
 
-        var m2Used = Assert.Single(await planService.ListMemberVouchersAsync(member2.Id));
-        Assert.Equal("Used", m2Used.EffectiveStatus);
+        Assert.Empty(await planService.ListMemberVouchersAsync(member2.Id));
         Assert.Equal(2, (await db.Promotions.SingleAsync(p => p.Id == promo.Id)).UsedCount);
 
         // Brand-new Member registered afterwards also receives active TET2027 voucher automatically
@@ -944,5 +948,146 @@ public class VnPayIpnIdempotencyTests
         var newVoucher = Assert.Single(newMemberVouchers);
         Assert.Equal("TET2027", newVoucher.Code);
         Assert.Equal("Available", newVoucher.EffectiveStatus);
+    }
+
+    private static Dictionary<string, string> ParseUrlQueryDictionary(string url)
+    {
+        var uri = new Uri(url, UriKind.Absolute);
+        var nvc = HttpUtility.ParseQueryString(uri.Query);
+        var dict = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string? key in nvc.AllKeys)
+        {
+            if (!string.IsNullOrEmpty(key))
+            {
+                dict[key] = nvc[key] ?? string.Empty;
+            }
+        }
+        return dict;
+    }
+
+    [Fact]
+    public async Task MockPaymentGateway_EndToEnd_HandlesImmediateIpn_DelayedQueryDr_AndCancelledWithoutBurningVoucher()
+    {
+        var dbOptions = new DbContextOptionsBuilder<SmartFitnessDbContext>()
+            .UseInMemoryDatabase($"mock_gw_{Guid.NewGuid():N}")
+            .Options;
+        await using var db = new SmartFitnessDbContext(dbOptions);
+
+        var nowUtc = VietnamTime.NowUtc;
+        var seed = await SeedCatalogAsync(db, nowUtc);
+        var options = new VnPayOptions
+        {
+            Mode = VnPayOptions.ModeMock,
+            TmnCode = TestTmnCode,
+            HashSecret = TestHashSecret,
+            BaseUrl = VnPayOptions.DefaultSandboxBaseUrl,
+            QueryUrl = VnPayOptions.DefaultSandboxQueryUrl,
+            ReturnUrl = "http://localhost:5173/payment/vnpay-return",
+            IpnUrl = VnPayOptions.DefaultIpnUrl
+        };
+        var eventLogService = new EventLogService(db);
+        var mockStore = new InMemoryMockVnPayStore(new MemoryCache(new MemoryCacheOptions()));
+        var queryClient = new CompositeVnPayQueryClient(
+            null!, // unused when mockStore has entry
+            mockStore);
+
+        var service = new OrderPaymentService(
+            db,
+            options,
+            eventLogService,
+            notificationService: null,
+            queryClient);
+        var mockGateway = new MockPaymentGatewayService(
+            db,
+            options,
+            service,
+            mockStore,
+            eventLogService);
+        var planService = new PlanPromotionService(db, eventLogService);
+
+        // Give member a distributed voucher for GIAM10
+        db.MemberVouchers.Add(new MemberVoucher
+        {
+            Id = Guid.NewGuid(),
+            PromotionId = seed.Promo.Id,
+            MemberId = seed.Member.Id,
+            ReceivedAt = nowUtc,
+            IsUsed = false
+        });
+        await db.SaveChangesAsync();
+
+        // 1. Mock gateway blocked outside Dev
+        var prodEx = await Assert.ThrowsAsync<DomainException>(() =>
+            service.CreateVnPayOrderAsync(
+                seed.Member.Id,
+                new CreateOrderRequest("Hv", MembershipPlanId: seed.HvPlan.Id, Gateway: "Mock"),
+                "127.0.0.1",
+                allowMockGateway: false));
+        Assert.Equal(403, prodEx.StatusCode);
+
+        // 2. Cancelled payment marks invoice Failed WITHOUT burning voucher
+        var cancelledOrder = await service.CreateVnPayOrderAsync(
+            seed.Member.Id,
+            new CreateOrderRequest("Hv", MembershipPlanId: seed.HvPlan.Id, PromotionCode: "GIAM10", Gateway: "Mock"),
+            "127.0.0.1",
+            allowMockGateway: true,
+            requestOrigin: "http://localhost:5173");
+
+        Assert.StartsWith("http://localhost:5173/mock-payment/vnpay?", cancelledOrder.PaymentUrl);
+        var cancelledParams = ParseUrlQueryDictionary(cancelledOrder.PaymentUrl);
+        var cancelledSession = await mockGateway.GetSessionAsync(cancelledParams);
+        Assert.True(cancelledSession.SignatureValid);
+        Assert.Equal(900_000m, cancelledSession.FinalAmountVnd);
+
+        var cancelComplete = await mockGateway.CompletePaymentAsync(
+            new CompleteMockPaymentRequest(cancelledParams, "Cancelled", "NCB", SendIpnImmediately: true),
+            "127.0.0.1");
+        Assert.Equal("24", cancelComplete.VnpResponseCode);
+        Assert.Equal("00", cancelComplete.IpnRspCode);
+        Assert.Equal(InvoiceStatus.Failed, (await db.Invoices.SingleAsync(i => i.Id == cancelledOrder.Invoice.Id)).Status);
+        Assert.Single(await planService.ListMemberVouchersAsync(seed.Member.Id)); // voucher NOT consumed
+
+        // 3. Delayed IPN success -> stays Pending at Return URL (BR-11), then Sync resolves via QueryDR mockStore!
+        var delayedOrder = await service.CreateVnPayOrderAsync(
+            seed.Member.Id,
+            new CreateOrderRequest("Hv", MembershipPlanId: seed.HvPlan.Id, PromotionCode: "GIAM10", Gateway: "Mock"),
+            "127.0.0.1",
+            allowMockGateway: true,
+            requestOrigin: "http://localhost:5173");
+
+        var delayedParams = ParseUrlQueryDictionary(delayedOrder.PaymentUrl);
+        var delayedComplete = await mockGateway.CompletePaymentAsync(
+            new CompleteMockPaymentRequest(delayedParams, "Success", "VNPAYQR", SendIpnImmediately: false),
+            "127.0.0.1");
+
+        Assert.Equal("00", delayedComplete.VnpResponseCode);
+        Assert.False(delayedComplete.IpnDispatched);
+        var returnQueryDict = ParseUrlQueryDictionary(delayedComplete.RedirectUrl);
+
+        var returnCheckBeforeSync = await service.ProcessVnPayReturnAsync(returnQueryDict, allowSandboxFallback: true);
+        Assert.True(returnCheckBeforeSync.SignatureValid);
+        Assert.Equal("Pending", returnCheckBeforeSync.InvoiceStatus); // BR-11 preserved
+
+        var synced = await service.SyncVnPayOrderFromReturnAsync(returnQueryDict, allowSandboxFallback: true, "127.0.0.1");
+        Assert.Equal("Paid", synced.InvoiceStatus);
+        Assert.Single(await db.Subscriptions.Where(s => s.InvoiceId == delayedOrder.Invoice.Id).ToListAsync());
+        Assert.Empty(await planService.ListMemberVouchersAsync(seed.Member.Id)); // voucher now consumed & hidden!
+
+        // 4. Immediate IPN success activates right away
+        var immediateOrder = await service.CreateVnPayOrderAsync(
+            seed.Member.Id,
+            new CreateOrderRequest("Pt", PtPackageId: seed.PtPkg.Id, AssignedPtId: seed.Pt.Id, Gateway: "Mock"),
+            "127.0.0.1",
+            allowMockGateway: true);
+        var immediateParams = ParseUrlQueryDictionary(immediateOrder.PaymentUrl);
+        var immediateComplete = await mockGateway.CompletePaymentAsync(
+            new CompleteMockPaymentRequest(immediateParams, "Success", "VISA", SendIpnImmediately: true),
+            "127.0.0.1");
+
+        Assert.True(immediateComplete.IpnDispatched);
+        Assert.Equal("00", immediateComplete.IpnRspCode);
+        var paidInv = await db.Invoices.SingleAsync(i => i.Id == immediateOrder.Invoice.Id);
+        Assert.Equal(InvoiceStatus.Paid, paidInv.Status);
+        Assert.StartsWith("MOCK", paidInv.VnpTransactionNo);
     }
 }
