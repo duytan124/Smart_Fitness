@@ -25,15 +25,45 @@ export interface PushToastInput {
   durationMs?: number
 }
 
+export type MemberTheme = 'dark' | 'light'
+
+const MEMBER_THEME_STORAGE_KEY = 'sf_member_theme'
+
+function readInitialMemberTheme(): MemberTheme {
+  if (typeof window === 'undefined') return 'dark'
+  try {
+    return window.localStorage.getItem(MEMBER_THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark'
+  } catch {
+    return 'dark'
+  }
+}
+
 let toastSequence = 0
 const toastTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
 export const useAppStore = defineStore('app', () => {
   const isOnline = ref<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true)
   const toasts = ref<AppToast[]>([])
+  const memberTheme = ref<MemberTheme>(readInitialMemberTheme())
   let listenersBound = false
 
   const isOffline = computed<boolean>(() => !isOnline.value)
+  const isMemberLight = computed<boolean>(() => memberTheme.value === 'light')
+
+  function setMemberTheme(next: MemberTheme): void {
+    memberTheme.value = next
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(MEMBER_THEME_STORAGE_KEY, next)
+      } catch {
+        // Bỏ qua nếu trình duyệt chặn localStorage
+      }
+    }
+  }
+
+  function toggleMemberTheme(): void {
+    setMemberTheme(memberTheme.value === 'light' ? 'dark' : 'light')
+  }
 
   function dismissToast(id: string): void {
     const timer = toastTimers.get(id)
@@ -101,6 +131,10 @@ export const useAppStore = defineStore('app', () => {
     isOnline,
     isOffline,
     toasts,
+    memberTheme,
+    isMemberLight,
+    setMemberTheme,
+    toggleMemberTheme,
     pushToast,
     dismissToast,
     initNetworkListeners,

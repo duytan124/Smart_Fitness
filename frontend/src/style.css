@@ -59,7 +59,7 @@
   }
 }
 
-/* Không gian giao diện PWA Hội viên (Dark Neon-Lime theo thiết kế chuẩn) */
+/* Không gian giao diện PWA Hội viên (Dark Neon-Lime mặc định & Light Aesthetic tùy chọn) */
 .sf-member-pwa {
   --sf-bg: #0b0e11;
   --sf-card: #14181e;
@@ -69,15 +69,345 @@
   --sf-lime-hover: #d5f94e;
   --sf-lime-text: #0b0e11;
   min-height: 100dvh;
+  color-scheme: dark;
   background-color: #0b0e11;
   background-image:
     radial-gradient(circle at 88% 6%, rgba(200, 241, 53, 0.11), transparent 38%),
     radial-gradient(circle at 12% 48%, rgba(200, 241, 53, 0.05), transparent 44%);
   color: #f4f7f5;
+  transition:
+    background-color 0.22s ease,
+    color 0.22s ease;
 }
 
 .sf-member-pwa input,
 .sf-member-pwa select,
 .sf-member-pwa textarea {
   font-size: max(1rem, 16px);
+}
+
+/* ==========================================================================
+   Chế độ Nền Sáng Thẩm Mỹ cho toàn bộ Giao diện Hội viên (.sf-member-light)
+   ========================================================================== */
+.sf-member-pwa.sf-member-light {
+  --sf-bg: #f4f6f9;
+  --sf-card: #ffffff;
+  --sf-card-elevated: #f8fafc;
+  --sf-border: #e2e8f0;
+  color-scheme: light;
+  background-color: #f4f6f9;
+  background-image:
+    radial-gradient(circle at 88% 4%, rgba(132, 204, 22, 0.13), transparent 40%),
+    radial-gradient(circle at 10% 42%, rgba(14, 165, 233, 0.08), transparent 46%);
+  color: #0f172a;
+}
+
+.sf-member-pwa.sf-member-light [class*="color-scheme:dark"] {
+  color-scheme: light;
+}
+
+/* Bề mặt thẻ chính (Cards & Containers) */
+.sf-member-pwa.sf-member-light :is(
+  .bg-\[\#14181e\],
+  .bg-\[\#14181e\]\/70,
+  .bg-\[\#151a21\],
+  .bg-\[\#161b22\],
+  .bg-\[\#181e27\],
+  .bg-\[\#1a2028\],
+  .bg-\[\#1a212b\],
+  .bg-\[\#1b222c\],
+  .bg-\[\#1d242e\],
+  .bg-\[\#1e242d\]
+) {
+  background-color: #ffffff;
+  box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.06);
+}
+
+/* Rãnh chứa Tab / Segmented Pill Controls kiểu iOS sạch sẽ */
+.sf-member-pwa.sf-member-light :is([role="tablist"], .grid.rounded-full.p-1, .flex.rounded-full.p-1) {
+  background-color: #e9eef4;
+  border-color: #dce4ee;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+/* Header dính & Thanh Tab Nổi phía dưới ở chế độ sáng */
+.sf-member-pwa.sf-member-light .bg-\[\#0b0e11\]\/90 {
+  background-color: rgba(255, 255, 255, 0.88);
+}
+
+.sf-member-pwa.sf-member-light .bg-\[\#141920\]\/92 {
+  background-color: rgba(255, 255, 255, 0.94);
+  border-color: rgba(15, 23, 42, 0.09);
+  box-shadow: 0 12px 34px rgba(15, 23, 42, 0.13);
+}
+
+.sf-member-pwa.sf-member-light .bg-\[\#1b170d\]\/95 {
+  background-color: rgba(255, 251, 235, 0.96);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+/* Ô nhập liệu & Vùng lõm bên trong thẻ (Inputs, Recessed Wells, Chat Canvas) */
+.sf-member-pwa.sf-member-light :is(
+  .bg-\[\#0e1217\],
+  .bg-\[\#0f1318\],
+  .bg-\[\#11151b\],
+  .bg-\[\#11151c\],
+  .bg-\[\#131920\],
+  .bg-black\/20,
+  .bg-black\/25,
+  .bg-black\/30
+) {
+  background-color: #f3f6fa;
+}
+
+/* Khung media/thumbnail dùng bg-[#0b0e11] (giữ nguyên badge đếm nhỏ bên trong tab active) */
+.sf-member-pwa.sf-member-light .bg-\[\#0b0e11\]:not(span) {
+  background-color: #eef2f7;
+}
+
+/* Các lớp phủ trắng mờ (bg-white/[0.03..0.12]) -> xám nhạt tinh tế trên nền trắng */
+.sf-member-pwa.sf-member-light :is(
+  .bg-white\/\[0\.03\],
+  .bg-white\/\[0\.04\],
+  .bg-white\/\[0\.05\],
+  .bg-white\/5,
+  .bg-white\/\[0\.06\],
+  .bg-white\/6,
+  .bg-white\/\[0\.07\]
+) {
+  background-color: #f5f7fb;
+}
+
+.sf-member-pwa.sf-member-light :is(
+  .bg-white\/\[0\.08\],
+  .bg-white\/8,
+  .bg-white\/\[0\.1\],
+  .bg-white\/10,
+  .bg-white\/12
+) {
+  background-color: #e9eef5;
+}
+
+/* Thẻ Hero & Thẻ điểm nhấn màu (Gradients & Tinted Surfaces) */
+.sf-member-pwa.sf-member-light :is(
+  .from-\[\#1b2316\],
+  .from-\[\#182019\],
+  .from-\[\#192317\],
+  .from-\[\#182217\],
+  .from-\[\#1a2214\]
+) {
+  background-image: linear-gradient(135deg, #f2fbe2 0%, #ffffff 56%, #f0f9ff 100%);
+  border-color: rgba(101, 163, 13, 0.3);
+  box-shadow: 0 12px 30px -8px rgba(101, 163, 13, 0.14), 0 4px 14px -4px rgba(15, 23, 42, 0.05);
+}
+
+.sf-member-pwa.sf-member-light :is(.from-\[\#211d13\], .from-\[\#231d12\]) {
+  background-image: linear-gradient(135deg, #fffbeb 0%, #ffffff 68%);
+  border-color: rgba(245, 158, 11, 0.38);
+  box-shadow: 0 10px 26px -8px rgba(245, 158, 11, 0.14);
+}
+
+.sf-member-pwa.sf-member-light .from-\[\#1c1619\] {
+  background-image: linear-gradient(135deg, #fff1f2 0%, #ffffff 68%);
+  border-color: rgba(244, 63, 94, 0.3);
+  box-shadow: 0 10px 26px -8px rgba(244, 63, 94, 0.12);
+}
+
+.sf-member-pwa.sf-member-light :is(
+  .bg-\[\#161c18\],
+  .bg-\[\#161e16\],
+  .bg-\[\#172017\],
+  .bg-\[\#182217\],
+  .bg-\[\#192416\],
+  .bg-\[\#1e2814\],
+  .bg-\[\#1e2a14\],
+  .bg-\[\#2a3818\]
+) {
+  background-color: #f3fbe4;
+  border-color: rgba(101, 163, 13, 0.35);
+}
+
+.sf-member-pwa.sf-member-light .bg-\[\#1c1518\] {
+  background-color: #fff1f3;
+  border-color: rgba(244, 63, 94, 0.32);
+}
+
+.sf-member-pwa.sf-member-light :is(.bg-\[\#221b16\], .bg-\[\#3b2117\]) {
+  background-color: #fff7ed;
+  border-color: rgba(249, 115, 22, 0.32);
+}
+
+.sf-member-pwa.sf-member-light :is(.bg-\[\#0f222d\], .bg-\[\#10202b\]) {
+  background-color: #f0f9ff;
+  border-color: rgba(14, 165, 233, 0.32);
+}
+
+/* Mềm hóa các mảng nền pha màu nhẹ (lime / cyan / amber / rose) */
+.sf-member-pwa.sf-member-light :is(
+  .bg-\[\#c8f135\]\/\[0\.08\],
+  .bg-\[\#c8f135\]\/8,
+  .bg-\[\#c8f135\]\/10,
+  .bg-\[\#c8f135\]\/12,
+  .bg-\[\#c8f135\]\/14,
+  .bg-\[\#c8f135\]\/15,
+  .bg-\[\#c8f135\]\/16,
+  .bg-\[\#c8f135\]\/18,
+  .bg-\[\#c8f135\]\/20,
+  .bg-\[\#c8f135\]\/22
+) {
+  background-color: rgba(132, 204, 22, 0.14);
+}
+
+.sf-member-pwa.sf-member-light :is(
+  .bg-\[\#2bc4ff\]\/10,
+  .bg-\[\#2bc4ff\]\/12,
+  .bg-\[\#2bc4ff\]\/14,
+  .bg-\[\#2bc4ff\]\/15,
+  .bg-\[\#2bc4ff\]\/18
+) {
+  background-color: rgba(14, 165, 233, 0.11);
+}
+
+.sf-member-pwa.sf-member-light :is(.bg-amber-400\/10, .bg-amber-400\/12, .bg-amber-400\/14, .bg-amber-400\/15, .bg-amber-400\/16, .bg-amber-400\/18) {
+  background-color: #fffbeb;
+}
+
+.sf-member-pwa.sf-member-light :is(.bg-rose-500\/10, .bg-rose-500\/12, .bg-rose-500\/14, .bg-rose-500\/16, .bg-rose-500\/18) {
+  background-color: #fff1f2;
+}
+
+/* Viền & Đường chia (Borders & Dividers) */
+.sf-member-pwa.sf-member-light :is(
+  .border-white\/8,
+  .border-white\/10,
+  .border-white\/12,
+  .border-white\/14,
+  .border-white\/15,
+  .border-white\/16,
+  .border-white\/18,
+  .border-white\/20,
+  .border-white\/25,
+  .border-white\/30
+) {
+  border-color: #e2e8f0;
+}
+
+.sf-member-pwa.sf-member-light .divide-white\/8 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #edf1f6;
+}
+
+.sf-member-pwa.sf-member-light :is(
+  .border-\[\#c8f135\]\/18,
+  .border-\[\#c8f135\]\/20,
+  .border-\[\#c8f135\]\/22,
+  .border-\[\#c8f135\]\/25,
+  .border-\[\#c8f135\]\/28,
+  .border-\[\#c8f135\]\/30,
+  .border-\[\#c8f135\]\/35,
+  .border-\[\#c8f135\]\/40,
+  .border-\[\#c8f135\]\/45
+) {
+  border-color: rgba(101, 163, 13, 0.36);
+}
+
+.sf-member-pwa.sf-member-light .border-\[\#c8f135\] {
+  border-color: #65a30d;
+}
+
+/* Chữ & Độ tương phản (Typography & Semantic Ink) */
+.sf-member-pwa.sf-member-light .text-white:not([data-sf-keep-white]):not(.bg-rose-500):not(.bg-emerald-500):not(.bg-amber-500):not(.bg-sky-500):not(.bg-\[\#0b0e11\]\/75):not(.bg-\[\#0b0e11\]\/80) {
+  color: #0f172a;
+}
+
+.sf-member-pwa.sf-member-light :is(.text-\[\#f4f7f5\], .text-white\/95, .text-white\/90, .text-white\/85, .text-white\/80, .text-white\/75) {
+  color: #334155;
+}
+
+.sf-member-pwa.sf-member-light :is(.text-white\/70, .text-white\/65, .text-white\/60, .text-white\/55) {
+  color: #5b6b7f;
+}
+
+.sf-member-pwa.sf-member-light :is(.text-white\/50, .text-white\/45, .text-white\/40, .text-white\/35, .text-white\/30) {
+  color: #8494a7;
+}
+
+.sf-member-pwa.sf-member-light input::placeholder,
+.sf-member-pwa.sf-member-light textarea::placeholder {
+  color: #8494a7;
+}
+
+/* Chữ điểm nhấn Lime -> Xanh Olive/Lá đậm sắc nét trên nền sáng (tương phản chuẩn AA) */
+.sf-member-pwa.sf-member-light :is(
+  .text-\[\#c8f135\],
+  .text-\[\#c8f135\]\/80,
+  .text-\[\#c8f135\]\/75,
+  .text-\[\#b9f227\],
+  .text-\[\#d7fa5a\],
+  .text-\[\#e3ff73\],
+  .text-\[\#e8ff8c\]
+):not(.bg-\[\#0b0e11\]) {
+  color: #3f7d0c;
+}
+
+/* Chữ điểm nhấn Cyan/Sky -> Xanh biển đậm rõ nét trên nền sáng */
+.sf-member-pwa.sf-member-light :is(
+  .text-\[\#2bc4ff\],
+  .text-\[\#7bd9ff\],
+  .text-\[\#9de3ff\],
+  .text-\[\#cceeff\],
+  .text-\[\#cceeff\]\/85,
+  .text-\[\#d4f1ff\]
+) {
+  color: #0284c7;
+}
+
+/* Chữ cảnh báo Vàng / Đỏ / Tím / Xanh ngọc trên nền sáng */
+.sf-member-pwa.sf-member-light :is(
+  .text-amber-100,
+  .text-amber-100\/90,
+  .text-amber-100\/85,
+  .text-amber-100\/80,
+  .text-amber-200,
+  .text-amber-200\/80,
+  .text-amber-300
+) {
+  color: #9a5206;
+}
+
+.sf-member-pwa.sf-member-light :is(
+  .text-rose-100,
+  .text-rose-100\/90,
+  .text-rose-200,
+  .text-rose-300,
+  .text-red-300
+) {
+  color: #be123c;
+}
+
+.sf-member-pwa.sf-member-light .text-violet-200 {
+  color: #6d28d9;
+}
+
+.sf-member-pwa.sf-member-light .text-purple-300 {
+  color: #7e22ce;
+}
+
+.sf-member-pwa.sf-member-light .text-emerald-300 {
+  color: #047857;
+}
+
+/* Nút chính Lime & Nút trắng nổi trong rãnh ở chế độ sáng */
+.sf-member-pwa.sf-member-light .bg-\[\#c8f135\] {
+  background-color: #c2ef2b;
+  box-shadow: 0 4px 14px rgba(132, 204, 22, 0.28);
+}
+
+.sf-member-pwa.sf-member-light .bg-white.text-\[\#0b0e11\] {
+  background-color: #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.09);
+}
+
+/* Thanh kéo của Bottom Sheet ở chế độ sáng */
+.sf-member-pwa.sf-member-light .bg-white\/25 {
+  background-color: #cbd5e1;
 }

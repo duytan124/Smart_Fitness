@@ -207,6 +207,44 @@ public static class DependencyInjection
         };
     }
 
+    public static EmailOptions ResolveEmailOptions(
+        IConfiguration configuration,
+        IHostEnvironment environment)
+    {
+        var section = configuration.GetSection(EmailOptions.SectionName);
+        var provider = section["Provider"];
+        var smtpHost = section["SmtpHost"];
+        var smtpPort = int.TryParse(section["SmtpPort"], out var configuredPort) && configuredPort is > 0 and <= 65535
+            ? configuredPort
+            : EmailOptions.DefaultSmtpPort;
+        var smtpUser = section["SmtpUser"];
+        var smtpPass = section["SmtpPass"];
+        var fromAddress = section["FromAddress"] ?? section["From"];
+        var fromName = section["FromName"];
+        var enableSsl = !bool.TryParse(section["EnableSsl"], out var parsedSsl) || parsedSsl;
+        var timeoutSeconds = int.TryParse(section["TimeoutSeconds"], out var configuredTimeout)
+            ? Math.Clamp(configuredTimeout, 3, 60)
+            : EmailOptions.DefaultTimeoutSeconds;
+
+        // Môi trường Testing luôn dùng ConsoleEmailSender để không gửi email thật ra ngoài khi chạy test tự động.
+        var resolvedProvider = environment.IsEnvironment("Testing")
+            ? EmailOptions.ProviderConsole
+            : (string.IsNullOrWhiteSpace(provider) ? EmailOptions.ProviderConsole : provider.Trim());
+
+        return new EmailOptions
+        {
+            Provider = resolvedProvider,
+            SmtpHost = smtpHost?.Trim() ?? string.Empty,
+            SmtpPort = smtpPort,
+            SmtpUser = smtpUser?.Trim() ?? string.Empty,
+            SmtpPass = smtpPass ?? string.Empty,
+            FromAddress = fromAddress?.Trim() ?? string.Empty,
+            FromName = string.IsNullOrWhiteSpace(fromName) ? EmailOptions.DefaultFromName : fromName.Trim(),
+            EnableSsl = enableSsl,
+            TimeoutSeconds = timeoutSeconds
+        };
+    }
+
     private const string DevFallbackPostgresConnection =
         "Host=localhost;Port=5432;Database=smart_fitness;Username=postgres;Password=password123";
 
@@ -285,6 +323,9 @@ public static class DependencyInjection
 
         var aiKeyPoolOptions = ResolveAiKeyPoolOptions(configuration, environment);
         services.AddSingleton(aiKeyPoolOptions);
+
+        var emailOptions = ResolveEmailOptions(configuration, environment);
+        services.AddSingleton(emailOptions);
 
         services.AddHttpClient(HttpVnPayQueryClient.HttpClientName, client =>
         {
@@ -365,7 +406,14 @@ public static class DependencyInjection
         services.AddScoped<IStaffPtService, StaffPtService>();
         services.AddScoped<IMemberProfileService, MemberProfileService>();
         services.AddSingleton<IJwtTokenService, JwtTokenService>();
-        services.AddSingleton<IEmailSender, ConsoleEmailSender>();
+        if (emailOptions.UseSmtp())
+        {
+            services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        }
+        else
+        {
+            services.AddSingleton<IEmailSender, ConsoleEmailSender>();
+        }
         services.AddSingleton<IFileStorage, MinioFileStorage>();
 
         return services;

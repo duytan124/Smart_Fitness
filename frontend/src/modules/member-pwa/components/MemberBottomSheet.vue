@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { X } from 'lucide-vue-next'
 import { onBeforeUnmount, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAppStore } from '@/stores/app'
+
+const appStore = useAppStore()
+const router = useRouter()
 
 const props = withDefaults(
   defineProps<{
@@ -23,6 +28,20 @@ const emit = defineEmits<{
 const sheetToken = `sf-sheet-${Math.random().toString(36).slice(2, 9)}`
 let pushedHistoryState = false
 let closingFromPopstate = false
+let navigatingFromSheet = false
+
+const removeBeforeEachGuard = router.beforeEach(() => {
+  if (props.open) {
+    navigatingFromSheet = true
+    pushedHistoryState = false
+  }
+})
+
+function handleContentClickCapture(event: MouseEvent): void {
+  if (event.target instanceof Element && event.target.closest('a[href]')) {
+    navigatingFromSheet = true
+  }
+}
 
 function handlePopState(): void {
   if (!props.open) {
@@ -60,6 +79,7 @@ watch(
     }
     if (isOpen) {
       closingFromPopstate = false
+      navigatingFromSheet = false
       const nextState = { ...(window.history.state ?? {}), sfSheetToken: sheetToken }
       window.history.pushState(nextState, '')
       pushedHistoryState = true
@@ -70,7 +90,7 @@ watch(
       window.removeEventListener('popstate', handlePopState)
       window.removeEventListener('keydown', handleKeydown)
       document.body.style.overflow = ''
-      if (pushedHistoryState && !closingFromPopstate) {
+      if (pushedHistoryState && !closingFromPopstate && !navigatingFromSheet) {
         pushedHistoryState = false
         const currentToken = window.history.state
           ? (window.history.state as Record<string, unknown>).sfSheetToken
@@ -78,14 +98,18 @@ watch(
         if (currentToken === sheetToken) {
           window.history.back()
         }
+      } else {
+        pushedHistoryState = false
       }
       closingFromPopstate = false
+      navigatingFromSheet = false
     }
   },
   { immediate: true },
 )
 
 onBeforeUnmount(() => {
+  removeBeforeEachGuard()
   if (typeof window !== 'undefined') {
     window.removeEventListener('popstate', handlePopState)
     window.removeEventListener('keydown', handleKeydown)
@@ -98,11 +122,15 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div
       v-if="open"
-      class="sf-member-pwa fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-xs"
+      :class="[
+        'sf-member-pwa fixed inset-0 z-50 flex items-end justify-center backdrop-blur-xs',
+        appStore.isMemberLight ? 'sf-member-light bg-slate-900/40' : 'bg-black/75',
+      ]"
       style="min-height: 100dvh"
       role="dialog"
       aria-modal="true"
       :aria-label="title || 'Bảng tùy chọn'"
+      @click.capture="handleContentClickCapture"
       @click.self="requestClose"
     >
       <div

@@ -660,4 +660,123 @@ public class PayrollAndViolationTests
         Assert.Equal("Bận đột xuất không kịp báo sớm", recorded.Reason);
         Assert.True(recorded.IsExplanationWindowOpen);
     }
+
+    [Fact]
+    public async Task SwitchPt_CancelsOldPtPendingAndApprovedBookings_ReleasesHeldSessions_AndTransfersCommission()
+    {
+        await using var db = CreateDbContext();
+        var seed = await SeedBaseAsync(db);
+        var nowUtc = VietnamTime.NowUtc;
+
+        var subscription = new Subscription
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            Kind = SubscriptionKind.Pt,
+            PtPackageId = seed.Package.Id,
+            Status = SubscriptionRecordStatus.Active,
+            StartAt = nowUtc.AddDays(-3),
+            EndAt = nowUtc.AddDays(60),
+            TotalSessions = 10,
+            UsedSessions = 1,
+            HeldSessions = 2,
+            AssignedPtId = seed.Pt1.Id,
+            SellerPtId = seed.Pt1.Id,
+            CommissionRateSnapshot = 10m,
+            CreatedAt = nowUtc.AddDays(-3),
+            UpdatedAt = nowUtc.AddDays(-3)
+        };
+
+        var completedOldBooking = new PtBooking
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            PtId = seed.Pt1.Id,
+            SubscriptionId = subscription.Id,
+            StartAt = nowUtc.AddDays(-1),
+            EndAt = nowUtc.AddDays(-1).AddHours(2),
+            Status = PtBookingStatus.Completed,
+            SessionRateSnapshotVnd = 300_000m,
+            HoldSessionActive = false,
+            CreatedAt = nowUtc.AddDays(-2),
+            UpdatedAt = nowUtc.AddDays(-1)
+        };
+
+        var pendingOldBooking = new PtBooking
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            PtId = seed.Pt1.Id,
+            SubscriptionId = subscription.Id,
+            StartAt = nowUtc.AddDays(2),
+            EndAt = nowUtc.AddDays(2).AddHours(2),
+            Status = PtBookingStatus.Pending,
+            SessionRateSnapshotVnd = 300_000m,
+            HoldSessionActive = true,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+
+        var approvedOldBooking = new PtBooking
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            PtId = seed.Pt1.Id,
+            SubscriptionId = subscription.Id,
+            StartAt = nowUtc.AddDays(4),
+            EndAt = nowUtc.AddDays(4).AddHours(2),
+            Status = PtBookingStatus.Approved,
+            SessionRateSnapshotVnd = 300_000m,
+            HoldSessionActive = true,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+
+        db.Subscriptions.Add(subscription);
+        db.PtBookings.AddRange(completedOldBooking, pendingOldBooking, approvedOldBooking);
+        await db.SaveChangesAsync();
+
+        var actionService = new SubscriptionActionService(db, new EventLogService(db), [], []);
+        var result = await actionService.SwitchPtAsync(
+            subscription.Id,
+            seed.Admin.Id,
+            new SwitchPtRequest(seed.Pt2.Id, "Chuyển sang PT2 theo yêu cầu hội viên"));
+
+        Assert.Equal(seed.Pt2.Id, result.Subscription.AssignedPtId);
+        Assert.Equal(seed.Pt2.Id, result.Subscription.SellerPtId);
+        Assert.Equal(8m, result.Subscription.CommissionRateSnapshot);
+        Assert.Equal(0, result.Subscription.HeldSessions);
+        Assert.Equal(1, result.Subscription.UsedSessions);
+
+        var reloadedBookings = await db.PtBookings.ToDictionaryAsync(b => b.Id);
+        Assert.Equal(PtBookingStatus.Completed, reloadedBookings[completedOldBooking.Id].Status);
+        Assert.Equal(PtBookingStatus.Cancelled, reloadedBookings[pendingOldBooking.Id].Status);
+        Assert.False(reloadedBookings[pendingOldBooking.Id].HoldSessionActive);
+        Assert.Equal(PtBookingStatus.Cancelled, reloadedBookings[approvedOldBooking.Id].Status);
+        Assert.False(reloadedBookings[approvedOldBooking.Id].HoldSessionActive);
+    }
+
+    [Fact]
+    public async Task Payroll_SkipsInactivePtWithoutActivity_AndRejectsAdjustmentBelowZeroTotal()
+    {
+        await using var db = CreateDbContext();
+        var seed = await SeedBaseAsync(db, pt1Base: 5_000_000m, pt2Base: 4_000_000m);
+        seed.Pt2Profile.IsActive = false;
+        await db.SaveChangesAsync();
+
+        var payrollService = new PayrollService(db, new EventLogService(db));
+        var periods = await payrollService.GenerateMonthlyPayrollAsync("2026-05", seed.Admin.Id);
+
+        // PT2 đã ngưng hoạt động và không có buổi dạy/hoa hồng nên không sinh phiếu lương lương cứng.
+        Assert.Single(periods);
+        Assert.Equal(seed.Pt1.Id, periods[0].PtId);
+
+        // Khấu trừ vượt tổng lương thực nhận bị từ chối 400.
+        var ex = await Assert.ThrowsAsync<DomainException>(() =>
+            payrollService.AddCarryoverAdjustmentAsync(
+                new AddAdjustmentRequest(seed.Pt1.Id, "2026-05", -6_000_000m, "Khấu trừ quá mức"),
+                seed.Admin.Id));
+        Assert.Equal(400, ex.StatusCode);
+        Assert.Equal("ADJUSTMENT_EXCEEDS_TOTAL", ex.Code);
+    }
 }

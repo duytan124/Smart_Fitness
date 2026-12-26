@@ -24,6 +24,7 @@ import ActiveWorkoutDrawer from './components/ActiveWorkoutDrawer.vue'
 import DifficultySignalBadge from './components/DifficultySignalBadge.vue'
 import ExerciseVideoPlayer from './components/ExerciseVideoPlayer.vue'
 import MemberBottomSheet from './components/MemberBottomSheet.vue'
+import MemberNotificationButton from './components/MemberNotificationButton.vue'
 import MuscleFigureSvg from './components/MuscleFigureSvg.vue'
 import {
   mapDifficultyShortVi,
@@ -171,14 +172,17 @@ onMounted(() => {
         </p>
       </div>
 
-      <button
-        type="button"
-        class="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-[#161b22] text-white transition hover:border-[#c8f135]/50"
-        aria-label="Tùy chọn lịch tập & lịch hẹn PT"
-        @click="optionsSheetOpen = true"
-      >
-        <SlidersHorizontal class="h-5 w-5" />
-      </button>
+      <div class="flex shrink-0 items-center gap-2">
+        <MemberNotificationButton />
+        <button
+          type="button"
+          class="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-[#161b22] text-white transition hover:border-[#c8f135]/50"
+          aria-label="Tùy chọn lịch tập & lịch hẹn PT"
+          @click="optionsSheetOpen = true"
+        >
+          <SlidersHorizontal class="h-5 w-5" />
+        </button>
+      </div>
     </div>
 
     <!-- Thanh 7 ngày T2..CN (Image #3) -->

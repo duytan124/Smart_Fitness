@@ -122,20 +122,6 @@ public sealed class DirectChatFreezeHook(
     {
         var nowUtc = UtcNow;
 
-        var hasOtherActiveHv = await dbContext.Subscriptions
-            .AsNoTracking()
-            .AnyAsync(s =>
-                s.MemberId == memberId &&
-                s.Kind == SubscriptionKind.Hv &&
-                s.Id != subscriptionId &&
-                s.Status == SubscriptionRecordStatus.Active &&
-                s.EndAt > nowUtc, ct);
-
-        if (hasOtherActiveHv)
-        {
-            return;
-        }
-
         var threads = await dbContext.DirectChatThreads
             .Where(t => t.MemberId == memberId)
             .ToListAsync(ct);

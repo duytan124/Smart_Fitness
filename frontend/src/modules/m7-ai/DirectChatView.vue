@@ -13,6 +13,7 @@ import {
   WifiOff,
 } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { UiAlert, UiBadge, UiButton, UiCard } from '@/components/ui'
 import { formatDateTimeVi, formatTimeVi } from '@/platform/format'
 import { ApiError } from '@/services/api'
@@ -32,9 +33,11 @@ import {
 } from '@/services/directChatApi'
 import { USER_ROLES, useAuthStore } from '@/stores/auth'
 
+const route = useRoute()
 const authStore = useAuthStore()
 
 const isMember = computed<boolean>(() => authStore.user?.role === USER_ROLES.Member)
+const isDarkMemberChat = computed<boolean>(() => route.path.startsWith('/member'))
 const isPt = computed<boolean>(() => authStore.user?.role === USER_ROLES.PT)
 const isAdmin = computed<boolean>(() => authStore.user?.role === USER_ROLES.Admin)
 const canWriteRole = computed<boolean>(() => isMember.value || isPt.value)
@@ -583,7 +586,376 @@ onBeforeUnmount(async () => {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <!-- MEMBER PWA DARK THEME -->
+  <div v-if="isDarkMemberChat" class="space-y-3.5 pt-3">
+    <!-- Compact Status & Action Strip -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <span
+        class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold"
+        :class="
+          realtimeStatus === 'connected'
+            ? 'border-[#c8f135]/35 bg-[#c8f135]/14 text-[#c8f135]'
+            : realtimeStatus === 'reconnecting' || realtimeStatus === 'connecting'
+              ? 'border-amber-400/35 bg-amber-400/14 text-amber-200'
+              : 'border-white/14 bg-white/[0.06] text-white/70'
+        "
+      >
+        <Wifi v-if="realtimeStatus === 'connected'" class="h-3.5 w-3.5" aria-hidden="true" />
+        <WifiOff v-else class="h-3.5 w-3.5" aria-hidden="true" />
+        <span>{{ realtimeBadgeLabel }}</span>
+      </span>
+
+      <div class="flex items-center gap-2">
+        <button
+          v-if="isMember"
+          type="button"
+          class="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#c8f135] px-4 text-xs font-extrabold text-[#0b0e11] transition hover:bg-[#d5f94e] disabled:opacity-55"
+          :disabled="isEnsuringThread"
+          @click="handleEnsureThread"
+        >
+          <Loader2 v-if="isEnsuringThread" class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          <MessageSquarePlus v-else class="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Nhắn với PT</span>
+        </button>
+
+        <button
+          type="button"
+          class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-[#14181e] text-white/80 transition hover:text-white disabled:opacity-50"
+          aria-label="Tải lại danh sách trò chuyện"
+          :disabled="isLoadingThreads"
+          @click="loadThreads(true)"
+        >
+          <RefreshCw
+            :class="['h-4 w-4', isLoadingThreads ? 'animate-spin' : '']"
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+    </div>
+
+    <div
+      v-if="errorMessage"
+      role="alert"
+      class="rounded-2xl border border-rose-400/35 bg-rose-500/14 px-4 py-3 text-xs font-semibold text-rose-200"
+    >
+      {{ errorMessage }}
+    </div>
+    <div
+      v-if="infoMessage"
+      role="status"
+      class="rounded-2xl border border-[#c8f135]/35 bg-[#c8f135]/12 px-4 py-2.5 text-xs font-semibold text-[#d7fa5a]"
+    >
+      {{ infoMessage }}
+    </div>
+
+    <!-- Thread List -->
+    <section
+      v-if="!mobileShowConversation || !activeThread"
+      class="overflow-hidden rounded-[1.8rem] border border-white/8 bg-[#14181e]"
+    >
+      <div class="flex items-center justify-between border-b border-white/8 px-4 py-3.5">
+        <span class="text-sm font-extrabold text-white">Cuộc trò chuyện</span>
+        <span
+          class="rounded-full bg-white/[0.08] px-2.5 py-0.5 text-[11px] font-bold text-white/75 tabular-nums"
+        >
+          {{ threads.length }}
+        </span>
+      </div>
+
+      <div class="max-h-[60dvh] overflow-y-auto p-3">
+        <div
+          v-if="isLoadingThreads && threads.length === 0"
+          class="flex items-center justify-center gap-2 py-10 text-xs text-white/55"
+        >
+          <Loader2 class="h-4 w-4 animate-spin text-[#c8f135]" aria-hidden="true" />
+          <span>Đang tải danh sách...</span>
+        </div>
+
+        <div
+          v-else-if="threads.length === 0"
+          class="space-y-3 px-4 py-8 text-center"
+        >
+          <div
+            class="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white/[0.06] text-white/45"
+          >
+            <MessageSquare class="h-6 w-6" aria-hidden="true" />
+          </div>
+          <p class="text-xs leading-relaxed text-white/60">
+            Bạn chưa có cuộc trò chuyện nào với PT. Nhấn <strong>Nhắn với PT</strong> để bắt đầu
+            với huấn luyện viên phụ trách hiện tại.
+          </p>
+          <button
+            v-if="isMember"
+            type="button"
+            class="inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#c8f135] px-5 text-sm font-extrabold text-[#0b0e11] transition hover:bg-[#d5f94e] disabled:opacity-55"
+            :disabled="isEnsuringThread"
+            @click="handleEnsureThread"
+          >
+            <Loader2 v-if="isEnsuringThread" class="h-4 w-4 animate-spin" aria-hidden="true" />
+            <MessageSquarePlus v-else class="h-4 w-4" aria-hidden="true" />
+            <span>Mở luồng với PT hiện tại</span>
+          </button>
+        </div>
+
+        <div v-else class="space-y-2">
+          <button
+            v-for="thread in threads"
+            :key="thread.id"
+            type="button"
+            class="flex w-full cursor-pointer flex-col gap-1 rounded-2xl border p-3.5 text-left transition"
+            :class="
+              thread.id === selectedThreadId
+                ? 'border-[#c8f135]/45 bg-[#182217]'
+                : 'border-white/8 bg-white/[0.03] hover:border-white/18'
+            "
+            @click="selectThread(thread.id, true)"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <p class="truncate text-sm font-extrabold text-white">
+                {{ threadCounterpartName(thread) }}
+              </p>
+              <span
+                v-if="thread.isReadOnly"
+                class="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/35 bg-amber-400/14 px-2 py-0.5 text-[10px] font-bold text-amber-200"
+              >
+                <Lock class="h-3 w-3" aria-hidden="true" />
+                <span>Chỉ đọc</span>
+              </span>
+            </div>
+
+            <p class="truncate text-[11px] font-semibold text-[#7bd9ff]">
+              {{ thread.subscriptionPlanName ?? 'Gói PT' }}
+            </p>
+
+            <p v-if="thread.lastMessagePreview" class="truncate text-xs text-white/65">
+              {{ thread.lastMessagePreview }}
+            </p>
+
+            <p class="text-[11px] text-white/40 tabular-nums">
+              {{
+                thread.lastMessageAt ? formatDateTimeVi(thread.lastMessageAt) : 'Chưa có tin nhắn'
+              }}
+            </p>
+          </button>
+        </div>
+      </div>
+
+      <p class="border-t border-white/8 px-4 py-2.5 text-[11px] leading-relaxed text-white/45">
+        Luồng cũ luôn được giữ ở chế độ chỉ đọc khi đổi PT hoặc hết hạn/bảo lưu.
+      </p>
+    </section>
+
+    <!-- Active Conversation Panel (Member PWA Dark) -->
+    <section
+      v-else
+      class="flex h-[calc(100dvh-15.5rem)] min-h-[26rem] max-h-[42rem] flex-col overflow-hidden rounded-[1.8rem] border border-white/8 bg-[#14181e]"
+    >
+      <!-- Header -->
+      <div class="flex items-center justify-between gap-2 border-b border-white/8 px-3.5 py-3">
+        <div class="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-white/80 transition hover:text-white"
+            aria-label="Quay lại danh sách cuộc trò chuyện"
+            @click="mobileShowConversation = false"
+          >
+            <ArrowLeft class="h-4.5 w-4.5" aria-hidden="true" />
+          </button>
+          <div class="min-w-0">
+            <p class="truncate text-sm font-extrabold text-white">
+              {{ threadCounterpartName(activeThread) }}
+            </p>
+            <p class="truncate text-[11px] text-white/55">
+              {{ threadRoleSubtitle(activeThread) }}
+            </p>
+          </div>
+        </div>
+
+        <div class="flex shrink-0 items-center gap-1.5">
+          <span
+            v-if="activeThread.isReadOnly"
+            class="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-400/14 px-2 py-0.5 text-[10px] font-bold text-amber-200"
+          >
+            <Lock class="h-3 w-3" aria-hidden="true" />
+            <span>Chỉ đọc</span>
+          </span>
+          <button
+            type="button"
+            class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-white/75 transition hover:text-white disabled:opacity-50"
+            aria-label="Làm mới tin nhắn"
+            :disabled="isLoadingMessages"
+            @click="selectThread(activeThread.id, mobileShowConversation)"
+          >
+            <RefreshCw
+              :class="['h-4 w-4', isLoadingMessages ? 'animate-spin' : '']"
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+      </div>
+
+      <!-- Read-only Banner -->
+      <div
+        v-if="activeThread.isReadOnly || isAdmin"
+        class="border-b border-amber-400/25 bg-amber-400/10 px-4 py-2.5 text-xs text-amber-100"
+        role="status"
+      >
+        <div class="flex items-start gap-2">
+          <Lock class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+          <div>
+            <p class="font-bold text-amber-200">
+              {{
+                activeThread.isReadOnly
+                  ? activeThread.readOnlyReason ?? 'Luồng trò chuyện hiện đang ở chế độ chỉ đọc.'
+                  : 'Bạn đang xem luồng trò chuyện với quyền Quản trị viên (chỉ đọc).'
+              }}
+            </p>
+            <p class="mt-0.5 text-amber-100/80">
+              Bạn vẫn có thể xem và tải lại toàn bộ lịch sử tin nhắn cũ (BR-36).
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Messages -->
+      <div
+        ref="scrollContainerRef"
+        class="flex-1 space-y-3 overflow-y-auto overscroll-contain bg-[#0e1217] p-3.5"
+        aria-live="polite"
+      >
+        <div v-if="hasMore" class="flex justify-center pb-1">
+          <button
+            type="button"
+            class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-white/14 bg-[#161b22] px-3.5 text-xs font-bold text-white/80 hover:text-white disabled:opacity-50"
+            :disabled="isLoadingOlder"
+            @click="loadOlderMessages"
+          >
+            <Loader2 v-if="isLoadingOlder" class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            <span>Tải thêm 20 tin cũ hơn</span>
+          </button>
+        </div>
+
+        <div
+          v-if="isLoadingMessages && messages.length === 0"
+          class="flex items-center justify-center gap-2 py-12 text-xs text-white/55"
+        >
+          <Loader2 class="h-5 w-5 animate-spin text-[#c8f135]" aria-hidden="true" />
+          <span>Đang tải lịch sử tin nhắn...</span>
+        </div>
+
+        <div
+          v-else-if="messages.length === 0"
+          class="py-10 text-center text-xs leading-relaxed text-white/50"
+        >
+          Chưa có tin nhắn nào. Hãy gửi lời chào hoặc hình ảnh tư thế tập luyện!
+        </div>
+
+        <div
+          v-for="msg in messages"
+          :key="msg.id"
+          :class="[
+            'flex flex-col gap-1',
+            isMyMessage(msg) ? 'items-end' : 'items-start',
+          ]"
+        >
+          <span
+            v-if="!isMyMessage(msg)"
+            class="px-1 text-[11px] font-semibold text-white/50"
+          >
+            {{ msg.senderName }}
+          </span>
+
+          <div
+            :class="[
+              'max-w-[85%] space-y-2 rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap',
+              isMyMessage(msg)
+                ? 'rounded-br-sm bg-[#c8f135] font-medium text-[#0b0e11]'
+                : 'rounded-bl-sm border border-white/10 bg-[#1a212b] text-white/95',
+            ]"
+          >
+            <a
+              v-if="msg.imageUrl && isSafeImageUrl(msg.imageUrl)"
+              :href="msg.imageUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="block overflow-hidden rounded-xl"
+            >
+              <img
+                :src="msg.imageUrl"
+                alt="Hình ảnh đính kèm trong cuộc trò chuyện"
+                class="max-h-60 w-full rounded-xl object-cover"
+                loading="lazy"
+              />
+            </a>
+            <p v-if="msg.text">{{ msg.text }}</p>
+          </div>
+
+          <span class="px-1 text-[10px] text-white/40 tabular-nums">
+            {{ formatTimeVi(msg.createdAt) }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Composer -->
+      <div class="border-t border-white/8 bg-[#14181e] p-3">
+        <input
+          ref="fileInputRef"
+          type="file"
+          :accept="CHAT_IMAGE_ACCEPT"
+          class="hidden"
+          @change="handleImageSelected"
+        />
+        <form class="flex items-center gap-2" @submit.prevent="handleSendText">
+          <button
+            type="button"
+            class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-white/[0.05] text-white/80 transition hover:border-[#c8f135]/45 hover:text-[#c8f135] disabled:cursor-not-allowed disabled:opacity-45"
+            :disabled="isComposerLocked"
+            aria-label="Đính kèm hình ảnh (tối đa 5 MB)"
+            title="Gửi ảnh (.jpg, .png, .webp ≤ 5 MB)"
+            @click="triggerImagePicker"
+          >
+            <Loader2
+              v-if="isUploadingImage"
+              class="h-4 w-4 animate-spin text-[#c8f135]"
+              aria-hidden="true"
+            />
+            <ImagePlus v-else class="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          <label for="direct-chat-input" class="sr-only">Nhập tin nhắn</label>
+          <input
+            id="direct-chat-input"
+            v-model="messageText"
+            type="text"
+            maxlength="2000"
+            :disabled="isComposerLocked"
+            :placeholder="
+              activeThread.isReadOnly
+                ? 'Chỉ đọc — không thể gửi thêm'
+                : 'Nhập tin nhắn...'
+            "
+            class="min-h-11 min-w-0 flex-1 rounded-full border border-white/12 bg-[#0f1318] px-4 text-base text-white placeholder:text-white/40 focus:border-[#c8f135] focus:outline-none disabled:cursor-not-allowed disabled:opacity-55"
+          />
+
+          <button
+            type="submit"
+            class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#c8f135] text-[#0b0e11] transition hover:bg-[#d5f94e] disabled:cursor-not-allowed disabled:opacity-40"
+            aria-label="Gửi tin nhắn"
+            :disabled="isComposerLocked || !messageText.trim()"
+          >
+            <Loader2 v-if="isSending" class="h-4 w-4 animate-spin" aria-hidden="true" />
+            <Send v-else class="h-4 w-4" aria-hidden="true" />
+          </button>
+        </form>
+        <p class="mt-1.5 text-center text-[10px] text-white/40">
+          Hỗ trợ ảnh .jpg, .jpeg, .png, .webp tối đa 5 MB.
+        </p>
+      </div>
+    </section>
+  </div>
+
+  <!-- PT / ADMIN LIGHT THEME (UNCHANGED) -->
+  <div v-else class="space-y-4">
     <!-- Page Header -->
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>

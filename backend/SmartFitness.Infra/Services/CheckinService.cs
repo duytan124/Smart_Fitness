@@ -268,28 +268,58 @@ public sealed class CheckinService(
         }
 
         // BR-14: cho phép ra/vào nhiều lần trong ngày nhưng Streak chỉ tính tối đa 1 lần/ngày Việt Nam.
-        var hasSuccessToday = await dbContext.CheckinLogs
-            .AsNoTracking()
-            .AnyAsync(c => c.MemberId == member.Id &&
-                           c.Status == CheckinStatus.Success &&
-                           c.VietnamDate == todayVn, ct);
-        var isFirstCheckinToday = !hasSuccessToday;
+        var isRelational = dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
 
-        var log = new CheckinLog
+        CheckinLog log;
+        bool isFirstCheckinToday;
+        try
         {
-            Id = Guid.NewGuid(),
-            MemberId = member.Id,
-            Method = CheckinMethod.Qr,
-            StaffId = actorId,
-            Status = CheckinStatus.Success,
-            RejectReason = null,
-            IsFirstCheckinToday = isFirstCheckinToday,
-            VietnamDate = todayVn,
-            CheckedInAt = nowUtc
-        };
+            if (isRelational)
+            {
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM users WHERE id = {member.Id} FOR UPDATE",
+                    ct);
+            }
 
-        dbContext.CheckinLogs.Add(log);
-        await dbContext.SaveChangesAsync(ct);
+            var hasSuccessToday = await dbContext.CheckinLogs
+                .AsNoTracking()
+                .AnyAsync(c => c.MemberId == member.Id &&
+                               c.Status == CheckinStatus.Success &&
+                               c.VietnamDate == todayVn, ct);
+            isFirstCheckinToday = !hasSuccessToday;
+
+            log = new CheckinLog
+            {
+                Id = Guid.NewGuid(),
+                MemberId = member.Id,
+                Method = CheckinMethod.Qr,
+                StaffId = actorId,
+                Status = CheckinStatus.Success,
+                RejectReason = null,
+                IsFirstCheckinToday = isFirstCheckinToday,
+                VietnamDate = todayVn,
+                CheckedInAt = nowUtc
+            };
+
+            dbContext.CheckinLogs.Add(log);
+            await dbContext.SaveChangesAsync(ct);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+            throw;
+        }
 
         await eventLogService.LogAsync(
             actorId,

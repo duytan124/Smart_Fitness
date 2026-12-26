@@ -24,7 +24,6 @@ import {
 } from 'lucide-vue-next'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from '@/components/ui'
 import { formatDateTimeVi, formatDateVi, formatTimeVi } from '@/platform/format'
 import { ApiError } from '@/services/api'
 import {
@@ -57,7 +56,7 @@ import {
 type NutritionTab = 'daily' | 'ai-roadmap' | 'ai-assistant'
 
 const TAB_ITEMS = [
-  { id: 'daily', label: 'Dinh dưỡng hằng ngày', icon: Utensils },
+  { id: 'daily', label: 'Hằng ngày', icon: Utensils },
   { id: 'ai-roadmap', label: 'Lộ trình AI', icon: Route },
   { id: 'ai-assistant', label: 'Trợ lý AI', icon: Bot },
 ] as const
@@ -203,7 +202,7 @@ const macroCards = computed(() => {
       actual: totals.totalKcal,
       target: t.targetKcal ?? 0,
       percent: percentages.kcalPercent ?? 0,
-      barBase: 'bg-emerald-600',
+      barBase: 'bg-[#c8f135]',
     },
     {
       key: 'protein',
@@ -212,7 +211,7 @@ const macroCards = computed(() => {
       actual: totals.totalProteinG,
       target: t.proteinG ?? 0,
       percent: percentages.proteinPercent ?? 0,
-      barBase: 'bg-sky-600',
+      barBase: 'bg-[#2bc4ff]',
     },
     {
       key: 'carb',
@@ -221,7 +220,7 @@ const macroCards = computed(() => {
       actual: totals.totalCarbG,
       target: t.carbG ?? 0,
       percent: percentages.carbPercent ?? 0,
-      barBase: 'bg-amber-500',
+      barBase: 'bg-amber-400',
     },
     {
       key: 'fat',
@@ -230,7 +229,7 @@ const macroCards = computed(() => {
       actual: totals.totalFatG,
       target: t.fatG ?? 0,
       percent: percentages.fatPercent ?? 0,
-      barBase: 'bg-violet-600',
+      barBase: 'bg-violet-400',
     },
   ]
 })
@@ -264,8 +263,8 @@ function getProgressBarWidth(percent: number): string {
 }
 
 function getProgressBarColor(percent: number, defaultClass: string): string {
-  if (percent > 110) return 'bg-red-600'
-  if (percent >= 95) return 'bg-amber-500'
+  if (percent > 110) return 'bg-rose-500'
+  if (percent >= 95) return 'bg-amber-400'
   return defaultClass
 }
 
@@ -606,10 +605,10 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-5">
+  <div class="space-y-4 pt-3">
     <!-- Tabs -->
     <div
-      class="grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs"
+      class="flex items-center gap-1 rounded-full border border-white/10 bg-[#14181e] p-1"
       role="tablist"
       aria-label="Chức năng AI và Dinh dưỡng"
     >
@@ -620,14 +619,14 @@ onBeforeUnmount(() => {
         role="tab"
         :aria-selected="activeTab === tab.id"
         :class="[
-          'flex min-h-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl px-2 py-2 text-center text-[11px] font-semibold leading-tight transition-colors sm:flex-row sm:gap-1.5 sm:text-xs',
+          'flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-2.5 text-xs font-extrabold whitespace-nowrap transition',
           activeTab === tab.id
-            ? 'bg-emerald-600 text-white shadow-xs'
-            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+            ? 'bg-[#c8f135] text-[#0b0e11] shadow-[0_0_16px_rgba(200,241,53,0.28)]'
+            : 'text-white/65 hover:text-white',
         ]"
         @click="activeTab = tab.id"
       >
-        <component :is="tab.icon" class="h-4 w-4 shrink-0" aria-hidden="true" />
+        <component :is="tab.icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>{{ tab.label }}</span>
       </button>
     </div>
@@ -635,37 +634,34 @@ onBeforeUnmount(() => {
     <!-- TAB 1: DINH DƯỠNG HẰNG NGÀY -->
     <div v-if="activeTab === 'daily'" class="space-y-4">
       <!-- Date bar -->
-      <UiCard>
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div class="flex-1 space-y-1.5">
-            <label
-              for="nutrition-date"
-              class="flex items-center gap-1.5 text-sm font-semibold text-slate-800"
-            >
-              <CalendarDays class="h-4 w-4 text-emerald-600" aria-hidden="true" />
-              <span>Ngày theo dõi (giờ Việt Nam)</span>
-            </label>
+      <section class="rounded-[1.75rem] border border-white/8 bg-[#14181e] p-4">
+        <div class="space-y-2.5">
+          <label
+            for="nutrition-date"
+            class="flex items-center gap-1.5 text-xs font-bold text-white/75"
+          >
+            <CalendarDays class="h-4 w-4 text-[#c8f135]" aria-hidden="true" />
+            <span>Ngày theo dõi (giờ Việt Nam)</span>
+          </label>
+          <div class="flex items-center gap-2">
             <input
               id="nutrition-date"
               v-model="selectedDate"
               type="date"
               :max="todayVietnam"
-              class="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+              class="min-h-12 min-w-0 flex-1 rounded-2xl border border-white/12 bg-[#0f1318] px-3.5 text-base font-semibold text-white [color-scheme:dark] focus:border-[#c8f135] focus:outline-none"
             />
-          </div>
-
-          <div class="flex items-center gap-2">
-            <UiButton
-              variant="outline"
-              size="default"
+            <button
+              type="button"
+              class="min-h-12 shrink-0 cursor-pointer rounded-full border border-white/14 bg-white/[0.06] px-4 text-xs font-extrabold text-white transition hover:border-[#c8f135]/45 disabled:opacity-45"
               :disabled="isViewingToday || isLoadingSummary"
               @click="jumpToToday"
             >
               Hôm nay
-            </UiButton>
-            <UiButton
-              variant="outline"
-              size="icon"
+            </button>
+            <button
+              type="button"
+              class="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/14 bg-white/[0.06] text-white/80 transition hover:text-white disabled:opacity-45"
               aria-label="Tải lại dữ liệu dinh dưỡng"
               :disabled="isLoadingSummary"
               @click="loadSummary"
@@ -674,279 +670,298 @@ onBeforeUnmount(() => {
                 :class="['h-4 w-4', isLoadingSummary ? 'animate-spin' : '']"
                 aria-hidden="true"
               />
-            </UiButton>
+            </button>
           </div>
         </div>
-      </UiCard>
+      </section>
 
-      <UiAlert v-if="summaryError" variant="destructive" title="Không thể tải hoặc cập nhật">
+      <div
+        v-if="summaryError"
+        role="alert"
+        class="rounded-2xl border border-rose-400/35 bg-rose-500/14 px-4 py-3 text-xs font-semibold text-rose-200"
+      >
         {{ summaryError }}
-      </UiAlert>
+      </div>
 
-      <UiAlert v-if="feedbackMessage" variant="success">
+      <div
+        v-if="feedbackMessage"
+        role="status"
+        class="rounded-2xl border border-[#c8f135]/35 bg-[#c8f135]/12 px-4 py-3 text-xs font-semibold text-[#d7fa5a]"
+      >
         {{ feedbackMessage }}
-      </UiAlert>
+      </div>
 
       <!-- Loading state -->
-      <UiCard v-if="isLoadingSummary && !summary">
-        <div class="flex items-center justify-center gap-2 py-8 text-sm text-slate-600">
-          <Loader2 class="h-5 w-5 animate-spin text-emerald-600" aria-hidden="true" />
-          <span>Đang tải định mức và nhật ký dinh dưỡng...</span>
-        </div>
-      </UiCard>
+      <div
+        v-if="isLoadingSummary && !summary"
+        class="flex items-center justify-center gap-2 rounded-[1.75rem] border border-white/8 bg-[#14181e] py-10 text-xs text-white/55"
+      >
+        <Loader2 class="h-5 w-5 animate-spin text-[#c8f135]" aria-hidden="true" />
+        <span>Đang tải định mức và nhật ký dinh dưỡng...</span>
+      </div>
 
       <template v-else-if="summary">
         <!-- Profile incomplete alert -->
-        <UiAlert
+        <div
           v-if="!summary.isProfileComplete"
-          variant="warning"
-          title="Chưa đủ thông tin thể trạng"
+          role="note"
+          class="space-y-3 rounded-[1.6rem] border border-amber-400/35 bg-amber-400/12 p-4 text-xs text-amber-100"
         >
-          <p>
+          <p class="font-bold text-amber-200">Chưa đủ thông tin thể trạng</p>
+          <p class="leading-relaxed">
             {{
               summary.promptMessageVi ??
               'Vui lòng cập nhật chiều cao và cân nặng trong hồ sơ cá nhân để hệ thống tự động tính mục tiêu dinh dưỡng hằng ngày.'
             }}
           </p>
-          <div class="mt-3">
-            <UiButton as-child size="sm">
-              <RouterLink to="/member/profile">Cập nhật hồ sơ thể trạng</RouterLink>
-            </UiButton>
-          </div>
-        </UiAlert>
+          <RouterLink
+            to="/member/account"
+            class="inline-flex min-h-11 items-center justify-center rounded-full bg-[#c8f135] px-5 text-xs font-extrabold text-[#0b0e11]"
+          >
+            Cập nhật hồ sơ thể trạng
+          </RouterLink>
+        </div>
 
         <!-- Target card: Day-type toggle + Snapshot metadata -->
-        <UiCard v-if="target">
-          <template #header>
+        <section
+          v-if="target"
+          class="space-y-4 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-4"
+        >
+          <div class="space-y-2 border-b border-white/8 pb-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 class="text-base font-bold text-slate-900">
-                  Mục tiêu ngày {{ formatIsoDateVi(target.targetDate) }}
-                </h2>
-                <p class="mt-0.5 text-xs text-slate-500">
-                  Mục tiêu bản chụp: {{ target.goalSnapshotLabel }} · PAL {{ target.pal }} ·
-                  Phiên bản {{ target.formulaVersion }}
-                </p>
-              </div>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <UiBadge :variant="target.isTrainingDay ? 'success' : 'secondary'">
-                  {{ target.isTrainingDay ? 'Ngày tập' : 'Ngày nghỉ' }}
-                </UiBadge>
-                <UiBadge v-if="!summary.isToday" variant="outline">
-                  <Lock class="mr-1 h-3 w-3" aria-hidden="true" />
-                  Bất biến (BR-23)
-                </UiBadge>
-                <UiBadge v-if="target.bmiAdjustedClampApplied" variant="warning">
-                  Hiệu chỉnh BMI ≥ 30
-                </UiBadge>
-              </div>
-            </div>
-          </template>
-
-          <div class="space-y-4">
-            <!-- Day Type Toggle -->
-            <div class="space-y-2">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-sm font-semibold text-slate-800">Loại ngày luyện tập</span>
-                <span v-if="!summary.isToday" class="text-xs text-slate-500">
-                  Chỉ chỉnh được cho hôm nay
-                </span>
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  :disabled="!summary.isToday || isUpdatingDayType"
-                  :class="[
-                    'flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60',
-                    target.isTrainingDay
-                      ? 'border-emerald-600 bg-emerald-600 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
-                  ]"
-                  @click="handleToggleDayType(true)"
-                >
-                  <Flame class="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Ngày tập (+500 ml)</span>
-                </button>
-                <button
-                  type="button"
-                  :disabled="!summary.isToday || isUpdatingDayType"
-                  :class="[
-                    'flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60',
-                    !target.isTrainingDay
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
-                  ]"
-                  @click="handleToggleDayType(false)"
-                >
-                  <Droplets class="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>Ngày nghỉ</span>
-                </button>
-              </div>
-              <p v-if="!summary.isToday" class="text-xs text-slate-500">
-                Bản chụp mục tiêu của các ngày trước là bất biến theo quy định BR-23 và không bị ghi đè khi bạn đổi mục tiêu hồ sơ.
-              </p>
-            </div>
-
-            <!-- BR-06 Under-18 safeguard: hide Calo/Macro bars and show clear medical guidance -->
-            <UiAlert
-              v-if="isUnder18"
-              variant="warning"
-              title="Bảo vệ hội viên dưới 18 tuổi (BR-06)"
-            >
-              <template #icon>
-                <ShieldAlert class="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
-              </template>
-              <p>{{ target.guidanceVi }}</p>
-            </UiAlert>
-
-            <!-- Adult missing DOB/Gender warning -->
-            <UiAlert
-              v-else-if="!hasMacroTargets"
-              variant="info"
-              title="Cần bổ sung ngày sinh hoặc giới tính"
-            >
-              <p>{{ target.guidanceVi }}</p>
-              <div class="mt-3">
-                <UiButton as-child size="sm" variant="outline">
-                  <RouterLink to="/member/profile">Mở hồ sơ cá nhân</RouterLink>
-                </UiButton>
-              </div>
-            </UiAlert>
-
-            <!-- Macro Progress Bars (Adult with valid target only!) -->
-            <div v-if="hasMacroTargets" class="space-y-3">
-              <div
-                v-for="item in macroCards"
-                :key="item.key"
-                class="space-y-1.5 rounded-xl border border-slate-100 bg-slate-50/70 p-3"
-              >
-                <div class="flex items-center justify-between gap-2 text-sm">
-                  <span class="font-semibold text-slate-800">{{ item.label }}</span>
-                  <span class="font-medium text-slate-700">
-                    {{ formatDecimal(item.actual) }} / {{ formatInt(item.target) }} {{ item.unit }}
-                    <span class="ml-1 text-xs font-semibold text-slate-500">
-                      ({{ formatDecimal(item.percent) }}%)
-                    </span>
-                  </span>
-                </div>
-                <div
-                  class="h-2.5 w-full overflow-hidden rounded-full bg-slate-200"
-                  role="progressbar"
-                  :aria-label="item.label"
-                  :aria-valuenow="Math.round(item.percent)"
-                  aria-valuemin="0"
-                  aria-valuemax="100"
-                >
-                  <div
-                    :class="[
-                      'h-full rounded-full transition-all duration-300',
-                      getProgressBarColor(item.percent, item.barBase),
-                    ]"
-                    :style="{ width: getProgressBarWidth(item.percent) }"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <!-- Water target (shown for ALL users including under-18) -->
-            <div class="rounded-xl border border-sky-200 bg-sky-50/70 p-3.5">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2 text-sm font-semibold text-sky-900">
-                  <Droplets class="h-4 w-4 text-sky-600" aria-hidden="true" />
-                  <span>Nước uống khuyến nghị</span>
-                </div>
-                <span class="text-base font-bold text-sky-900">
-                  {{ formatInt(target.waterMl) }} ml
-                </span>
-              </div>
-              <p class="mt-1 text-xs leading-relaxed text-sky-800">
-                {{
+              <h2 class="text-base font-extrabold text-white">
+                Mục tiêu ngày {{ formatIsoDateVi(target.targetDate) }}
+              </h2>
+              <span
+                class="rounded-full border px-2.5 py-0.5 text-[10px] font-bold"
+                :class="
                   target.isTrainingDay
-                    ? 'Bao gồm lượng nước nền (EFSA 2010) và +500 ml bù nước ngày tập (ACSM 2007).'
-                    : 'Áp dụng mức nước nền hằng ngày theo EFSA (2010).'
-                }}
-              </p>
+                    ? 'border-[#c8f135]/40 bg-[#c8f135]/14 text-[#c8f135]'
+                    : 'border-white/14 bg-white/[0.06] text-white/75'
+                "
+              >
+                {{ target.isTrainingDay ? 'Ngày tập' : 'Ngày nghỉ' }}
+              </span>
             </div>
+            <p class="text-[11px] text-white/50">
+              {{ target.goalSnapshotLabel }} · PAL {{ target.pal }} · {{ target.formulaVersion }}
+            </p>
+            <div class="flex flex-wrap gap-1.5">
+              <span
+                v-if="!summary.isToday"
+                class="inline-flex items-center gap-1 rounded-full border border-white/14 bg-white/[0.06] px-2.5 py-0.5 text-[10px] font-bold text-white/70"
+              >
+                <Lock class="h-3 w-3" aria-hidden="true" />
+                <span>Bất biến (BR-23)</span>
+              </span>
+              <span
+                v-if="target.bmiAdjustedClampApplied"
+                class="rounded-full border border-amber-400/35 bg-amber-400/14 px-2.5 py-0.5 text-[10px] font-bold text-amber-200"
+              >
+                Hiệu chỉnh BMI ≥ 30
+              </span>
+            </div>
+          </div>
 
-            <!-- Adult guidance note -->
-            <div
-              v-if="hasMacroTargets"
-              class="flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs leading-relaxed text-slate-600"
+          <!-- Day Type Toggle -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-white/75">Loại ngày luyện tập</span>
+              <span v-if="!summary.isToday" class="text-[11px] text-white/45">
+                Chỉ chỉnh được hôm nay
+              </span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                :disabled="!summary.isToday || isUpdatingDayType"
+                class="flex min-h-12 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-2 text-xs font-extrabold whitespace-nowrap transition disabled:cursor-not-allowed disabled:opacity-55"
+                :class="
+                  target.isTrainingDay
+                    ? 'border-[#c8f135] bg-[#c8f135] text-[#0b0e11]'
+                    : 'border-white/14 bg-white/[0.05] text-white/75 hover:text-white'
+                "
+                @click="handleToggleDayType(true)"
+              >
+                <Flame class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Ngày tập (+500ml)</span>
+              </button>
+              <button
+                type="button"
+                :disabled="!summary.isToday || isUpdatingDayType"
+                class="flex min-h-12 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-extrabold transition disabled:cursor-not-allowed disabled:opacity-55"
+                :class="
+                  !target.isTrainingDay
+                    ? 'border-white bg-white text-[#0b0e11]'
+                    : 'border-white/14 bg-white/[0.05] text-white/75 hover:text-white'
+                "
+                @click="handleToggleDayType(false)"
+              >
+                <Droplets class="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Ngày nghỉ</span>
+              </button>
+            </div>
+            <p v-if="!summary.isToday" class="text-[11px] text-white/45">
+              Bản chụp mục tiêu của các ngày trước là bất biến theo quy định BR-23.
+            </p>
+          </div>
+
+          <!-- BR-06 Under-18 safeguard -->
+          <div
+            v-if="isUnder18"
+            role="note"
+            class="flex items-start gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-400/12 p-3.5 text-xs leading-relaxed text-amber-100"
+          >
+            <ShieldAlert class="mt-0.5 h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+            <div>
+              <p class="font-bold text-amber-200">Bảo vệ hội viên dưới 18 tuổi (BR-06)</p>
+              <p class="mt-0.5">{{ target.guidanceVi }}</p>
+            </div>
+          </div>
+
+          <!-- Adult missing DOB/Gender warning -->
+          <div
+            v-else-if="!hasMacroTargets"
+            role="note"
+            class="space-y-2.5 rounded-2xl border border-[#2bc4ff]/30 bg-[#2bc4ff]/10 p-3.5 text-xs text-[#d4f1ff]"
+          >
+            <p class="font-bold text-white">Cần bổ sung ngày sinh hoặc giới tính</p>
+            <p>{{ target.guidanceVi }}</p>
+            <RouterLink
+              to="/member/account"
+              class="inline-flex min-h-10 items-center justify-center rounded-full border border-[#2bc4ff]/40 bg-black/25 px-4 text-xs font-extrabold text-[#7bd9ff]"
             >
-              <Info class="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
-              <p>{{ target.guidanceVi }}</p>
-            </div>
+              Mở hồ sơ cá nhân
+            </RouterLink>
+          </div>
 
-            <!-- WHO 2020 Weekly activity note -->
-            <div class="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs leading-relaxed text-emerald-900">
-              <span class="font-semibold">Khung vận động WHO (2020):</span>
-              {{ target.weeklyActivityNoteVi }}
+          <!-- Macro Progress Bars (Adult with valid target only) -->
+          <div v-if="hasMacroTargets" class="space-y-2.5">
+            <div
+              v-for="item in macroCards"
+              :key="item.key"
+              class="space-y-2 rounded-2xl border border-white/8 bg-[#0f1318] p-3.5"
+            >
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="font-bold text-white">{{ item.label }}</span>
+                <span class="font-semibold text-white/75 tabular-nums">
+                  {{ formatDecimal(item.actual) }} / {{ formatInt(item.target) }} {{ item.unit }}
+                  <span class="ml-1 text-white/45">({{ formatDecimal(item.percent) }}%)</span>
+                </span>
+              </div>
+              <div
+                class="h-2 w-full overflow-hidden rounded-full bg-white/[0.1]"
+                role="progressbar"
+                :aria-label="item.label"
+                :aria-valuenow="Math.round(item.percent)"
+                aria-valuemin="0"
+                aria-valuemax="100"
+              >
+                <div
+                  :class="[
+                    'h-full rounded-full transition-all duration-300',
+                    getProgressBarColor(item.percent, item.barBase),
+                  ]"
+                  :style="{ width: getProgressBarWidth(item.percent) }"
+                />
+              </div>
             </div>
+          </div>
+
+          <!-- Water target (shown for ALL users including under-18) -->
+          <div class="rounded-2xl border border-[#2bc4ff]/30 bg-[#2bc4ff]/10 p-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-xs font-bold text-[#9de3ff]">
+                <Droplets class="h-4 w-4 text-[#2bc4ff]" aria-hidden="true" />
+                <span>Nước uống khuyến nghị</span>
+              </div>
+              <span class="text-base font-black text-white tabular-nums">
+                {{ formatInt(target.waterMl) }} ml
+              </span>
+            </div>
+            <p class="mt-1 text-[11px] leading-relaxed text-[#cceeff]/85">
+              {{
+                target.isTrainingDay
+                  ? 'Bao gồm nước nền (EFSA 2010) và +500 ml bù nước ngày tập (ACSM 2007).'
+                  : 'Áp dụng mức nước nền hằng ngày theo EFSA (2010).'
+              }}
+            </p>
+          </div>
+
+          <div
+            v-if="hasMacroTargets"
+            class="flex items-start gap-2 rounded-2xl border border-white/8 bg-white/[0.03] p-3 text-[11px] leading-relaxed text-white/65"
+          >
+            <Info class="mt-0.5 h-4 w-4 shrink-0 text-[#c8f135]" aria-hidden="true" />
+            <p>{{ target.guidanceVi }}</p>
+          </div>
+
+          <div class="rounded-2xl border border-[#c8f135]/28 bg-[#c8f135]/[0.08] p-3 text-[11px] leading-relaxed text-[#e3ff73]">
+            <span class="font-bold">Khung vận động WHO (2020):</span>
+            {{ target.weeklyActivityNoteVi }}
           </div>
 
           <!-- Expandable 9 Scientific Sources (TBD-06) -->
-          <template #footer>
-            <div class="space-y-3">
-              <button
-                type="button"
-                class="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-lg text-left text-sm font-semibold text-slate-800 hover:text-emerald-700"
-                :aria-expanded="sourcesExpanded"
-                @click="sourcesExpanded = !sourcesExpanded"
-              >
-                <span class="flex items-center gap-2">
-                  <BookOpen class="h-4 w-4 text-emerald-600" aria-hidden="true" />
-                  <span>9 nguồn chuẩn khoa học (TBD-06)</span>
-                </span>
-                <ChevronUp v-if="sourcesExpanded" class="h-4 w-4 shrink-0" aria-hidden="true" />
-                <ChevronDown v-else class="h-4 w-4 shrink-0" aria-hidden="true" />
-              </button>
+          <div class="border-t border-white/8 pt-3">
+            <button
+              type="button"
+              class="flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 text-left text-xs font-extrabold text-white/85 transition hover:text-[#c8f135]"
+              :aria-expanded="sourcesExpanded"
+              @click="sourcesExpanded = !sourcesExpanded"
+            >
+              <span class="flex items-center gap-2">
+                <BookOpen class="h-4 w-4 text-[#c8f135]" aria-hidden="true" />
+                <span>9 nguồn chuẩn khoa học (TBD-06)</span>
+              </span>
+              <ChevronUp v-if="sourcesExpanded" class="h-4 w-4 shrink-0" aria-hidden="true" />
+              <ChevronDown v-else class="h-4 w-4 shrink-0" aria-hidden="true" />
+            </button>
 
-              <ol v-if="sourcesExpanded" class="space-y-2 pt-1">
-                <li
-                  v-for="source in target.sources"
-                  :key="source.code"
-                  class="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs"
-                >
-                  <p class="font-semibold text-slate-900">
-                    {{ source.order }}. {{ source.title }}
-                  </p>
-                  <p class="mt-0.5 leading-relaxed text-slate-600">{{ source.reference }}</p>
-                  <p class="mt-1 font-mono text-[10px] text-slate-400">{{ source.code }}</p>
-                </li>
-              </ol>
-            </div>
-          </template>
-        </UiCard>
+            <ol v-if="sourcesExpanded" class="mt-2.5 space-y-2">
+              <li
+                v-for="source in target.sources"
+                :key="source.code"
+                class="rounded-2xl border border-white/8 bg-[#0f1318] px-3 py-2.5 text-xs"
+              >
+                <p class="font-bold text-white">
+                  {{ source.order }}. {{ source.title }}
+                </p>
+                <p class="mt-0.5 leading-relaxed text-white/60">{{ source.reference }}</p>
+                <p class="mt-1 font-mono text-[10px] text-white/40">{{ source.code }}</p>
+              </li>
+            </ol>
+          </div>
+        </section>
 
         <!-- Intake Logger Form -->
-        <UiCard>
-          <template #header>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 class="flex items-center gap-2 text-base font-bold text-slate-900">
-                <Plus class="h-4 w-4 text-emerald-600" aria-hidden="true" />
-                <span>Ghi nhận bữa ăn</span>
-              </h2>
-              <UiBadge v-if="isSnackMeal" variant="warning">
-                Chỉ hiển thị món phụ sẵn có (BR-23)
-              </UiBadge>
-            </div>
-          </template>
+        <section class="space-y-4 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="flex items-center gap-2 text-base font-extrabold text-white">
+              <Plus class="h-4 w-4 text-[#c8f135]" aria-hidden="true" />
+              <span>Ghi nhận bữa ăn</span>
+            </h2>
+            <span
+              v-if="isSnackMeal"
+              class="rounded-full border border-amber-400/35 bg-amber-400/14 px-2.5 py-0.5 text-[10px] font-bold text-amber-200"
+            >
+              Chỉ món phụ sẵn có (BR-23)
+            </span>
+          </div>
 
-          <form class="space-y-4" @submit.prevent="handleLogIntake">
-            <!-- Meal Type Selector -->
+          <form class="space-y-3.5" @submit.prevent="handleLogIntake">
             <div class="space-y-1.5">
-              <span class="text-sm font-semibold text-slate-800">Loại bữa ăn</span>
+              <span class="block text-xs font-bold text-white/75">Loại bữa ăn</span>
               <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <button
                   v-for="opt in MEAL_TYPE_OPTIONS"
                   :key="opt.value"
                   type="button"
-                  :class="[
-                    'min-h-11 cursor-pointer rounded-xl border px-3 py-2 text-sm font-semibold transition-colors',
+                  class="min-h-11 cursor-pointer rounded-full border px-3 text-xs font-extrabold transition"
+                  :class="
                     mealType === opt.value
-                      ? 'border-emerald-600 bg-emerald-600 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
-                  ]"
+                      ? 'border-[#c8f135] bg-[#c8f135] text-[#0b0e11]'
+                      : 'border-white/12 bg-white/[0.04] text-white/75 hover:text-white'
+                  "
                   @click="mealType = opt.value"
                 >
                   {{ opt.label }}
@@ -954,48 +969,51 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <!-- Food search -->
             <div class="space-y-1.5">
               <label
                 for="food-search"
-                class="flex items-center gap-1.5 text-sm font-semibold text-slate-800"
+                class="flex items-center gap-1.5 text-xs font-bold text-white/75"
               >
-                <Search class="h-4 w-4 text-slate-500" aria-hidden="true" />
+                <Search class="h-3.5 w-3.5 text-white/50" aria-hidden="true" />
                 <span>Tìm món ăn</span>
               </label>
-              <UiInput
+              <input
                 id="food-search"
                 v-model="foodSearch"
                 type="search"
                 :placeholder="
                   isSnackMeal
-                    ? 'Tìm trong danh sách món phụ (ví dụ: sữa chua, chuối...)'
-                    : 'Tìm theo tên món ăn (ví dụ: phở, cơm gà, trứng...)'
+                    ? 'Tìm món phụ (VD: sữa chua, chuối...)'
+                    : 'Tìm theo tên món (VD: phở, cơm gà...)'
                 "
+                class="flex min-h-12 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-4 text-base text-white placeholder:text-white/35 focus:border-[#c8f135] focus:outline-none"
               />
             </div>
 
-            <UiAlert v-if="foodLoadError" variant="destructive">
+            <div
+              v-if="foodLoadError"
+              role="alert"
+              class="rounded-2xl border border-rose-400/35 bg-rose-500/14 px-3.5 py-2.5 text-xs text-rose-200"
+            >
               {{ foodLoadError }}
-            </UiAlert>
+            </div>
 
-            <!-- Food Select -->
             <div class="space-y-1.5">
-              <label for="food-select" class="text-sm font-semibold text-slate-800">
+              <label for="food-select" class="block text-xs font-bold text-white/75">
                 Chọn thực phẩm
               </label>
               <div
                 v-if="isLoadingFoods"
-                class="flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm text-slate-500"
+                class="flex min-h-12 items-center gap-2 rounded-2xl border border-white/10 bg-[#0f1318] px-3.5 text-xs text-white/55"
               >
-                <Loader2 class="h-4 w-4 animate-spin text-emerald-600" aria-hidden="true" />
+                <Loader2 class="h-4 w-4 animate-spin text-[#c8f135]" aria-hidden="true" />
                 <span>Đang tải danh sách thực phẩm...</span>
               </div>
               <select
                 v-else
                 id="food-select"
                 v-model="selectedFoodId"
-                class="h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+                class="flex min-h-12 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-4 text-base font-semibold text-white focus:border-[#c8f135] focus:outline-none disabled:opacity-50"
                 :disabled="foodOptions.length === 0"
               >
                 <option v-if="foodOptions.length === 0" value="">
@@ -1015,12 +1033,11 @@ onBeforeUnmount(() => {
               </select>
             </div>
 
-            <!-- Servings -->
             <div class="space-y-1.5">
-              <label for="food-servings" class="text-sm font-semibold text-slate-800">
+              <label for="food-servings" class="block text-xs font-bold text-white/75">
                 Số khẩu phần (tối đa 20)
               </label>
-              <UiInput
+              <input
                 id="food-servings"
                 v-model="servingsInput"
                 type="number"
@@ -1029,13 +1046,13 @@ onBeforeUnmount(() => {
                 max="20"
                 step="0.5"
                 placeholder="1"
+                class="flex min-h-12 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-4 text-base font-bold text-white tabular-nums focus:border-[#c8f135] focus:outline-none"
               />
             </div>
 
-            <!-- Estimated Macro Preview -->
             <div
               v-if="estimatedPreview && selectedFood"
-              class="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700"
+              class="flex items-center gap-3 rounded-2xl border border-white/10 bg-[#0f1318] p-3 text-xs"
             >
               <img
                 v-if="resolveFoodImageUrl(selectedFood.code, selectedFood.imageUrl)"
@@ -1043,102 +1060,108 @@ onBeforeUnmount(() => {
                 :alt="selectedFood.name"
                 loading="lazy"
                 decoding="async"
-                class="h-12 w-12 shrink-0 rounded-xl border border-slate-200 object-cover"
+                class="h-12 w-12 shrink-0 rounded-xl border border-white/10 object-cover"
               />
               <div class="min-w-0">
-                <p class="font-semibold text-slate-900">
-                  Ước tính cho {{ servingsInput }} × {{ selectedFood.servingUnit }}:
+                <p class="font-bold text-[#c8f135] tabular-nums">
+                  {{ servingsInput }} × {{ selectedFood.servingUnit }} ≈
                   {{ formatDecimal(estimatedPreview.kcal) }} kcal
                 </p>
-                <p class="mt-0.5 text-slate-600">
-                  Đạm: {{ formatDecimal(estimatedPreview.proteinG) }} g ·
-                  Tinh bột: {{ formatDecimal(estimatedPreview.carbG) }} g ·
-                  Béo: {{ formatDecimal(estimatedPreview.fatG) }} g
-                  <span class="ml-1 text-slate-400">(máy chủ sẽ tính toán chính thức)</span>
+                <p class="mt-0.5 text-white/60 tabular-nums">
+                  Đạm {{ formatDecimal(estimatedPreview.proteinG) }}g · Carb
+                  {{ formatDecimal(estimatedPreview.carbG) }}g · Béo
+                  {{ formatDecimal(estimatedPreview.fatG) }}g
                 </p>
               </div>
             </div>
 
-            <UiAlert v-if="intakeError" variant="destructive">
+            <div
+              v-if="intakeError"
+              role="alert"
+              class="rounded-2xl border border-rose-400/35 bg-rose-500/14 px-3.5 py-2.5 text-xs text-rose-200"
+            >
               {{ intakeError }}
-            </UiAlert>
+            </div>
 
-            <UiButton
+            <button
               type="submit"
-              size="mobile"
-              class="w-full"
+              class="flex min-h-13 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#c8f135] text-sm font-extrabold text-[#0b0e11] transition hover:bg-[#d5f94e] disabled:cursor-not-allowed disabled:opacity-50"
               :disabled="isLoggingIntake || isLoadingFoods || !selectedFoodId"
             >
               <Loader2 v-if="isLoggingIntake" class="h-4 w-4 animate-spin" aria-hidden="true" />
               <Plus v-else class="h-4 w-4" aria-hidden="true" />
               <span>{{ isLoggingIntake ? 'Đang lưu...' : 'Thêm vào nhật ký' }}</span>
-            </UiButton>
+            </button>
           </form>
-        </UiCard>
+        </section>
 
         <!-- Daily Intake Log List -->
-        <UiCard>
-          <template #header>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h2 class="text-base font-bold text-slate-900">
-                Nhật ký bữa ăn ({{ summary.intakeLogs.length }} món)
-              </h2>
-              <span class="text-xs font-semibold text-emerald-700">
-                Tổng: {{ formatDecimal(summary.totals.totalKcal) }} kcal
-              </span>
-            </div>
-            <p class="mt-1 text-xs text-slate-500">
-              Đạm {{ formatDecimal(summary.totals.totalProteinG) }} g ·
-              Tinh bột {{ formatDecimal(summary.totals.totalCarbG) }} g ·
-              Béo {{ formatDecimal(summary.totals.totalFatG) }} g
-            </p>
-          </template>
+        <section class="space-y-3 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="text-base font-extrabold text-white">
+              Nhật ký bữa ăn ({{ summary.intakeLogs.length }} món)
+            </h2>
+            <span class="text-xs font-extrabold text-[#c8f135] tabular-nums">
+              {{ formatDecimal(summary.totals.totalKcal) }} kcal
+            </span>
+          </div>
+          <p class="text-[11px] text-white/55 tabular-nums">
+            Đạm {{ formatDecimal(summary.totals.totalProteinG) }}g · Tinh bột
+            {{ formatDecimal(summary.totals.totalCarbG) }}g · Béo
+            {{ formatDecimal(summary.totals.totalFatG) }}g
+          </p>
 
           <div
             v-if="summary.intakeLogs.length === 0"
-            class="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center text-sm text-slate-500"
+            class="rounded-2xl border border-dashed border-white/12 py-8 text-center text-xs text-white/55"
           >
-            Chưa có bữa ăn nào được ghi nhận cho ngày {{ formatIsoDateVi(summary.date) }}.
+            Chưa có bữa ăn nào cho ngày {{ formatIsoDateVi(summary.date) }}.
           </div>
 
-          <ul v-else class="divide-y divide-slate-100">
+          <ul v-else class="space-y-2">
             <li
               v-for="log in summary.intakeLogs"
               :key="log.id"
-              class="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
+              class="flex items-start justify-between gap-2.5 rounded-2xl border border-white/8 bg-white/[0.03] p-3"
             >
-              <div class="flex min-w-0 flex-1 items-start gap-3">
+              <div class="flex min-w-0 flex-1 items-start gap-2.5">
                 <img
                   v-if="resolveFoodImageUrl(log.foodCode, log.foodImageUrl)"
                   :src="resolveFoodImageUrl(log.foodCode, log.foodImageUrl)!"
                   :alt="log.foodName"
                   loading="lazy"
                   decoding="async"
-                  class="h-12 w-12 shrink-0 rounded-xl border border-slate-200 object-cover"
+                  class="h-12 w-12 shrink-0 rounded-xl border border-white/10 object-cover"
                 />
                 <div class="min-w-0 flex-1 space-y-1">
                   <div class="flex flex-wrap items-center gap-1.5">
-                    <UiBadge :variant="log.mealType === 'Snack' ? 'warning' : 'secondary'">
+                    <span
+                      class="rounded-full border px-2 py-0.5 text-[10px] font-bold"
+                      :class="
+                        log.mealType === 'Snack'
+                          ? 'border-amber-400/35 bg-amber-400/14 text-amber-200'
+                          : 'border-white/12 bg-white/[0.06] text-white/75'
+                      "
+                    >
                       {{ log.mealTypeLabel }}
-                    </UiBadge>
-                    <span class="truncate text-sm font-semibold text-slate-900">
+                    </span>
+                    <span class="truncate text-sm font-bold text-white">
                       {{ log.foodName }}
                     </span>
                   </div>
-                  <p class="text-xs text-slate-600">
+                  <p class="text-[11px] text-white/60 tabular-nums">
                     {{ formatDecimal(log.servings) }} × {{ log.servingUnit }} ·
-                    <span class="font-semibold text-slate-800">{{ formatDecimal(log.kcal) }} kcal</span>
-                    · Đạm {{ formatDecimal(log.proteinG) }}g · Carb {{ formatDecimal(log.carbG) }}g · Béo {{ formatDecimal(log.fatG) }}g
+                    <strong class="text-[#c8f135]">{{ formatDecimal(log.kcal) }} kcal</strong>
                   </p>
-                  <p class="text-[11px] text-slate-400">
-                    Ghi lúc {{ formatTimeVi(log.loggedAt) }}
+                  <p class="text-[10px] text-white/45 tabular-nums">
+                    P {{ formatDecimal(log.proteinG) }}g · C {{ formatDecimal(log.carbG) }}g · F
+                    {{ formatDecimal(log.fatG) }}g · {{ formatTimeVi(log.loggedAt) }}
                   </p>
                 </div>
               </div>
-              <UiButton
-                variant="ghost"
-                size="icon"
-                class="shrink-0 text-red-600 hover:bg-red-50 hover:text-red-700"
+              <button
+                type="button"
+                class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-rose-400/25 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-45"
                 :aria-label="`Xóa món ${log.foodName}`"
                 :disabled="deletingLogId === log.id"
                 @click="handleDeleteLog(log.id, log.foodName)"
@@ -1149,390 +1172,405 @@ onBeforeUnmount(() => {
                   aria-hidden="true"
                 />
                 <Trash2 v-else class="h-4 w-4" aria-hidden="true" />
-              </UiButton>
+              </button>
             </li>
           </ul>
-        </UiCard>
+        </section>
       </template>
     </div>
 
-    <!-- TAB 2: LỘ TRÌNH AI (BR-01, BR-02, BR-05, BR-06, BR-37, TBD-04) -->
+    <!-- TAB 2: LỘ TRÌNH AI -->
     <div v-else-if="activeTab === 'ai-roadmap'" class="space-y-4">
       <!-- Permanent fixed compliance banner (BR-37) -->
       <div
-        class="space-y-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+        class="space-y-2.5 rounded-[1.6rem] border border-amber-400/35 bg-amber-400/12 p-4 text-xs text-amber-100"
         role="note"
         aria-label="Thông báo tuân thủ AI và miễn trừ trách nhiệm y khoa"
       >
         <div class="flex flex-wrap items-center gap-2">
-          <UiBadge variant="warning">
-            <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />
+          <span class="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-400/18 px-2.5 py-0.5 text-[10px] font-bold text-amber-200">
+            <Sparkles class="h-3 w-3" aria-hidden="true" />
             <span>Nội dung tạo bởi AI</span>
-          </UiBadge>
-          <span class="text-xs font-bold uppercase tracking-wide text-amber-900">
-            Miễn trừ trách nhiệm y khoa
+          </span>
+          <span class="text-[10px] font-bold tracking-wide text-amber-200 uppercase">
+            Miễn trừ y khoa
           </span>
         </div>
-        <p class="text-xs leading-relaxed text-amber-900">
+        <p class="leading-relaxed text-amber-100/90">
           {{ roadmap?.aiDisclosureVi ?? AI_DISCLOSURE_VI }}
           {{ roadmap?.disclaimerVi ?? AI_MEDICAL_DISCLAIMER_VI }}
         </p>
-        <p class="text-xs leading-relaxed text-amber-900">
+        <p class="leading-relaxed text-amber-100/90">
           {{ roadmap?.escalationHintVi ?? AI_ESCALATION_HINT_VI }}
-          <strong>Lộ trình AI chỉ mang tính tham khảo và không ghi đè giáo án PT (BR-05).</strong>
+          <strong>Lộ trình AI chỉ tham khảo và không ghi đè giáo án PT (BR-05).</strong>
         </p>
-        <div class="pt-1">
-          <UiButton as-child variant="outline" size="sm" class="border-amber-400 bg-white text-amber-950 hover:bg-amber-100">
-            <RouterLink to="/member/chat">
-              <UserCheck class="h-4 w-4 text-amber-800" aria-hidden="true" />
-              <span>Chuyển sang PT / Hỗ trợ con người</span>
-            </RouterLink>
-          </UiButton>
-        </div>
+        <RouterLink
+          to="/member/chat"
+          class="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-amber-300/40 bg-black/25 px-4 text-xs font-extrabold text-amber-200 hover:bg-black/40"
+        >
+          <UserCheck class="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Chuyển sang PT / Hỗ trợ con người</span>
+        </RouterLink>
       </div>
 
       <!-- Generator Controls -->
-      <UiCard>
-        <template #header>
+      <section class="space-y-4 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-4">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 class="text-base font-extrabold text-white">Tạo lộ trình AI</h2>
+            <p class="mt-0.5 text-[11px] text-white/55">
+              Tự loại trừ chấn thương &amp; máy bảo trì · 0% PII.
+            </p>
+          </div>
+          <span
+            v-if="roadmapQuota"
+            class="rounded-full border px-2.5 py-0.5 text-[10px] font-bold tabular-nums"
+            :class="
+              roadmapQuota.remainingToday > 0
+                ? 'border-[#c8f135]/35 bg-[#c8f135]/14 text-[#c8f135]'
+                : 'border-rose-400/35 bg-rose-500/16 text-rose-200'
+            "
+          >
+            Còn {{ roadmapQuota.remainingToday }}/{{ roadmapQuota.dailyLimit }} lượt
+          </span>
+        </div>
+
+        <div class="space-y-2">
+          <span class="block text-xs font-bold text-white/75">Số buổi tập mỗi tuần</span>
+          <div class="grid grid-cols-3 gap-2">
+            <button
+              v-for="days in ROADMAP_DAYS_OPTIONS"
+              :key="days"
+              type="button"
+              :disabled="isGeneratingRoadmap"
+              class="min-h-12 cursor-pointer rounded-full border px-3 text-xs font-extrabold transition disabled:opacity-50"
+              :class="
+                selectedDaysPerWeek === days
+                  ? 'border-[#c8f135] bg-[#c8f135] text-[#0b0e11]'
+                  : 'border-white/12 bg-white/[0.04] text-white/75 hover:text-white'
+              "
+              @click="selectedDaysPerWeek = days"
+            >
+              {{ days }} ngày/tuần
+            </button>
+          </div>
+        </div>
+
+        <div class="flex gap-2">
+          <button
+            type="button"
+            class="flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-full bg-[#c8f135] px-4 text-sm font-extrabold text-[#0b0e11] transition hover:bg-[#d5f94e] disabled:cursor-not-allowed disabled:opacity-50"
+            :disabled="
+              isGeneratingRoadmap ||
+              isLoadingRoadmap ||
+              (roadmapQuota !== null && roadmapQuota.remainingToday <= 0)
+            "
+            @click="handleGenerateRoadmap"
+          >
+            <Loader2 v-if="isGeneratingRoadmap" class="h-4 w-4 animate-spin" aria-hidden="true" />
+            <Sparkles v-else class="h-4 w-4" aria-hidden="true" />
+            <span>{{ isGeneratingRoadmap ? 'Đang tạo...' : 'Tạo lộ trình AI' }}</span>
+          </button>
+          <button
+            type="button"
+            class="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/14 bg-white/[0.05] text-white/80 hover:text-white disabled:opacity-50"
+            aria-label="Tải lại lộ trình AI"
+            :disabled="isLoadingRoadmap || isGeneratingRoadmap"
+            @click="loadRoadmapData"
+          >
+            <RefreshCw :class="['h-4 w-4', isLoadingRoadmap ? 'animate-spin' : '']" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div
+          v-if="roadmapQuota && roadmapQuota.remainingToday <= 0"
+          class="rounded-2xl border border-amber-400/35 bg-amber-400/12 px-3.5 py-2.5 text-xs text-amber-100"
+        >
+          Bạn đã dùng hết {{ roadmapQuota.dailyLimit }} lượt hôm nay (TBD-04). Bạn vẫn xem lại được lộ trình đã lưu bên dưới.
+        </div>
+      </section>
+
+      <div
+        v-if="roadmapError"
+        role="alert"
+        class="rounded-2xl border border-rose-400/35 bg-rose-500/14 px-4 py-3 text-xs text-rose-200"
+      >
+        {{ roadmapError }}
+      </div>
+
+      <div
+        v-if="roadmapFeedback"
+        role="status"
+        class="rounded-2xl border border-[#c8f135]/35 bg-[#c8f135]/12 px-4 py-3 text-xs text-[#d7fa5a]"
+      >
+        {{ roadmapFeedback }}
+      </div>
+
+      <div
+        v-if="isLoadingRoadmap && !roadmap"
+        class="flex items-center justify-center gap-2 rounded-[1.75rem] border border-white/8 bg-[#14181e] py-10 text-xs text-white/55"
+      >
+        <Loader2 class="h-5 w-5 animate-spin text-[#c8f135]" aria-hidden="true" />
+        <span>Đang tải lộ trình AI gần nhất...</span>
+      </div>
+
+      <section
+        v-else-if="!roadmap"
+        class="space-y-2 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-6 text-center"
+      >
+        <Route class="mx-auto h-8 w-8 text-white/35" aria-hidden="true" />
+        <p class="text-sm font-extrabold text-white">Chưa có lộ trình AI nào</p>
+        <p class="text-xs leading-relaxed text-white/55">
+          Chọn 3–5 ngày/tuần rồi nhấn <strong>Tạo lộ trình AI</strong> để nhận gợi ý tham khảo an toàn.
+        </p>
+      </section>
+
+      <template v-else>
+        <section class="space-y-3 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-4">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-base font-bold text-slate-900">Tạo lộ trình tập luyện &amp; dinh dưỡng AI</h2>
-              <p class="mt-0.5 text-xs text-slate-500">
-                Tự động loại trừ bài tập chấn thương &amp; máy bảo trì · Không gửi thông tin cá nhân (0% PII).
+              <h3 class="text-base font-extrabold text-white">
+                Lộ trình {{ roadmap.daysPerWeek }} buổi/tuần
+              </h3>
+              <p class="text-[11px] text-white/45 tabular-nums">
+                Tạo lúc {{ formatDateTimeVi(roadmap.createdAt) }}
               </p>
             </div>
-            <UiBadge v-if="roadmapQuota" :variant="roadmapQuota.remainingToday > 0 ? 'success' : 'destructive'">
-              Còn {{ roadmapQuota.remainingToday }}/{{ roadmapQuota.dailyLimit }} lượt hôm nay
-            </UiBadge>
-          </div>
-        </template>
-
-        <div class="space-y-4">
-          <div class="space-y-2">
-            <span class="text-sm font-semibold text-slate-800">Số buổi tập mỗi tuần</span>
-            <div class="grid grid-cols-3 gap-2">
-              <button
-                v-for="days in ROADMAP_DAYS_OPTIONS"
-                :key="days"
-                type="button"
-                :disabled="isGeneratingRoadmap"
-                :class="[
-                  'min-h-12 cursor-pointer rounded-xl border px-3 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60',
-                  selectedDaysPerWeek === days
-                    ? 'border-emerald-600 bg-emerald-600 text-white'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50',
-                ]"
-                @click="selectedDaysPerWeek = days"
-              >
-                {{ days }} ngày/tuần
-              </button>
-            </div>
-          </div>
-
-          <div class="flex flex-col gap-2 sm:flex-row">
-            <UiButton
-              size="mobile"
-              class="flex-1"
-              :disabled="
-                isGeneratingRoadmap ||
-                isLoadingRoadmap ||
-                (roadmapQuota !== null && roadmapQuota.remainingToday <= 0)
+            <span
+              class="rounded-full border px-2.5 py-0.5 text-[10px] font-bold"
+              :class="
+                roadmap.generatedSource === 'Gemini'
+                  ? 'border-[#c8f135]/35 bg-[#c8f135]/14 text-[#c8f135]'
+                  : 'border-white/14 bg-white/[0.06] text-white/75'
               "
-              @click="handleGenerateRoadmap"
             >
-              <Loader2 v-if="isGeneratingRoadmap" class="h-4 w-4 animate-spin" aria-hidden="true" />
-              <Sparkles v-else class="h-4 w-4" aria-hidden="true" />
-              <span>{{ isGeneratingRoadmap ? 'Đang tạo lộ trình an toàn...' : 'Tạo lộ trình AI' }}</span>
-            </UiButton>
-            <UiButton
-              variant="outline"
-              size="mobile"
-              :disabled="isLoadingRoadmap || isGeneratingRoadmap"
-              @click="loadRoadmapData"
-            >
-              <RefreshCw :class="['h-4 w-4', isLoadingRoadmap ? 'animate-spin' : '']" aria-hidden="true" />
-              <span>Tải lại</span>
-            </UiButton>
+              {{ roadmapSourceBadgeLabel }}
+            </span>
           </div>
 
-          <UiAlert v-if="roadmapQuota && roadmapQuota.remainingToday <= 0" variant="warning">
-            Bạn đã sử dụng hết {{ roadmapQuota.dailyLimit }} lượt tạo lộ trình AI hôm nay (TBD-04). Bạn vẫn có thể xem lại lộ trình đã lưu bên dưới hoặc quay lại vào ngày mai.
-          </UiAlert>
-        </div>
-      </UiCard>
+          <p class="text-xs leading-relaxed text-white/80">{{ roadmap.payload.summary }}</p>
 
-      <UiAlert v-if="roadmapError" variant="destructive" title="Lỗi lộ trình AI">
-        {{ roadmapError }}
-      </UiAlert>
-
-      <UiAlert v-if="roadmapFeedback" variant="success">
-        {{ roadmapFeedback }}
-      </UiAlert>
-
-      <!-- Loading state -->
-      <UiCard v-if="isLoadingRoadmap && !roadmap">
-        <div class="flex items-center justify-center gap-2 py-8 text-sm text-slate-600">
-          <Loader2 class="h-5 w-5 animate-spin text-emerald-600" aria-hidden="true" />
-          <span>Đang tải lộ trình AI gần nhất...</span>
-        </div>
-      </UiCard>
-
-      <!-- Empty state -->
-      <UiCard v-else-if="!roadmap">
-        <div class="space-y-2 py-6 text-center">
-          <Route class="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
-          <p class="text-sm font-semibold text-slate-800">Chưa có lộ trình AI nào được lưu</p>
-          <p class="mx-auto max-w-md text-xs leading-relaxed text-slate-500">
-            Chọn số buổi tập từ 3 đến 5 ngày/tuần rồi nhấn <strong>Tạo lộ trình AI</strong> để nhận gợi ý tham khảo phù hợp với chấn thương và thiết bị sẵn sàng tại phòng tập.
-          </p>
-        </div>
-      </UiCard>
-
-      <!-- Saved Roadmap View -->
-      <template v-else>
-        <UiCard>
-          <template #header>
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 class="text-base font-bold text-slate-900">
-                  Lộ trình {{ roadmap.daysPerWeek }} buổi/tuần
-                </h3>
-                <p class="mt-0.5 text-xs text-slate-500">
-                  Tạo lúc {{ formatDateTimeVi(roadmap.createdAt) }}
-                </p>
-              </div>
-              <UiBadge :variant="roadmap.generatedSource === 'Gemini' ? 'success' : 'secondary'">
-                {{ roadmapSourceBadgeLabel }}
-              </UiBadge>
-            </div>
-          </template>
-
-          <div class="space-y-3">
-            <p class="text-sm leading-relaxed text-slate-700">
-              {{ roadmap.payload.summary }}
-            </p>
-
-            <!-- BR-06 Under-18 safeguard: hide Calo/Macro targets -->
-            <UiAlert
-              v-if="roadmap.isUnder18"
-              variant="warning"
-              title="Bảo vệ hội viên dưới 18 tuổi (BR-06)"
-            >
-              Hệ thống đã ẩn toàn bộ mục tiêu Calo và Macro khỏi lộ trình AI. Hãy tham khảo phụ huynh hoặc chuyên gia dinh dưỡng nhi khoa để được tư vấn phù hợp.
-            </UiAlert>
-
-            <!-- Adult macro summary -->
-            <div
-              v-else-if="hasRoadmapMacros"
-              class="grid grid-cols-2 gap-2 sm:grid-cols-4"
-            >
-              <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5 text-center">
-                <p class="text-[11px] font-medium text-emerald-800">Mục tiêu Calo</p>
-                <p class="text-sm font-bold text-emerald-950">
-                  {{ formatInt(roadmap.payload.targetKcal ?? 0) }} kcal
-                </p>
-              </div>
-              <div class="rounded-xl border border-sky-200 bg-sky-50 p-2.5 text-center">
-                <p class="text-[11px] font-medium text-sky-800">Đạm (Protein)</p>
-                <p class="text-sm font-bold text-sky-950">
-                  {{ formatInt(roadmap.payload.proteinG ?? 0) }} g
-                </p>
-              </div>
-              <div class="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-center">
-                <p class="text-[11px] font-medium text-amber-800">Tinh bột (Carb)</p>
-                <p class="text-sm font-bold text-amber-950">
-                  {{ formatInt(roadmap.payload.carbG ?? 0) }} g
-                </p>
-              </div>
-              <div class="rounded-xl border border-violet-200 bg-violet-50 p-2.5 text-center">
-                <p class="text-[11px] font-medium text-violet-800">Chất béo (Fat)</p>
-                <p class="text-sm font-bold text-violet-950">
-                  {{ formatInt(roadmap.payload.fatG ?? 0) }} g
-                </p>
-              </div>
-            </div>
-
-            <UiAlert v-if="roadmap.droppedUnsafeExerciseCount > 0" variant="info" class="text-xs">
-              Rào chắn hậu kiểm an toàn đã tự động loại bỏ
-              <strong>{{ roadmap.droppedUnsafeExerciseCount }}</strong> bài tập không hợp lệ hoặc chống chỉ định với hồ sơ của bạn.
-            </UiAlert>
+          <div
+            v-if="roadmap.isUnder18"
+            class="rounded-2xl border border-amber-400/35 bg-amber-400/12 p-3 text-xs leading-relaxed text-amber-100"
+          >
+            <strong class="text-amber-200">Bảo vệ hội viên dưới 18 tuổi (BR-06):</strong> Hệ thống đã ẩn mục tiêu Calo và Macro khỏi lộ trình AI.
           </div>
-        </UiCard>
+
+          <div
+            v-else-if="hasRoadmapMacros"
+            class="grid grid-cols-2 gap-2"
+          >
+            <div class="rounded-2xl border border-[#c8f135]/28 bg-[#c8f135]/10 p-3 text-center">
+              <p class="text-[10px] font-bold text-[#c8f135]/80 uppercase">Calo</p>
+              <p class="mt-0.5 text-sm font-black text-[#c8f135] tabular-nums">
+                {{ formatInt(roadmap.payload.targetKcal ?? 0) }} kcal
+              </p>
+            </div>
+            <div class="rounded-2xl border border-[#2bc4ff]/28 bg-[#2bc4ff]/10 p-3 text-center">
+              <p class="text-[10px] font-bold text-[#7bd9ff] uppercase">Đạm (Protein)</p>
+              <p class="mt-0.5 text-sm font-black text-white tabular-nums">
+                {{ formatInt(roadmap.payload.proteinG ?? 0) }} g
+              </p>
+            </div>
+            <div class="rounded-2xl border border-amber-400/28 bg-amber-400/10 p-3 text-center">
+              <p class="text-[10px] font-bold text-amber-200 uppercase">Tinh bột (Carb)</p>
+              <p class="mt-0.5 text-sm font-black text-white tabular-nums">
+                {{ formatInt(roadmap.payload.carbG ?? 0) }} g
+              </p>
+            </div>
+            <div class="rounded-2xl border border-violet-400/28 bg-violet-400/10 p-3 text-center">
+              <p class="text-[10px] font-bold text-violet-200 uppercase">Chất béo (Fat)</p>
+              <p class="mt-0.5 text-sm font-black text-white tabular-nums">
+                {{ formatInt(roadmap.payload.fatG ?? 0) }} g
+              </p>
+            </div>
+          </div>
+
+          <div
+            v-if="roadmap.droppedUnsafeExerciseCount > 0"
+            class="rounded-2xl border border-[#2bc4ff]/30 bg-[#2bc4ff]/10 px-3.5 py-2.5 text-xs text-[#d4f1ff]"
+          >
+            Hậu kiểm an toàn đã loại bỏ <strong>{{ roadmap.droppedUnsafeExerciseCount }}</strong> bài không phù hợp/chống chỉ định.
+          </div>
+        </section>
 
         <!-- Workout Days -->
         <div class="space-y-3">
-          <h3 class="flex items-center gap-2 text-sm font-bold text-slate-900">
-            <Dumbbell class="h-4 w-4 text-emerald-600" aria-hidden="true" />
-            <span>Gợi ý lịch tập theo ngày ({{ roadmap.payload.workoutDays.length }} buổi)</span>
+          <h3 class="flex items-center gap-2 text-sm font-extrabold text-white">
+            <Dumbbell class="h-4 w-4 text-[#c8f135]" aria-hidden="true" />
+            <span>Gợi ý lịch tập ({{ roadmap.payload.workoutDays.length }} buổi)</span>
           </h3>
 
-          <UiCard v-if="roadmap.payload.workoutDays.length === 0">
-            <p class="text-sm text-slate-600">
-              Chưa có bài tập khả dụng sau khi lọc theo chấn thương và trạng thái thiết bị. Vui lòng trao đổi trực tiếp với PT để được thiết kế buổi tập an toàn.
-            </p>
-          </UiCard>
+          <section
+            v-if="roadmap.payload.workoutDays.length === 0"
+            class="rounded-[1.6rem] border border-white/8 bg-[#14181e] p-4 text-xs text-white/65"
+          >
+            Chưa có bài tập khả dụng sau khi lọc chấn thương và thiết bị. Vui lòng trao đổi với PT.
+          </section>
 
-          <UiCard
+          <section
             v-for="day in roadmap.payload.workoutDays"
             :key="day.dayIndex"
+            class="space-y-2.5 rounded-[1.6rem] border border-white/8 bg-[#14181e] p-4"
           >
-            <template #header>
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <h4 class="text-sm font-bold text-slate-900">
-                  Ngày {{ day.dayIndex }} — {{ day.focus }}
-                </h4>
-                <UiBadge variant="outline">{{ day.exercises.length }} bài</UiBadge>
-              </div>
-            </template>
+            <div class="flex items-center justify-between gap-2">
+              <h4 class="text-sm font-extrabold text-white">
+                Ngày {{ day.dayIndex }} — {{ day.focus }}
+              </h4>
+              <span class="rounded-full bg-white/[0.08] px-2.5 py-0.5 text-[10px] font-bold text-white/75 tabular-nums">
+                {{ day.exercises.length }} bài
+              </span>
+            </div>
 
-            <ul class="divide-y divide-slate-100">
+            <ul class="divide-y divide-white/8">
               <li
                 v-for="ex in day.exercises"
                 :key="`${day.dayIndex}-${ex.exerciseId}`"
-                class="space-y-1 py-2.5 first:pt-0 last:pb-0"
+                class="space-y-1 py-2.5 first:pt-0 last:pb-0 text-xs"
               >
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-sm font-semibold text-slate-900">{{ ex.exerciseName }}</span>
-                  <UiBadge variant="secondary">{{ ex.primaryMuscleLabel }}</UiBadge>
+                <div class="flex flex-wrap items-center justify-between gap-1.5">
+                  <span class="font-bold text-white">{{ ex.exerciseName }}</span>
+                  <span class="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-white/65">
+                    {{ ex.primaryMuscleLabel }}
+                  </span>
                 </div>
-                <p class="text-xs text-slate-600">
-                  <strong>{{ ex.sets }} hiệp × {{ ex.reps }} reps</strong> · Nghỉ {{ ex.restSeconds }} giây
+                <p class="text-white/65 tabular-nums">
+                  <strong class="text-[#c8f135]">{{ ex.sets }} hiệp × {{ ex.reps }} reps</strong> · Nghỉ {{ ex.restSeconds }}s
                 </p>
-                <p v-if="ex.note" class="text-xs text-slate-500">{{ ex.note }}</p>
+                <p v-if="ex.note" class="text-white/50">{{ ex.note }}</p>
               </li>
             </ul>
-          </UiCard>
+          </section>
         </div>
 
         <!-- Meal Suggestions -->
-        <UiCard>
-          <template #header>
-            <h3 class="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <Utensils class="h-4 w-4 text-emerald-600" aria-hidden="true" />
-              <span>Gợi ý thực đơn trong ngày ({{ roadmap.payload.mealSuggestions.length }} món)</span>
-            </h3>
-          </template>
+        <section class="space-y-3 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-4">
+          <h3 class="flex items-center gap-2 text-sm font-extrabold text-white">
+            <Utensils class="h-4 w-4 text-[#c8f135]" aria-hidden="true" />
+            <span>Gợi ý thực đơn ({{ roadmap.payload.mealSuggestions.length }} món)</span>
+          </h3>
 
-          <p v-if="roadmap.payload.mealSuggestions.length === 0" class="text-sm text-slate-500">
+          <p v-if="roadmap.payload.mealSuggestions.length === 0" class="text-xs text-white/55">
             Chưa có gợi ý món ăn trong lộ trình này.
           </p>
 
-          <ul v-else class="divide-y divide-slate-100">
+          <ul v-else class="divide-y divide-white/8">
             <li
               v-for="(meal, idx) in roadmap.payload.mealSuggestions"
               :key="`${meal.mealType}-${meal.foodId}-${idx}`"
-              class="space-y-1 py-2.5 first:pt-0 last:pb-0"
+              class="space-y-1 py-2.5 first:pt-0 last:pb-0 text-xs"
             >
-              <div class="flex flex-wrap items-center gap-2">
-                <UiBadge :variant="meal.mealType === 'Snack' ? 'warning' : 'secondary'">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span
+                  class="rounded-full border px-2 py-0.5 text-[10px] font-bold"
+                  :class="
+                    meal.mealType === 'Snack'
+                      ? 'border-amber-400/35 bg-amber-400/14 text-amber-200'
+                      : 'border-white/12 bg-white/[0.06] text-white/75'
+                  "
+                >
                   {{ meal.mealTypeLabel }}
-                </UiBadge>
-                <span class="text-sm font-semibold text-slate-900">{{ meal.foodName }}</span>
+                </span>
+                <span class="font-bold text-white">{{ meal.foodName }}</span>
               </div>
-              <p class="text-xs text-slate-600">
-                Khẩu phần: <strong>{{ formatDecimal(meal.servings) }} × {{ meal.servingUnit }}</strong>
+              <p class="text-white/60 tabular-nums">
+                Khẩu phần: <strong class="text-white">{{ formatDecimal(meal.servings) }} × {{ meal.servingUnit }}</strong>
               </p>
-              <p v-if="meal.note" class="text-xs text-slate-500">{{ meal.note }}</p>
+              <p v-if="meal.note" class="text-white/50">{{ meal.note }}</p>
             </li>
           </ul>
-        </UiCard>
+        </section>
       </template>
     </div>
 
-    <!-- TAB 3: TRỢ LÝ AI (REQ-33, REQ-34 · BR-36, BR-37, BR-38) -->
+    <!-- TAB 3: TRỢ LÝ AI -->
     <div v-else class="space-y-4">
       <!-- Permanent fixed compliance header (BR-37) -->
       <div
-        class="space-y-2.5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+        class="space-y-2.5 rounded-[1.6rem] border border-amber-400/35 bg-amber-400/12 p-4 text-xs text-amber-100"
         role="note"
         aria-label="Thông báo tuân thủ AI và miễn trừ trách nhiệm y khoa"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <UiBadge variant="warning">
-              <Bot class="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Trợ lý AI tự động</span>
-            </UiBadge>
-            <span class="text-xs font-bold uppercase tracking-wide text-amber-900">
-              Miễn trừ trách nhiệm y khoa
-            </span>
-          </div>
-          <UiBadge :variant="isPublicChatTier ? 'secondary' : 'success'">
+          <span class="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-400/18 px-2.5 py-0.5 text-[10px] font-bold text-amber-200">
+            <Bot class="h-3 w-3" aria-hidden="true" />
+            <span>Trợ lý AI tự động</span>
+          </span>
+          <span
+            class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold"
+            :class="
+              isPublicChatTier
+                ? 'border-white/14 bg-black/25 text-white/80'
+                : 'border-[#c8f135]/40 bg-[#c8f135]/14 text-[#c8f135]'
+            "
+          >
             <Lock v-if="isPublicChatTier" class="h-3 w-3" aria-hidden="true" />
             <span>{{ chatTierLabel }}</span>
-          </UiBadge>
+          </span>
         </div>
 
-        <p class="text-xs leading-relaxed text-amber-900">
-          {{ chatDisclosureVi }}
-          {{ chatDisclaimerVi }}
+        <p class="leading-relaxed text-amber-100/90">
+          {{ chatDisclosureVi }} {{ chatDisclaimerVi }}
         </p>
-        <p class="text-xs leading-relaxed text-amber-900">
-          {{ chatEscalationHintVi }}
-        </p>
+        <p class="leading-relaxed text-amber-100/85">{{ chatEscalationHintVi }}</p>
 
-        <div class="flex flex-wrap items-center gap-2 pt-1">
-          <UiButton
-            as-child
-            variant="outline"
-            size="sm"
-            class="border-amber-400 bg-white text-amber-950 hover:bg-amber-100"
+        <div class="flex flex-wrap items-center gap-2 pt-0.5">
+          <RouterLink
+            to="/member/chat"
+            class="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-amber-300/40 bg-black/25 px-4 text-xs font-extrabold text-amber-200 hover:bg-black/40"
           >
-            <RouterLink to="/member/chat">
-              <UserCheck class="h-4 w-4 text-amber-800" aria-hidden="true" />
-              <span>Chuyển sang PT / Hỗ trợ con người</span>
-            </RouterLink>
-          </UiButton>
-
+            <UserCheck class="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Chuyển sang PT</span>
+          </RouterLink>
           <RouterLink
             v-if="isPublicChatTier"
             to="/member/plans"
-            class="inline-flex min-h-9 items-center rounded-lg px-2 text-xs font-semibold text-emerald-800 underline underline-offset-2 hover:text-emerald-900"
+            class="inline-flex min-h-10 items-center text-xs font-bold text-[#c8f135] underline underline-offset-2"
           >
-            Xem / gia hạn gói để mở khóa kho đầy đủ
+            Mở khóa kho đầy đủ ›
           </RouterLink>
         </div>
       </div>
 
-      <UiAlert v-if="chatError" variant="destructive" title="Thông báo trợ lý AI">
+      <div
+        v-if="chatError"
+        role="alert"
+        class="rounded-2xl border border-rose-400/35 bg-rose-500/14 px-4 py-3 text-xs text-rose-200"
+      >
         {{ chatError }}
-      </UiAlert>
+      </div>
 
-      <UiCard>
-        <template #header>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 class="text-base font-bold text-slate-900">Hỏi đáp trợ lý AI Smart Fitness</h2>
-              <p class="mt-0.5 text-xs text-slate-500">
-                Phân quyền tri thức theo trạng thái gói · Không gửi thông tin cá nhân (0% PII).
-              </p>
-            </div>
-            <UiButton
-              variant="outline"
-              size="icon"
-              aria-label="Tải lại lịch sử trò chuyện"
-              :disabled="isLoadingChat || isSendingChat"
-              @click="loadChatHistory"
-            >
-              <RefreshCw
-                :class="['h-4 w-4', isLoadingChat ? 'animate-spin' : '']"
-                aria-hidden="true"
-              />
-            </UiButton>
+      <section class="overflow-hidden rounded-[1.8rem] border border-white/8 bg-[#14181e]">
+        <div class="flex items-center justify-between gap-2 border-b border-white/8 px-4 py-3">
+          <div>
+            <h2 class="text-sm font-extrabold text-white">Hỏi đáp trợ lý AI</h2>
+            <p class="text-[11px] text-white/45">Phân quyền theo gói · 0% PII</p>
           </div>
-        </template>
+          <button
+            type="button"
+            class="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-white/[0.05] text-white/75 hover:text-white disabled:opacity-45"
+            aria-label="Tải lại lịch sử trò chuyện"
+            :disabled="isLoadingChat || isSendingChat"
+            @click="loadChatHistory"
+          >
+            <RefreshCw
+              :class="['h-4 w-4', isLoadingChat ? 'animate-spin' : '']"
+              aria-hidden="true"
+            />
+          </button>
+        </div>
 
         <!-- Message List -->
         <div
           ref="chatScrollRef"
-          class="max-h-[28rem] min-h-[16rem] space-y-3 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-3"
+          class="max-h-[26rem] min-h-[16rem] space-y-3 overflow-y-auto overscroll-contain bg-[#0e1217] p-3.5"
           aria-live="polite"
         >
           <div v-if="chatHasMore" class="flex justify-center pb-1">
-            <UiButton
-              variant="outline"
-              size="sm"
-              class="min-h-10 bg-white"
+            <button
+              type="button"
+              class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border border-white/14 bg-[#161b22] px-3.5 text-xs font-bold text-white/80 disabled:opacity-50"
               :disabled="isLoadingOlderChat"
               @click="loadOlderChatMessages"
             >
@@ -1542,36 +1580,36 @@ onBeforeUnmount(() => {
                 aria-hidden="true"
               />
               <span>Tải thêm 20 tin cũ hơn</span>
-            </UiButton>
+            </button>
           </div>
 
           <div
             v-if="isLoadingChat && chatMessages.length === 0"
-            class="flex items-center justify-center gap-2 py-12 text-sm text-slate-500"
+            class="flex items-center justify-center gap-2 py-12 text-xs text-white/55"
           >
-            <Loader2 class="h-5 w-5 animate-spin text-emerald-600" aria-hidden="true" />
+            <Loader2 class="h-5 w-5 animate-spin text-[#c8f135]" aria-hidden="true" />
             <span>Đang tải lịch sử hội thoại...</span>
           </div>
 
           <div
             v-else-if="chatMessages.length === 0"
-            class="space-y-3 py-8 text-center"
+            class="space-y-3 py-6 text-center"
           >
-            <Bot class="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
+            <Bot class="mx-auto h-8 w-8 text-white/35" aria-hidden="true" />
             <div class="space-y-1">
-              <p class="text-sm font-semibold text-slate-800">Bắt đầu đặt câu hỏi cho trợ lý AI</p>
-              <p class="mx-auto max-w-sm text-xs leading-relaxed text-slate-500">
-                Hỏi về giờ mở cửa, cách thanh toán, cài đặt PWA{{
-                  isPublicChatTier ? '.' : ', quy định hủy lịch PT, bảo lưu hoặc chuỗi Streak.'
+              <p class="text-sm font-extrabold text-white">Đặt câu hỏi cho trợ lý AI</p>
+              <p class="mx-auto max-w-xs text-xs leading-relaxed text-white/55">
+                Hỏi về giờ mở cửa, thanh toán, cài đặt PWA{{
+                  isPublicChatTier ? '.' : ', hủy lịch PT, bảo lưu hoặc chuỗi Streak.'
                 }}
               </p>
             </div>
-            <div class="flex flex-wrap justify-center gap-2 pt-1">
+            <div class="flex flex-wrap justify-center gap-1.5 pt-1">
               <button
                 v-for="suggestion in CHAT_SUGGESTIONS"
                 :key="suggestion"
                 type="button"
-                class="min-h-9 cursor-pointer rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800"
+                class="min-h-9 cursor-pointer rounded-full border border-white/14 bg-[#161b22] px-3 py-1.5 text-[11px] font-bold text-white/80 transition hover:border-[#c8f135]/50 hover:text-[#c8f135]"
                 :disabled="isSendingChat"
                 @click="handleSendChat(suggestion)"
               >
@@ -1590,57 +1628,63 @@ onBeforeUnmount(() => {
           >
             <div
               :class="[
-                'max-w-[88%] space-y-2 rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap sm:max-w-[80%]',
+                'max-w-[88%] space-y-2 rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap',
                 msg.sender === 'User'
-                  ? 'rounded-br-sm bg-emerald-600 text-white'
-                  : 'rounded-bl-sm border border-slate-200 bg-white text-slate-800 shadow-xs',
+                  ? 'rounded-br-sm bg-[#c8f135] font-medium text-[#0b0e11]'
+                  : 'rounded-bl-sm border border-white/10 bg-[#1a212b] text-white/95',
               ]"
             >
               <div
                 v-if="msg.sender === 'Assistant' && (msg.isFallback || msg.isMedicalRefusal)"
                 class="flex flex-wrap items-center gap-1.5"
               >
-                <UiBadge v-if="msg.isMedicalRefusal" variant="destructive">
+                <span
+                  v-if="msg.isMedicalRefusal"
+                  class="inline-flex items-center gap-1 rounded-full border border-rose-400/35 bg-rose-500/16 px-2 py-0.5 text-[10px] font-bold text-rose-200"
+                >
                   <ShieldAlert class="h-3 w-3" aria-hidden="true" />
                   <span>Từ chối y khoa</span>
-                </UiBadge>
-                <UiBadge v-else-if="msg.isFallback" variant="warning">
-                  <span>Dự phòng nội bộ</span>
-                </UiBadge>
+                </span>
+                <span
+                  v-else-if="msg.isFallback"
+                  class="rounded-full border border-amber-400/35 bg-amber-400/14 px-2 py-0.5 text-[10px] font-bold text-amber-200"
+                >
+                  Dự phòng nội bộ
+                </span>
               </div>
 
               <p>{{ msg.content }}</p>
 
               <div
                 v-if="msg.sender === 'Assistant' && getMatchedDocTitles(msg.id).length > 0"
-                class="flex flex-wrap items-center gap-1 border-t border-slate-100 pt-2"
+                class="flex flex-wrap items-center gap-1 border-t border-white/10 pt-2"
               >
-                <span class="text-[11px] font-medium text-slate-500">Nguồn:</span>
+                <span class="text-[10px] font-semibold text-white/45">Nguồn:</span>
                 <span
                   v-for="title in getMatchedDocTitles(msg.id)"
                   :key="`${msg.id}-${title}`"
-                  class="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                  class="rounded-md bg-white/[0.08] px-2 py-0.5 text-[10px] font-semibold text-white/80"
                 >
                   {{ title }}
                 </span>
               </div>
             </div>
 
-            <span class="px-1 text-[11px] text-slate-400">
+            <span class="px-1 text-[10px] text-white/40 tabular-nums">
               {{ formatTimeVi(msg.createdAt) }}
             </span>
           </div>
 
           <div v-if="isSendingChat" class="flex items-start">
-            <div class="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-600 shadow-xs">
-              <Loader2 class="h-3.5 w-3.5 animate-spin text-emerald-600" aria-hidden="true" />
+            <div class="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-white/10 bg-[#1a212b] px-3.5 py-2.5 text-xs text-white/75">
+              <Loader2 class="h-3.5 w-3.5 animate-spin text-[#c8f135]" aria-hidden="true" />
               <span>Trợ lý AI đang trả lời...</span>
             </div>
           </div>
         </div>
 
         <!-- Composer -->
-        <template #footer>
+        <div class="border-t border-white/8 bg-[#14181e] p-3">
           <form class="flex items-center gap-2" @submit.prevent="handleSendChat()">
             <label for="ai-chat-input" class="sr-only">Nhập câu hỏi cho trợ lý AI</label>
             <input
@@ -1648,23 +1692,22 @@ onBeforeUnmount(() => {
               v-model="chatQuestion"
               type="text"
               maxlength="1000"
-              placeholder="Nhập câu hỏi về phòng tập, gói tập, tập luyện..."
-              class="min-h-12 flex-1 rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+              placeholder="Nhập câu hỏi về phòng tập, gói tập..."
+              class="min-h-11 min-w-0 flex-1 rounded-full border border-white/12 bg-[#0f1318] px-4 text-base text-white placeholder:text-white/40 focus:border-[#c8f135] focus:outline-none"
               :disabled="isSendingChat"
             />
-            <UiButton
+            <button
               type="submit"
-              size="mobile"
-              class="min-h-12 shrink-0 px-4"
+              class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[#c8f135] text-[#0b0e11] transition hover:bg-[#d5f94e] disabled:opacity-40"
+              aria-label="Gửi câu hỏi"
               :disabled="isSendingChat || !chatQuestion.trim()"
             >
               <Loader2 v-if="isSendingChat" class="h-4 w-4 animate-spin" aria-hidden="true" />
               <Send v-else class="h-4 w-4" aria-hidden="true" />
-              <span>Gửi</span>
-            </UiButton>
+            </button>
           </form>
-        </template>
-      </UiCard>
+        </div>
+      </section>
     </div>
   </div>
 </template>

@@ -38,6 +38,8 @@ const MemberScheduleView = () => import('@/modules/member-pwa/MemberScheduleView
 const MemberToolsView = () => import('@/modules/member-pwa/MemberToolsView.vue')
 const MemberMealPlanView = () => import('@/modules/member-pwa/MemberMealPlanView.vue')
 const MemberMeView = () => import('@/modules/member-pwa/MemberMeView.vue')
+const MemberNotificationsView = () =>
+  import('@/modules/member-pwa/MemberNotificationsView.vue')
 const MemberExerciseLibraryView = () =>
   import('@/modules/member-pwa/MemberExerciseLibraryView.vue')
 
@@ -471,6 +473,16 @@ const routes: RouteRecordRaw[] = [
           roleLabel: 'Hội viên (Member)',
           description:
             'Trao đổi trực tiếp thời gian thực với huấn luyện viên phụ trách qua SignalR (M7).',
+        },
+      },
+      {
+        path: 'notifications',
+        name: 'member-notifications',
+        component: MemberNotificationsView,
+        meta: {
+          title: 'Thông báo',
+          roleLabel: 'Hội viên (Member)',
+          description: 'Danh sách thông báo cập nhật gói tập, lịch hẹn PT và ưu đãi hội viên.',
         },
       },
     ],

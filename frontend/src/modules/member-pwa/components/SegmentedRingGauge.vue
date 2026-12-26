@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useAppStore } from '@/stores/app'
 
 const props = withDefaults(
   defineProps<{
@@ -23,7 +24,22 @@ const ratio = computed(() => {
 
 const activeSegments = computed(() => Math.round(ratio.value * props.segments))
 
-const accentColor = computed(() => (props.tone === 'cyan' ? '#2bc4ff' : '#c8f135'))
+const appStore = useAppStore()
+
+const accentColor = computed(() => {
+  if (props.tone === 'cyan') {
+    return appStore.isMemberLight ? '#0284c7' : '#2bc4ff'
+  }
+  return appStore.isMemberLight ? '#65a30d' : '#c8f135'
+})
+
+const inactiveTickColor = computed(() =>
+  appStore.isMemberLight ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.16)',
+)
+
+const innerTrackColor = computed(() =>
+  appStore.isMemberLight ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.08)',
+)
 const glowFilterId = `sf-ring-glow-${Math.random().toString(36).slice(2, 8)}`
 
 const ticks = computed(() => {
@@ -112,7 +128,7 @@ const dotCoords = computed(() => {
         :y1="tick.y1"
         :x2="tick.x2"
         :y2="tick.y2"
-        :stroke="tick.active ? accentColor : 'rgba(255,255,255,0.16)'"
+        :stroke="tick.active ? accentColor : inactiveTickColor"
         :stroke-width="tick.major ? 1.8 : 1.3"
         stroke-linecap="round"
       />
@@ -123,7 +139,7 @@ const dotCoords = computed(() => {
         cy="60"
         r="40"
         fill="none"
-        stroke="rgba(255,255,255,0.08)"
+        :stroke="innerTrackColor"
         stroke-width="5"
       />
 
@@ -135,7 +151,7 @@ const dotCoords = computed(() => {
         :stroke="accentColor"
         stroke-width="5.5"
         stroke-linecap="round"
-        :filter="`url(#${glowFilterId})`"
+        :filter="appStore.isMemberLight ? undefined : `url(#${glowFilterId})`"
       />
 
       <!-- Chấm sáng ở đầu mút -->

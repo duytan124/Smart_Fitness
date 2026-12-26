@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useAppStore } from '@/stores/app'
 
 const props = withDefaults(
   defineProps<{
@@ -14,6 +15,7 @@ const props = withDefaults(
   },
 )
 
+const appStore = useAppStore()
 const containerRef = ref<HTMLElement | null>(null)
 const isVisible = ref(false)
 let observer: IntersectionObserver | null = null
@@ -93,29 +95,37 @@ onBeforeUnmount(() => {
   <div
     ref="containerRef"
     :class="[
-      'relative flex items-center justify-center overflow-hidden rounded-2xl bg-gradient-to-b from-[#1a2029] via-[#131820] to-[#1a2414]',
+      'relative flex items-center justify-center overflow-hidden rounded-2xl',
+      appStore.isMemberLight
+        ? 'border border-slate-200/75 bg-gradient-to-b from-[#eef3f8] via-[#f8fafc] to-[#eef9dc]'
+        : 'bg-gradient-to-b from-[#1a2029] via-[#131820] to-[#1a2414]',
       compact ? 'h-14 w-14 rounded-xl' : 'h-full w-full',
     ]"
   >
     <svg
       v-if="isVisible"
       viewBox="0 0 120 150"
-      class="h-full w-full p-1.5 drop-shadow-[0_6px_14px_rgba(0,0,0,0.55)]"
+      :class="[
+        'h-full w-full p-1.5',
+        appStore.isMemberLight
+          ? 'drop-shadow-[0_4px_10px_rgba(15,23,42,0.14)]'
+          : 'drop-shadow-[0_6px_14px_rgba(0,0,0,0.55)]',
+      ]"
       aria-hidden="true"
     >
       <defs>
         <linearGradient id="sfBodyBase" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#8b949e" />
-          <stop offset="55%" stop-color="#4b535d" />
-          <stop offset="100%" stop-color="#282e36" />
+          <stop offset="0%" :stop-color="appStore.isMemberLight ? '#cbd5e1' : '#8b949e'" />
+          <stop offset="55%" :stop-color="appStore.isMemberLight ? '#94a3b8' : '#4b535d'" />
+          <stop offset="100%" :stop-color="appStore.isMemberLight ? '#64748b' : '#282e36'" />
         </linearGradient>
         <linearGradient id="sfClothBase" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#2d333b" />
-          <stop offset="100%" stop-color="#1b1f24" />
+          <stop offset="0%" :stop-color="appStore.isMemberLight ? '#475569' : '#2d333b'" />
+          <stop offset="100%" :stop-color="appStore.isMemberLight ? '#334155' : '#1b1f24'" />
         </linearGradient>
         <linearGradient id="sfMuscleGlow" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#e3ff5c" />
-          <stop offset="100%" stop-color="#b4e61d" />
+          <stop offset="0%" :stop-color="appStore.isMemberLight ? '#a3e635' : '#e3ff5c'" />
+          <stop offset="100%" :stop-color="appStore.isMemberLight ? '#65a30d' : '#b4e61d'" />
         </linearGradient>
       </defs>
 

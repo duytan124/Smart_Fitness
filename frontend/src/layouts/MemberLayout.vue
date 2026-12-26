@@ -11,13 +11,14 @@ import {
 } from 'lucide-vue-next'
 import { computed, onMounted, type Component } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import NotificationBell from '@/components/NotificationBell.vue'
 import ContextualInstallSheet from '@/modules/member-pwa/components/ContextualInstallSheet.vue'
+import MemberNotificationButton from '@/modules/member-pwa/components/MemberNotificationButton.vue'
 import {
   initAutoOfflineSyncListeners,
   syncPendingOfflineSetsNow,
 } from '@/modules/member-pwa/useMemberWeeklyWorkout'
 import { pendingSetsCount } from '@/platform/offlineDb'
+import { useAppStore } from '@/stores/app'
 
 interface MemberPillTab {
   key: string
@@ -30,6 +31,7 @@ interface MemberPillTab {
 
 const route = useRoute()
 const router = useRouter()
+const appStore = useAppStore()
 
 // ĐÚNG 5 tab nổi kiểu viên thuốc theo 8 ảnh thiết kế mẫu (>= 48x48px)
 const pillTabs: MemberPillTab[] = [
@@ -79,19 +81,10 @@ const rootTabPaths = new Set([
 ])
 
 const isSubScreen = computed(() => !rootTabPaths.has(route.path))
+const isNotificationsScreen = computed(() => route.path === '/member/notifications')
 
-// Một số màn con cũ của hệ thống dùng nền sáng — tự bọc khung phù hợp để luôn dễ đọc
-const isLegacyLightSubScreen = computed(() =>
-  [
-    '/member/check-in',
-    '/member/bookings',
-    '/member/plans',
-    '/member/chat',
-    '/member/account',
-    '/member/workout-player',
-    '/member/ai-nutrition',
-  ].some((prefix) => route.path === prefix || route.path.startsWith(`${prefix}/`)),
-)
+// Toàn bộ màn con hội viên đã dùng giao diện đồng bộ (hỗ trợ cả Nền tối & Nền sáng)
+const isLegacyLightSubScreen = computed(() => false)
 
 const pageTitle = computed<string>(() =>
   typeof route.meta.title === 'string' ? route.meta.title : 'Smart Fitness',
@@ -122,7 +115,7 @@ onMounted(() => {
 
 <template>
   <div
-    class="sf-member-pwa flex flex-col"
+    :class="['sf-member-pwa flex flex-col', appStore.isMemberLight && 'sf-member-light']"
     style="
       min-height: 100dvh;
       padding-left: env(safe-area-inset-left, 0px);
@@ -154,10 +147,49 @@ onMounted(() => {
     <!-- Header Màn Con: chế độ Standalone không có thanh trình duyệt -> màn con NÀO cũng có nút Quay lại (<) >= 48x48px -->
     <header
       v-if="isSubScreen"
-      class="sticky top-0 z-30 border-b border-white/8 bg-[#0b0e11]/90 px-4 pb-3 backdrop-blur-xl"
+      :class="[
+        'sticky top-0 z-30 border-b px-4 pb-3 backdrop-blur-xl',
+        appStore.isMemberLight
+          ? isNotificationsScreen
+            ? 'border-slate-200/85 bg-white/95'
+            : 'border-slate-200/80 bg-[#f4f6f9]/92'
+          : 'border-white/8 bg-[#0b0e11]/90',
+      ]"
       style="padding-top: calc(0.75rem + env(safe-area-inset-top, 0px))"
     >
-      <div class="mx-auto flex max-w-lg items-center justify-between gap-3">
+      <!-- Bố cục cân đối kiểu di động cho trang Thông báo (< ở trái, Thông báo chính giữa) -->
+      <div
+        v-if="isNotificationsScreen"
+        class="mx-auto grid max-w-lg grid-cols-[3rem_1fr_3rem] items-center gap-2"
+      >
+        <button
+          type="button"
+          :class="[
+            'flex h-11 w-11 cursor-pointer items-center justify-center rounded-full transition',
+            appStore.isMemberLight
+              ? 'text-slate-800 hover:bg-slate-100'
+              : 'border border-white/12 bg-[#161b22] text-white hover:border-[#c8f135]/50 hover:bg-[#1d242e]',
+          ]"
+          aria-label="Quay lại màn trước"
+          @click="goBackSafely"
+        >
+          <ChevronLeft class="h-6 w-6" aria-hidden="true" />
+        </button>
+
+        <h1
+          :class="[
+            'truncate text-center text-lg font-bold tracking-tight',
+            appStore.isMemberLight ? 'text-slate-900' : 'text-white',
+          ]"
+        >
+          {{ pageTitle }}
+        </h1>
+
+        <div class="h-11 w-11" aria-hidden="true" />
+      </div>
+
+      <!-- Bố cục chuẩn cho các màn con khác -->
+      <div v-else class="mx-auto flex max-w-lg items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -172,9 +204,7 @@ onMounted(() => {
           </h1>
         </div>
 
-        <div class="rounded-full bg-white/90 p-0.5 text-slate-900">
-          <NotificationBell />
-        </div>
+        <MemberNotificationButton />
       </div>
     </header>
 
@@ -184,7 +214,9 @@ onMounted(() => {
       :class="isLegacyLightSubScreen ? 'max-w-2xl px-3 pt-4' : 'max-w-lg px-4'"
       :style="{
         paddingTop: !isSubScreen ? 'calc(1rem + env(safe-area-inset-top, 0px))' : undefined,
-        paddingBottom: 'calc(6.75rem + env(safe-area-inset-bottom, 0px))',
+        paddingBottom: isNotificationsScreen
+          ? 'calc(1.5rem + env(safe-area-inset-bottom, 0px))'
+          : 'calc(6.75rem + env(safe-area-inset-bottom, 0px))',
       }"
     >
       <div
@@ -196,14 +228,20 @@ onMounted(() => {
       <RouterView v-else />
     </main>
 
-    <!-- Thanh Tab Nổi Viên Thuốc 5 Mục (Floating Pill Bottom Bar) tôn trọng safe-area-inset-bottom -->
+    <!-- Thanh Tab Nổi Viên Thuốc 5 Mục (ẩn trên trang Thông báo chuyên dụng để giống hệt thiết kế mẫu) -->
     <div
+      v-if="!isNotificationsScreen"
       class="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-4"
       style="padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px))"
     >
       <nav
         aria-label="Điều hướng hội viên"
-        class="pointer-events-auto flex w-full max-w-md items-center justify-between gap-1 rounded-full border border-white/12 bg-[#141920]/92 p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.72)] backdrop-blur-xl"
+        :class="[
+          'pointer-events-auto flex w-full max-w-md items-center justify-between gap-1 rounded-full border p-1.5 backdrop-blur-xl',
+          appStore.isMemberLight
+            ? 'border-slate-200/90 bg-white/95 shadow-[0_12px_32px_rgba(15,23,42,0.12)]'
+            : 'border-white/12 bg-[#141920]/92 shadow-[0_12px_36px_rgba(0,0,0,0.72)]',
+        ]"
       >
         <RouterLink
           v-for="tab in pillTabs"
@@ -214,8 +252,12 @@ onMounted(() => {
           :class="[
             'flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-full transition-all duration-200 select-none',
             isActive(tab)
-              ? 'bg-[#c8f135] px-4 text-sm font-extrabold text-[#0b0e11] shadow-[0_0_22px_rgba(200,241,53,0.35)]'
-              : 'min-w-12 flex-1 text-white/65 hover:bg-white/6 hover:text-white',
+              ? appStore.isMemberLight
+                ? 'bg-[#c8f135] px-4 text-sm font-extrabold text-[#0b0e11] shadow-[0_4px_14px_rgba(132,204,22,0.35)]'
+                : 'bg-[#c8f135] px-4 text-sm font-extrabold text-[#0b0e11] shadow-[0_0_22px_rgba(200,241,53,0.35)]'
+              : appStore.isMemberLight
+                ? 'min-w-12 flex-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                : 'min-w-12 flex-1 text-white/65 hover:bg-white/6 hover:text-white',
           ]"
         >
           <component :is="tab.icon" class="h-5 w-5 shrink-0" aria-hidden="true" />

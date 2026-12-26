@@ -123,6 +123,10 @@ public sealed class PayrollService(
 
             foreach (var pt in ptProfiles)
             {
+                var isInactiveOrLocked = !pt.IsActive || (pt.User?.IsLocked ?? false);
+                var hasBookings = bookingsByPt.TryGetValue(pt.UserId, out var foundBookings) && foundBookings.Count > 0;
+                var hasCommissions = commissionItemsBySeller.TryGetValue(pt.UserId, out var foundCommissions) && foundCommissions.Count > 0;
+
                 if (existingPeriods.TryGetValue(pt.UserId, out var period))
                 {
                     // BR-21: Kỳ lương đã chốt là bất biến — tuyệt đối không tính lại hay ghi đè!
@@ -142,6 +146,12 @@ public sealed class PayrollService(
                 }
                 else
                 {
+                    // PT đã ngưng hoạt động hoặc bị khóa tài khoản và không phát sinh buổi dạy/hoa hồng trong kỳ thì bỏ qua.
+                    if (isInactiveOrLocked && !hasBookings && !hasCommissions)
+                    {
+                        continue;
+                    }
+
                     period = new PayrollPeriod
                     {
                         Id = Guid.NewGuid(),
@@ -158,9 +168,7 @@ public sealed class PayrollService(
                     .Where(l => l.Kind == PayrollLineKind.Adjustment)
                     .Sum(l => l.AmountVnd);
 
-                var ptBookings = bookingsByPt.TryGetValue(pt.UserId, out var foundBookings)
-                    ? foundBookings
-                    : [];
+                var ptBookings = hasBookings ? foundBookings! : [];
 
                 var sessionPaySum = 0m;
                 foreach (var booking in ptBookings)
@@ -186,9 +194,7 @@ public sealed class PayrollService(
                     });
                 }
 
-                var ptCommissions = commissionItemsBySeller.TryGetValue(pt.UserId, out var foundCommissions)
-                    ? foundCommissions
-                    : [];
+                var ptCommissions = hasCommissions ? foundCommissions! : [];
 
                 var commissionSum = 0m;
                 foreach (var (invoice, sub, amount) in ptCommissions)
@@ -213,12 +219,12 @@ public sealed class PayrollService(
                     });
                 }
 
-                period.BaseSalaryVnd = pt.BaseSalaryVnd;
+                period.BaseSalaryVnd = isInactiveOrLocked ? 0m : pt.BaseSalaryVnd;
                 period.PayableSessionsCount = ptBookings.Count;
                 period.SessionPayVnd = sessionPaySum;
                 period.CommissionVnd = commissionSum;
                 period.AdjustmentVnd = preservedAdjustmentSum;
-                period.TotalVnd = period.BaseSalaryVnd + period.SessionPayVnd + period.CommissionVnd + period.AdjustmentVnd;
+                period.TotalVnd = Math.Max(0m, period.BaseSalaryVnd + period.SessionPayVnd + period.CommissionVnd + period.AdjustmentVnd);
                 period.UpdatedAt = nowUtc;
 
                 refreshedCount++;
@@ -265,46 +271,74 @@ public sealed class PayrollService(
         string? ipAddress = null,
         CancellationToken ct = default)
     {
-        var period = await dbContext.PayrollPeriods
-            .Include(p => p.Pt)
-            .Include(p => p.Lines)
-            .FirstOrDefaultAsync(p => p.Id == periodId, ct)
-            ?? throw new DomainException("PAYROLL_PERIOD_NOT_FOUND", "Không tìm thấy kỳ lương.", 404);
+        var isRelational = dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
 
-        if (period.Status == PayrollPeriodStatus.Locked)
+        try
         {
-            throw new DomainException(
-                "PAYROLL_PERIOD_ALREADY_LOCKED",
-                "Kỳ lương này đã được chốt trước đó và không thể thay đổi.",
-                409);
-        }
-
-        var nowUtc = VietnamTime.NowUtc;
-        period.Status = PayrollPeriodStatus.Locked;
-        period.LockedAt = nowUtc;
-        period.LockedByUserId = actorId;
-        period.UpdatedAt = nowUtc;
-
-        await dbContext.SaveChangesAsync(ct);
-
-        await eventLogService.LogAsync(
-            actorId: actorId,
-            actorRole: nameof(UserRole.Admin),
-            action: "PAYROLL_PERIOD_LOCKED",
-            entity: "payroll_periods",
-            entityId: period.Id.ToString(),
-            metadata: new
+            if (isRelational)
             {
-                periodId = period.Id,
-                ptId = period.PtId,
-                yearMonth = period.YearMonth,
-                totalVnd = period.TotalVnd,
-                lockedAt = nowUtc
-            },
-            ipAddress: ipAddress,
-            ct: ct);
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM payroll_periods WHERE id = {periodId} FOR UPDATE",
+                    ct);
+            }
 
-        return MapPeriod(period);
+            var period = await dbContext.PayrollPeriods
+                .Include(p => p.Pt)
+                .Include(p => p.Lines)
+                .FirstOrDefaultAsync(p => p.Id == periodId, ct)
+                ?? throw new DomainException("PAYROLL_PERIOD_NOT_FOUND", "Không tìm thấy kỳ lương.", 404);
+
+            if (period.Status == PayrollPeriodStatus.Locked)
+            {
+                throw new DomainException(
+                    "PAYROLL_PERIOD_ALREADY_LOCKED",
+                    "Kỳ lương này đã được chốt trước đó và không thể thay đổi.",
+                    409);
+            }
+
+            var nowUtc = VietnamTime.NowUtc;
+            period.Status = PayrollPeriodStatus.Locked;
+            period.LockedAt = nowUtc;
+            period.LockedByUserId = actorId;
+            period.UpdatedAt = nowUtc;
+
+            await dbContext.SaveChangesAsync(ct);
+
+            await eventLogService.LogAsync(
+                actorId: actorId,
+                actorRole: nameof(UserRole.Admin),
+                action: "PAYROLL_PERIOD_LOCKED",
+                entity: "payroll_periods",
+                entityId: period.Id.ToString(),
+                metadata: new
+                {
+                    periodId = period.Id,
+                    ptId = period.PtId,
+                    yearMonth = period.YearMonth,
+                    totalVnd = period.TotalVnd,
+                    lockedAt = nowUtc
+                },
+                ipAddress: ipAddress,
+                ct: ct);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
+
+            return MapPeriod(period);
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+            throw;
+        }
     }
 
     public async Task<PayrollPeriodDto> AddCarryoverAdjustmentAsync(
@@ -349,98 +383,144 @@ public sealed class PayrollService(
                 400);
         }
 
-        var ptProfile = await dbContext.PtProfiles
-            .AsNoTracking()
-            .Include(p => p.User)
-            .FirstOrDefaultAsync(p => p.UserId == request.PtId, ct)
-            ?? throw new DomainException("PT_NOT_FOUND", "Không tìm thấy hồ sơ huấn luyện viên.", 404);
+        var isRelational = dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
 
-        var period = await dbContext.PayrollPeriods
-            .Include(p => p.Lines)
-            .FirstOrDefaultAsync(p => p.PtId == request.PtId && p.YearMonth == normalizedMonth, ct);
-
-        if (period is not null && period.Status == PayrollPeriodStatus.Locked)
+        try
         {
-            throw new DomainException(
-                "PAYROLL_PERIOD_LOCKED",
-                "Kỳ lương đã chốt và bất biến. Vui lòng ghi dòng bù trừ vào kỳ lương kế tiếp chưa chốt.",
-                409);
-        }
+            if (isRelational)
+            {
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM pt_profiles WHERE user_id = {request.PtId} FOR UPDATE",
+                    ct);
+            }
 
-        var nowUtc = VietnamTime.NowUtc;
-        var existingAdjustmentSum = 0m;
+            var ptProfile = await dbContext.PtProfiles
+                .AsNoTracking()
+                .Include(p => p.User)
+                .FirstOrDefaultAsync(p => p.UserId == request.PtId, ct)
+                ?? throw new DomainException("PT_NOT_FOUND", "Không tìm thấy hồ sơ huấn luyện viên.", 404);
 
-        if (period is null)
-        {
-            period = new PayrollPeriod
+            if (isRelational)
+            {
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM payroll_periods WHERE pt_id = {request.PtId} AND year_month = {normalizedMonth} FOR UPDATE",
+                    ct);
+            }
+
+            var period = await dbContext.PayrollPeriods
+                .Include(p => p.Lines)
+                .FirstOrDefaultAsync(p => p.PtId == request.PtId && p.YearMonth == normalizedMonth, ct);
+
+            if (period is not null && period.Status == PayrollPeriodStatus.Locked)
+            {
+                throw new DomainException(
+                    "PAYROLL_PERIOD_LOCKED",
+                    "Kỳ lương đã chốt và bất biến. Vui lòng ghi dòng bù trừ vào kỳ lương kế tiếp chưa chốt.",
+                    409);
+            }
+
+            var nowUtc = VietnamTime.NowUtc;
+            var isInactiveOrLocked = !ptProfile.IsActive || (ptProfile.User?.IsLocked ?? false);
+            var effectiveBaseSalary = isInactiveOrLocked ? 0m : ptProfile.BaseSalaryVnd;
+            var existingAdjustmentSum = 0m;
+
+            if (period is null)
+            {
+                period = new PayrollPeriod
+                {
+                    Id = Guid.NewGuid(),
+                    PtId = request.PtId,
+                    YearMonth = normalizedMonth,
+                    BaseSalaryVnd = effectiveBaseSalary,
+                    PayableSessionsCount = 0,
+                    SessionPayVnd = 0m,
+                    CommissionVnd = 0m,
+                    AdjustmentVnd = 0m,
+                    TotalVnd = effectiveBaseSalary,
+                    Status = PayrollPeriodStatus.Draft,
+                    CreatedAt = nowUtc,
+                    UpdatedAt = nowUtc
+                };
+                dbContext.PayrollPeriods.Add(period);
+            }
+            else
+            {
+                existingAdjustmentSum = period.Lines
+                    .Where(l => l.Kind == PayrollLineKind.Adjustment)
+                    .Sum(l => l.AmountVnd);
+            }
+
+            var projectedTotal = period.BaseSalaryVnd + period.SessionPayVnd + period.CommissionVnd + existingAdjustmentSum + roundedAmount;
+            if (projectedTotal < 0m)
+            {
+                throw new DomainException(
+                    "ADJUSTMENT_EXCEEDS_TOTAL",
+                    "Khoản khấu trừ vượt quá tổng lương thực nhận của kỳ lương này (tổng lương không thể âm).",
+                    400);
+            }
+
+            var line = new PayrollLine
             {
                 Id = Guid.NewGuid(),
-                PtId = request.PtId,
-                YearMonth = normalizedMonth,
-                BaseSalaryVnd = ptProfile.BaseSalaryVnd,
-                PayableSessionsCount = 0,
-                SessionPayVnd = 0m,
-                CommissionVnd = 0m,
-                AdjustmentVnd = 0m,
-                TotalVnd = ptProfile.BaseSalaryVnd,
-                Status = PayrollPeriodStatus.Draft,
-                CreatedAt = nowUtc,
-                UpdatedAt = nowUtc
+                PayrollPeriodId = period.Id,
+                Kind = PayrollLineKind.Adjustment,
+                BookingId = null,
+                InvoiceId = null,
+                AmountVnd = roundedAmount,
+                Description = trimmedDescription,
+                CreatedAt = nowUtc
             };
-            dbContext.PayrollPeriods.Add(period);
-        }
-        else
-        {
-            existingAdjustmentSum = period.Lines
-                .Where(l => l.Kind == PayrollLineKind.Adjustment)
-                .Sum(l => l.AmountVnd);
-        }
+            dbContext.PayrollLines.Add(line);
 
-        var line = new PayrollLine
-        {
-            Id = Guid.NewGuid(),
-            PayrollPeriodId = period.Id,
-            Kind = PayrollLineKind.Adjustment,
-            BookingId = null,
-            InvoiceId = null,
-            AmountVnd = roundedAmount,
-            Description = trimmedDescription,
-            CreatedAt = nowUtc
-        };
-        dbContext.PayrollLines.Add(line);
+            period.AdjustmentVnd = existingAdjustmentSum + roundedAmount;
+            period.TotalVnd = projectedTotal;
+            period.UpdatedAt = nowUtc;
 
-        period.AdjustmentVnd = existingAdjustmentSum + roundedAmount;
-        period.TotalVnd = period.BaseSalaryVnd + period.SessionPayVnd + period.CommissionVnd + period.AdjustmentVnd;
-        period.UpdatedAt = nowUtc;
+            await dbContext.SaveChangesAsync(ct);
 
-        await dbContext.SaveChangesAsync(ct);
+            await eventLogService.LogAsync(
+                actorId: actorId,
+                actorRole: nameof(UserRole.Admin),
+                action: "PAYROLL_ADJUSTMENT_ADDED",
+                entity: "payroll_lines",
+                entityId: line.Id.ToString(),
+                metadata: new
+                {
+                    lineId = line.Id,
+                    payrollPeriodId = period.Id,
+                    ptId = period.PtId,
+                    targetYearMonth = normalizedMonth,
+                    amountVnd = roundedAmount,
+                    description = trimmedDescription,
+                    newTotalVnd = period.TotalVnd
+                },
+                ipAddress: ipAddress,
+                ct: ct);
 
-        await eventLogService.LogAsync(
-            actorId: actorId,
-            actorRole: nameof(UserRole.Admin),
-            action: "PAYROLL_ADJUSTMENT_ADDED",
-            entity: "payroll_lines",
-            entityId: line.Id.ToString(),
-            metadata: new
+            if (transaction is not null)
             {
-                lineId = line.Id,
-                payrollPeriodId = period.Id,
-                ptId = period.PtId,
-                targetYearMonth = normalizedMonth,
-                amountVnd = roundedAmount,
-                description = trimmedDescription,
-                newTotalVnd = period.TotalVnd
-            },
-            ipAddress: ipAddress,
-            ct: ct);
+                await transaction.CommitAsync(ct);
+            }
 
-        var reloaded = await dbContext.PayrollPeriods
-            .AsNoTracking()
-            .Include(p => p.Pt)
-            .Include(p => p.Lines)
-            .FirstAsync(p => p.Id == period.Id, ct);
+            var reloaded = await dbContext.PayrollPeriods
+                .AsNoTracking()
+                .Include(p => p.Pt)
+                .Include(p => p.Lines)
+                .FirstAsync(p => p.Id == period.Id, ct);
 
-        return MapPeriod(reloaded);
+            return MapPeriod(reloaded);
+        }
+        catch
+        {
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+            throw;
+        }
     }
 
     public async Task<IReadOnlyList<PayrollPeriodDto>> ListPayrollPeriodsAsync(

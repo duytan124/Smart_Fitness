@@ -160,6 +160,36 @@ public sealed class CashPaymentService(
 
         try
         {
+            if (isRelational)
+            {
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM users WHERE id = {member.Id} FOR UPDATE",
+                    ct);
+            }
+
+            if (planKind == SubscriptionKind.Pt && assignedPtProfile is not null)
+            {
+                var lockedActivePtSubs = await dbContext.Subscriptions
+                    .AsNoTracking()
+                    .Where(s =>
+                        s.MemberId == member.Id &&
+                        s.Kind == SubscriptionKind.Pt &&
+                        s.Status == SubscriptionRecordStatus.Active &&
+                        s.EndAt > nowUtc)
+                    .ToListAsync(ct);
+
+                foreach (var activeSub in lockedActivePtSubs)
+                {
+                    var remaining = activeSub.TotalSessions.HasValue
+                        ? Math.Max(0, activeSub.TotalSessions.Value - activeSub.UsedSessions - activeSub.HeldSessions)
+                        : 0;
+                    PricingAndSubscriptionRules.EnsureCanPurchasePtPackage(
+                        activeSub.AssignedPtId,
+                        remaining,
+                        assignedPtProfile.UserId);
+                }
+            }
+
             Promotion? promotion = null;
             var discountAmountVnd = 0m;
             var finalAmountVnd = originalAmountVnd;
@@ -167,6 +197,13 @@ public sealed class CashPaymentService(
             if (!string.IsNullOrWhiteSpace(request.PromotionCode))
             {
                 var normalizedCode = request.PromotionCode.Trim().ToUpperInvariant();
+                if (isRelational)
+                {
+                    await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                        $"SELECT 1 FROM promotions WHERE code = {normalizedCode} FOR UPDATE",
+                        ct);
+                }
+
                 promotion = await dbContext.Promotions
                     .FirstOrDefaultAsync(p => p.Code == normalizedCode, ct)
                     ?? throw new DomainException(

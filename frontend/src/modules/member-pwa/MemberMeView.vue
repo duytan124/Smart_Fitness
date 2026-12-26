@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  Bell,
   CalendarClock,
   ChevronRight,
   CreditCard,
@@ -8,9 +9,11 @@ import {
   Flame,
   LogOut,
   MessageSquare,
+  Moon,
   Printer,
   QrCode,
   Settings,
+  Sun,
   Trophy,
   UserCog,
 } from 'lucide-vue-next'
@@ -19,11 +22,13 @@ import { RouterLink, useRouter } from 'vue-router'
 import { getStandaloneState, requestContextualInstallPrompt } from '@/platform/pwa'
 import { storagePersisted } from '@/platform/offlineDb'
 import { getMySubscriptionsApi, SUBSCRIPTION_STATUS_LABELS } from '@/services/billingApi'
+import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import MemberBottomSheet from './components/MemberBottomSheet.vue'
 import { useMemberWeeklyWorkout } from './useMemberWeeklyWorkout'
 
 const router = useRouter()
+const appStore = useAppStore()
 const authStore = useAuthStore()
 const standalone = getStandaloneState()
 const { progress, loadWeeklyBundle } = useMemberWeeklyWorkout()
@@ -127,16 +132,16 @@ onMounted(() => {
 <template>
   <div class="space-y-5">
     <!-- Top Header: Avatar + Tên + Cài đặt (Image #7) -->
-    <div class="flex items-center justify-between gap-3 pt-1">
-      <div class="flex min-w-0 items-center gap-3.5">
+    <div class="flex items-center justify-between gap-2.5 pt-1">
+      <div class="flex min-w-0 items-center gap-3">
         <div
-          class="flex h-15 w-15 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#c8f135] via-[#9fd856] to-[#8364e8] text-lg font-black text-[#0b0e11]"
+          class="flex h-13 w-13 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#c8f135] via-[#9fd856] to-[#8364e8] text-base font-black text-[#0b0e11]"
         >
           {{ avatarInitials }}
         </div>
         <div class="min-w-0">
-          <h1 class="truncate text-2xl font-extrabold text-white">{{ displayName }}</h1>
-          <p class="mt-0.5 text-xs font-bold tracking-[0.14em] text-white/55 uppercase">
+          <h1 class="truncate text-lg font-extrabold text-white sm:text-2xl">{{ displayName }}</h1>
+          <p class="mt-0.5 text-[11px] font-bold tracking-[0.12em] text-white/55 uppercase">
             HỒ SƠ CỦA TÔI · {{ gateStatusLabel }}
           </p>
         </div>
@@ -144,7 +149,7 @@ onMounted(() => {
 
       <button
         type="button"
-        class="inline-flex min-h-12 shrink-0 cursor-pointer items-center gap-2 rounded-full border border-white/12 bg-[#161b22] px-4 py-2 text-xs font-bold text-white transition hover:border-[#c8f135]/50"
+        class="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-[#161b22] px-3.5 py-2 text-xs font-bold text-white transition hover:border-[#c8f135]/50"
         @click="settingsOpen = true"
       >
         <Settings class="h-4 w-4" />
@@ -318,6 +323,53 @@ onMounted(() => {
       @close="settingsOpen = false"
     >
       <div class="space-y-2.5 pb-2">
+        <!-- Chuyển đổi Nền tối / Nền sáng toàn bộ giao diện hội viên (chỉ trong Cài đặt) -->
+        <div
+          :class="[
+            'rounded-2xl border p-3',
+            appStore.isMemberLight
+              ? 'border-slate-200 bg-white'
+              : 'border-white/10 bg-white/[0.04]',
+          ]"
+        >
+          <p class="px-1 text-xs font-bold tracking-wider text-white/60 uppercase">
+            Màu nền giao diện
+          </p>
+          <div
+            :class="[
+              'mt-2 grid grid-cols-2 gap-1.5 rounded-xl p-1',
+              appStore.isMemberLight ? 'bg-slate-100' : 'bg-[#0e1217]',
+            ]"
+          >
+            <button
+              type="button"
+              class="inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg text-xs font-bold transition"
+              :class="
+                !appStore.isMemberLight
+                  ? 'bg-[#c8f135] text-[#0b0e11] shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              "
+              @click="appStore.setMemberTheme('dark')"
+            >
+              <Moon class="h-4 w-4" />
+              <span>Nền tối</span>
+            </button>
+            <button
+              type="button"
+              class="inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-lg text-xs font-bold transition"
+              :class="
+                appStore.isMemberLight
+                  ? 'bg-[#c8f135] text-[#0b0e11] shadow-xs'
+                  : 'text-white/70 hover:text-white'
+              "
+              @click="appStore.setMemberTheme('light')"
+            >
+              <Sun class="h-4 w-4" />
+              <span>Nền sáng</span>
+            </button>
+          </div>
+        </div>
+
         <div class="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-xs text-white/75">
           <p>
             Chế độ hiển thị:
@@ -346,6 +398,18 @@ onMounted(() => {
           </span>
           <ChevronRight class="h-4 w-4" />
         </button>
+
+        <RouterLink
+          to="/member/notifications"
+          class="flex min-h-13 items-center justify-between rounded-2xl border border-white/10 bg-white/[0.04] px-4 text-sm font-semibold text-white"
+          @click="settingsOpen = false"
+        >
+          <span class="inline-flex items-center gap-2.5">
+            <Bell class="h-4 w-4 text-[#ee4d2d]" />
+            <span>Thông báo hội viên</span>
+          </span>
+          <ChevronRight class="h-4 w-4 text-white/40" />
+        </RouterLink>
 
         <RouterLink
           to="/member/check-in"

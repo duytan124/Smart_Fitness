@@ -558,6 +558,14 @@ public sealed class OrderPaymentService(
             return new VnPayIpnResponse("97", "Invalid signature");
         }
 
+        var receivedTmnCode = GetQueryValue(queryParams, "vnp_TmnCode");
+        if (vnPayOptions.IsConfigured() &&
+            !string.IsNullOrWhiteSpace(receivedTmnCode) &&
+            !string.Equals(receivedTmnCode.Trim(), vnPayOptions.TmnCode, StringComparison.OrdinalIgnoreCase))
+        {
+            return new VnPayIpnResponse("97", "Invalid TmnCode");
+        }
+
         if (string.IsNullOrWhiteSpace(txnRef))
         {
             return new VnPayIpnResponse("01", "Order not found");
@@ -746,8 +754,8 @@ public sealed class OrderPaymentService(
                 return new VnPayIpnResponse("04", "Invalid amount");
             }
 
-            // Hóa đơn đã Paid là bất biến (BR-11, BR-31)
-            if (invoice.Status == InvoiceStatus.Paid)
+            // Hóa đơn đã Paid hoặc đã Failed là bất biến (BR-11, BR-31)
+            if (invoice.Status is InvoiceStatus.Paid or InvoiceStatus.Failed)
             {
                 if (transaction is not null)
                 {
@@ -762,18 +770,49 @@ public sealed class OrderPaymentService(
 
             if (isSuccess)
             {
-                invoice.Status = InvoiceStatus.Paid;
-                invoice.PaidAt = nowUtc;
-                invoice.VnpTransactionNo = Truncate(vnpTransactionNo, 64);
-                invoice.VnpResponseCode = Truncate(vnpResponseCode, 16);
-                invoice.UpdatedAt = nowUtc;
-
                 if (invoice.PromotionId.HasValue)
                 {
+                    if (isRelational)
+                    {
+                        await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                            $"SELECT 1 FROM promotions WHERE id = {invoice.PromotionId.Value} FOR UPDATE",
+                            ct);
+                    }
+
                     var promotion = await dbContext.Promotions
                         .FirstOrDefaultAsync(p => p.Id == invoice.PromotionId.Value, ct);
                     if (promotion is not null)
                     {
+                        if (promotion.MaxUses.HasValue && promotion.UsedCount >= promotion.MaxUses.Value)
+                        {
+                            invoice.Status = InvoiceStatus.Failed;
+                            invoice.VnpResponseCode = "PROMO_EXHAUSTED";
+                            invoice.UpdatedAt = nowUtc;
+                            await dbContext.SaveChangesAsync(ct);
+                            if (transaction is not null)
+                            {
+                                await transaction.CommitAsync(ct);
+                            }
+                            return new VnPayIpnResponse("02", "Promotion usage limit exceeded");
+                        }
+
+                        var existingVoucher = await dbContext.MemberVouchers
+                            .FirstOrDefaultAsync(
+                                v => v.PromotionId == promotion.Id && v.MemberId == invoice.MemberId,
+                                ct);
+                        if (existingVoucher is not null && existingVoucher.IsUsed && existingVoucher.InvoiceId != invoice.Id)
+                        {
+                            invoice.Status = InvoiceStatus.Failed;
+                            invoice.VnpResponseCode = "VOUCHER_USED";
+                            invoice.UpdatedAt = nowUtc;
+                            await dbContext.SaveChangesAsync(ct);
+                            if (transaction is not null)
+                            {
+                                await transaction.CommitAsync(ct);
+                            }
+                            return new VnPayIpnResponse("02", "Member voucher already used");
+                        }
+
                         promotion.UsedCount += 1;
                         promotion.UpdatedAt = nowUtc;
                     }
@@ -786,6 +825,12 @@ public sealed class OrderPaymentService(
                         nowUtc,
                         ct);
                 }
+
+                invoice.Status = InvoiceStatus.Paid;
+                invoice.PaidAt = nowUtc;
+                invoice.VnpTransactionNo = Truncate(vnpTransactionNo, 64);
+                invoice.VnpResponseCode = Truncate(vnpResponseCode, 16);
+                invoice.UpdatedAt = nowUtc;
 
                 var activation = await ActivateSubscriptionForPaidInvoiceAsync(invoice, nowUtc, ct);
 

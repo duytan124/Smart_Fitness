@@ -107,6 +107,13 @@ public sealed class PtBookingService(
 
         try
         {
+            if (isRelational)
+            {
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM subscriptions WHERE member_id = {memberId} AND kind = 'Pt' FOR UPDATE",
+                    ct);
+            }
+
             var matchingPtSubscriptions = await dbContext.Subscriptions
                 .Where(s =>
                     s.MemberId == memberId &&
@@ -125,7 +132,19 @@ public sealed class PtBookingService(
                     400);
             }
 
-            var subscription = matchingPtSubscriptions.FirstOrDefault(s =>
+            var validWindowSubs = matchingPtSubscriptions
+                .Where(s => s.EndAt >= endUtc)
+                .ToList();
+
+            if (validWindowSubs.Count == 0)
+            {
+                throw new DomainException(
+                    "BOOKING_PAST_SUBSCRIPTION_EXPIRY",
+                    "Khung giờ tập vượt quá thời hạn hiệu lực của gói PT hiện tại.",
+                    400);
+            }
+
+            var subscription = validWindowSubs.FirstOrDefault(s =>
                 (s.TotalSessions ?? 0) - s.UsedSessions - s.HeldSessions > 0)
                 ?? throw new DomainException(
                     "PT_NO_AVAILABLE_SESSIONS",
@@ -307,11 +326,15 @@ public sealed class PtBookingService(
                     409);
             }
 
-            if (BookingSlotRules.IsApprovalExpired(booking.StartAt, booking.CreatedAt, nowUtc))
+            var pendingSinceUtc = booking.UpdatedAt > booking.CreatedAt
+                ? booking.UpdatedAt
+                : booking.CreatedAt;
+
+            if (BookingSlotRules.IsApprovalExpired(booking.StartAt, pendingSinceUtc, nowUtc))
             {
                 throw new DomainException(
                     "BOOKING_APPROVAL_EXPIRED",
-                    "Lịch đặt đã quá hạn duyệt (trước giờ tập 1 giờ hoặc quá 24 giờ kể từ lúc tạo).",
+                    "Lịch đặt đã quá hạn duyệt (trước giờ tập 1 giờ hoặc quá 24 giờ kể từ lúc gửi yêu cầu).",
                     409);
             }
 
@@ -596,6 +619,14 @@ public sealed class PtBookingService(
                             409);
                     }
 
+                    if (nowUtc >= booking.StartAt)
+                    {
+                        throw new DomainException(
+                            "CANCEL_AFTER_START_FORBIDDEN",
+                            "Không thể hủy lịch sau khi buổi tập đã đến giờ bắt đầu. Vui lòng ghi nhận hoàn thành hoặc vắng mặt.",
+                            409);
+                    }
+
                     if (string.IsNullOrWhiteSpace(trimmedReason))
                     {
                         throw new DomainException(
@@ -759,6 +790,7 @@ public sealed class PtBookingService(
             var booking = await dbContext.PtBookings
                 .Include(b => b.Member)
                 .Include(b => b.Pt)
+                .Include(b => b.Subscription)
                 .FirstOrDefaultAsync(b => b.Id == bookingId, ct)
                 ?? throw new DomainException("BOOKING_NOT_FOUND", "Không tìm thấy lịch tập PT.", 404);
 
@@ -768,6 +800,33 @@ public sealed class PtBookingService(
                     "BOOKING_NOT_OWNER",
                     "Bạn chỉ có thể đổi lịch tập PT của chính mình.",
                     403);
+            }
+
+            if (booking.Member is not null && booking.Member.IsLocked)
+            {
+                throw new DomainException(
+                    "ACCOUNT_LOCKED",
+                    "Tài khoản hội viên đang bị khóa. Không thể đổi lịch tập PT.",
+                    403);
+            }
+
+            var memberGateStatus = await subscriptionGateService.GetMemberStatusAsync(memberId, ct);
+            if (memberGateStatus != SubscriptionStatus.Active)
+            {
+                throw new DomainException(
+                    "MEMBERSHIP_INACTIVE",
+                    "Gói hội viên chưa kích hoạt, đang bảo lưu hoặc đã hết hạn. Không thể đổi lịch tập PT.",
+                    403);
+            }
+
+            if (booking.Subscription is not null &&
+                (booking.Subscription.Status != SubscriptionRecordStatus.Active ||
+                 booking.Subscription.EndAt < newEndUtc))
+            {
+                throw new DomainException(
+                    "BOOKING_PAST_SUBSCRIPTION_EXPIRY",
+                    "Khung giờ mới nằm ngoài thời hạn hiệu lực của gói PT hiện tại.",
+                    400);
             }
 
             if (booking.Status is not (PtBookingStatus.Pending or PtBookingStatus.Approved))
@@ -1008,6 +1067,14 @@ public sealed class PtBookingService(
                 throw new DomainException(
                     "NOSHOW_TOO_EARLY",
                     "Chỉ có thể báo hội viên vắng mặt sau giờ bắt đầu ít nhất 15 phút.",
+                    400);
+            }
+
+            if (nowUtc > booking.EndAt.AddHours(PtBookingStateMachine.PtCompleteWindowHours))
+            {
+                throw new DomainException(
+                    "NOSHOW_WINDOW_EXPIRED",
+                    "Đã quá thời hạn 24 giờ sau khi buổi tập kết thúc để báo vắng mặt.",
                     400);
             }
 
@@ -1493,6 +1560,14 @@ public sealed class PtBookingService(
                     400);
             }
 
+            if (nowUtc > booking.EndAt.AddHours(PtBookingStateMachine.PtCompleteWindowHours))
+            {
+                throw new DomainException(
+                    "NOSHOW_WINDOW_EXPIRED",
+                    "Đã quá thời hạn 24 giờ sau khi buổi tập kết thúc để báo vắng mặt.",
+                    400);
+            }
+
             var fromStatus = booking.Status;
             booking.Status = PtBookingStatus.PtNoShowPendingResolution;
             booking.DisputeReason = trimmedReason;
@@ -1605,6 +1680,14 @@ public sealed class PtBookingService(
                     "BOOKING_INVALID_STATUS",
                     $"Chỉ có thể phân xử lịch đang khiếu nại hoặc chờ xử lý PT vắng mặt (trạng thái hiện tại: '{booking.Status.ToVietnameseLabel()}').",
                     409);
+            }
+
+            if (isComplete && request.RecordPtNoShowViolation)
+            {
+                throw new DomainException(
+                    "CONTRADICTORY_RESOLUTION",
+                    "Không thể đồng thời chốt hoàn thành buổi tập (tính lương PT) và ghi nhận lỗi PT vắng mặt.",
+                    400);
             }
 
             var fromStatus = booking.Status;

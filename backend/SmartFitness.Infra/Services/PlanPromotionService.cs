@@ -542,7 +542,18 @@ public sealed class PlanPromotionService(
             .ToList();
 
         dbContext.MemberVouchers.AddRange(newVouchers);
-        await dbContext.SaveChangesAsync(ct);
+        try
+        {
+            await dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            foreach (var v in newVouchers)
+            {
+                dbContext.Entry(v).State = EntityState.Detached;
+            }
+            return 0;
+        }
 
         if (!member.IsLocked && notificationService is not null)
         {
@@ -1174,6 +1185,11 @@ public sealed class PlanPromotionService(
         if (!promo.IsActive)
         {
             return "Inactive";
+        }
+
+        if (promo.MaxUses.HasValue && promo.UsedCount >= promo.MaxUses.Value)
+        {
+            return "Expired";
         }
 
         var utcNow = nowUtc.ToUniversalTime();
