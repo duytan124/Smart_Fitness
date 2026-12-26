@@ -111,7 +111,9 @@ public sealed class PtBookingFreezeHook(
         DateOnly toDate,
         CancellationToken ct = default)
     {
-        var (rangeStartUtc, rangeEndUtc) = BookingSlotRules.ToVietnamDayRangeUtc(fromDate, toDate);
+        var todayVn = VietnamTime.Today;
+        var effectiveFromDate = todayVn < fromDate ? todayVn : fromDate;
+        var (rangeStartUtc, rangeEndUtc) = BookingSlotRules.ToVietnamDayRangeUtc(effectiveFromDate, toDate);
 
         var overlapping = await dbContext.PtBookings
             .Include(b => b.Subscription)

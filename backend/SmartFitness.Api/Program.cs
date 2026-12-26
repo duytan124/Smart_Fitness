@@ -138,13 +138,18 @@ builder.Services.AddAuthorizationBuilder()
 var app = builder.Build();
 
 var startupVnPayOptions = app.Services.GetRequiredService<VnPayOptions>();
+var startupEmailOptions = app.Services.GetRequiredService<EmailOptions>();
 app.Logger.LogInformation(
-    "Đã nạp {EnvFileCount} tệp .env ({EnvFiles}). VNPay BaseUrl={BaseUrl}, ReturnUrl={ReturnUrl}, TmnCodeConfigured={TmnCodeConfigured}.",
+    "Đã nạp {EnvFileCount} tệp .env ({EnvFiles}). VNPay BaseUrl={BaseUrl}, ReturnUrl={ReturnUrl}, TmnCodeConfigured={TmnCodeConfigured}. Email Provider={EmailProvider}, SmtpHost={SmtpHost}, SmtpPort={SmtpPort}, SmtpConfigured={SmtpConfigured}.",
     loadedEnvFiles.Count,
     loadedEnvFiles.Count == 0 ? "none" : string.Join(", ", loadedEnvFiles.Select(Path.GetFileName)),
     startupVnPayOptions.BaseUrl,
     startupVnPayOptions.ReturnUrl,
-    startupVnPayOptions.IsConfigured());
+    startupVnPayOptions.IsConfigured(),
+    startupEmailOptions.Provider,
+    string.IsNullOrWhiteSpace(startupEmailOptions.SmtpHost) ? "none" : startupEmailOptions.SmtpHost,
+    startupEmailOptions.SmtpPort,
+    startupEmailOptions.UseSmtp());
 
 app.UseMiddleware<VietnameseExceptionMiddleware>();
 
@@ -243,6 +248,10 @@ if (DependencyInjection.IsHangfireEnabled(app.Configuration, app.Environment))
             "AutoCompleteBookings24hJob",
             job => job.AutoCompleteBookings24hAsync(CancellationToken.None),
             "*/10 * * * *");
+        recurringJobManager.AddOrUpdate<BookingBackgroundJobs>(
+            "ReleaseStaleApprovedBookingsJob",
+            job => job.ReleaseStaleApprovedBookingsAsync(CancellationToken.None),
+            "0 * * * *");
         recurringJobManager.AddOrUpdate<MaintenanceBackgroundJobs>(
             "PtRemindersJob",
             job => job.SendPtRemindersAsync(CancellationToken.None),

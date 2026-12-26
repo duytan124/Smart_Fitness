@@ -11,7 +11,8 @@ public sealed class MaintenanceBackgroundJobs(
     SmartFitnessDbContext dbContext,
     INotificationService notificationService,
     IEventLogService eventLogService,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    IChatRealtimeNotifier? chatRealtimeNotifier = null)
 {
     public const int CleanupBatchSize = 500;
     public const int ReadCleanupDays = 30;
@@ -212,6 +213,7 @@ public sealed class MaintenanceBackgroundJobs(
             .ToListAsync(ct);
 
         var unfrozenSubIds = new HashSet<Guid>();
+        var unfrozenMemberIds = new HashSet<Guid>();
         foreach (var freeze in overdueFreezes)
         {
             freeze.Status = FreezeStatus.Completed;
@@ -224,16 +226,65 @@ public sealed class MaintenanceBackgroundJobs(
                 sub.Status = SubscriptionRecordStatus.Active;
                 sub.FrozenAt = null;
                 sub.UpdatedAt = nowUtc;
+                if (sub.EndAt > nowUtc)
+                {
+                    unfrozenMemberIds.Add(sub.MemberId);
+                }
             }
         }
 
-        var totalChanges = expiredSubs.Count + depletedSubs.Count + unfrozenSubIds.Count;
+        var unlockedThreads = new List<SmartFitness.Core.Entities.DirectChatThread>();
+        if (unfrozenMemberIds.Count > 0)
+        {
+            var frozenThreads = await dbContext.DirectChatThreads
+                .Include(t => t.Subscription)
+                .Where(t =>
+                    unfrozenMemberIds.Contains(t.MemberId) &&
+                    t.IsReadOnly &&
+                    t.ReadOnlyReason == SmartFitness.Infra.Services.DirectChatService.ReasonMembershipFrozen)
+                .ToListAsync(ct);
+
+            foreach (var thread in frozenThreads)
+            {
+                var ptSub = thread.Subscription;
+                var ptStillUsable = ptSub is not null &&
+                    ptSub.Status == SubscriptionRecordStatus.Active &&
+                    ptSub.EndAt > nowUtc &&
+                    ptSub.AssignedPtId == thread.PtId &&
+                    (!ptSub.TotalSessions.HasValue || ptSub.UsedSessions < ptSub.TotalSessions.Value);
+
+                if (ptStillUsable)
+                {
+                    thread.IsReadOnly = false;
+                    thread.ReadOnlyReason = null;
+                    thread.UpdatedAt = nowUtc;
+                    unlockedThreads.Add(thread);
+                }
+            }
+        }
+
+        var totalChanges = expiredSubs.Count + depletedSubs.Count + unfrozenSubIds.Count + unlockedThreads.Count;
         if (totalChanges == 0)
         {
             return new SubscriptionLifecycleResult(0, 0, 0);
         }
 
         await dbContext.SaveChangesAsync(ct);
+
+        if (chatRealtimeNotifier is not null)
+        {
+            foreach (var thread in unlockedThreads)
+            {
+                try
+                {
+                    await chatRealtimeNotifier.NotifyThreadReadOnlyChangedAsync(thread.Id, false, null, ct);
+                }
+                catch
+                {
+                    // Bỏ qua lỗi SignalR phụ trong cron nền.
+                }
+            }
+        }
 
         var result = new SubscriptionLifecycleResult(
             expiredSubs.Count,

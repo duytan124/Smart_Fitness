@@ -12,7 +12,6 @@ import {
 } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import NotificationBell from '@/components/NotificationBell.vue'
 import { unlockAudioContext } from '@/platform/audio'
 import { getMySubscriptionsApi, type MemberSubscriptionsOverviewDto } from '@/services/billingApi'
 import {
@@ -24,6 +23,7 @@ import ActiveWorkoutDrawer from './components/ActiveWorkoutDrawer.vue'
 import DifficultySignalBadge from './components/DifficultySignalBadge.vue'
 import ExerciseVideoPlayer from './components/ExerciseVideoPlayer.vue'
 import MemberBottomSheet from './components/MemberBottomSheet.vue'
+import MemberNotificationButton from './components/MemberNotificationButton.vue'
 import MuscleFigureSvg from './components/MuscleFigureSvg.vue'
 import SegmentedRingGauge from './components/SegmentedRingGauge.vue'
 import {
@@ -195,9 +195,7 @@ onMounted(() => {
         >
           <QrCode class="h-5 w-5" />
         </RouterLink>
-        <div class="rounded-full bg-white/90 p-0.5 text-slate-900">
-          <NotificationBell />
-        </div>
+        <MemberNotificationButton />
       </div>
     </div>
 

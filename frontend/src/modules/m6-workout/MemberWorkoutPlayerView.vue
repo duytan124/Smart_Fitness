@@ -21,11 +21,10 @@ import {
   Trophy,
   UploadCloud,
   Volume2,
-  X,
 } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from '@/components/ui'
+import MemberBottomSheet from '@/modules/member-pwa/components/MemberBottomSheet.vue'
 import { playRestTimerBeep, unlockAudioContext } from '@/platform/audio'
 import { formatDateTimeVi, formatDateVi, formatKg } from '@/platform/format'
 import {
@@ -1154,28 +1153,28 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="space-y-4 pt-3">
     <!-- Shortcuts Row -->
-    <div class="grid grid-cols-2 gap-3">
+    <div class="grid grid-cols-2 gap-2.5">
       <RouterLink
         to="/member/bookings"
-        class="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm font-semibold text-emerald-800 transition-colors hover:bg-emerald-100"
+        class="flex min-h-12 items-center justify-center gap-2 rounded-full border border-[#c8f135]/35 bg-[#c8f135]/12 px-3 text-xs font-extrabold text-[#c8f135] transition hover:bg-[#c8f135]/20"
       >
         <CalendarClock class="h-4 w-4 shrink-0" aria-hidden="true" />
         <span>Đặt lịch PT</span>
       </RouterLink>
       <RouterLink
         to="/equipment/scan"
-        class="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800 shadow-xs transition-colors hover:bg-slate-50"
+        class="flex min-h-12 items-center justify-center gap-2 rounded-full border border-white/12 bg-[#14181e] px-3 text-xs font-extrabold text-white transition hover:border-[#2bc4ff]/45"
       >
-        <QrCode class="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+        <QrCode class="h-4 w-4 shrink-0 text-[#2bc4ff]" aria-hidden="true" />
         <span>Quét QR máy</span>
       </RouterLink>
     </div>
 
     <!-- Navigation Tabs (BR-05) -->
     <div
-      class="grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200 bg-slate-100 p-1"
+      class="flex items-center gap-1 rounded-full border border-white/10 bg-[#14181e] p-1"
       role="tablist"
       aria-label="Chế độ xem lịch tập"
     >
@@ -1183,189 +1182,234 @@ onBeforeUnmount(() => {
         type="button"
         role="tab"
         :aria-selected="activeTab === 'pt-plan'"
-        class="min-h-12 cursor-pointer rounded-xl px-2 py-2 text-xs font-semibold leading-tight transition-colors sm:text-sm"
+        class="min-h-11 flex-1 cursor-pointer rounded-full px-2 text-xs font-extrabold whitespace-nowrap transition"
         :class="
           activeTab === 'pt-plan'
-            ? 'bg-white text-emerald-700 shadow-xs'
-            : 'text-slate-600 hover:text-slate-900'
+            ? 'bg-[#c8f135] text-[#0b0e11] shadow-[0_0_16px_rgba(200,241,53,0.28)]'
+            : 'text-white/65 hover:text-white'
         "
         @click="activeTab = 'pt-plan'"
       >
-        Giáo án PT (Mặc định)
+        Giáo án PT
       </button>
       <button
         type="button"
         role="tab"
         :aria-selected="activeTab === 'ai-reference'"
-        class="min-h-12 cursor-pointer rounded-xl px-2 py-2 text-xs font-semibold leading-tight transition-colors sm:text-sm"
+        class="min-h-11 flex-[1.15] cursor-pointer rounded-full px-2 text-xs font-extrabold whitespace-nowrap transition"
         :class="
           activeTab === 'ai-reference'
-            ? 'bg-white text-emerald-700 shadow-xs'
-            : 'text-slate-600 hover:text-slate-900'
+            ? 'bg-[#c8f135] text-[#0b0e11] shadow-[0_0_16px_rgba(200,241,53,0.28)]'
+            : 'text-white/65 hover:text-white'
         "
         @click="activeTab = 'ai-reference'"
       >
-        Lộ trình AI (Tham khảo)
+        AI tham khảo
       </button>
       <button
         type="button"
         role="tab"
         :aria-selected="activeTab === 'progress'"
-        class="min-h-12 cursor-pointer rounded-xl px-2 py-2 text-xs font-semibold leading-tight transition-colors sm:text-sm"
+        class="min-h-11 flex-1 cursor-pointer rounded-full px-2 text-xs font-extrabold whitespace-nowrap transition"
         :class="
           activeTab === 'progress'
-            ? 'bg-white text-emerald-700 shadow-xs'
-            : 'text-slate-600 hover:text-slate-900'
+            ? 'bg-[#c8f135] text-[#0b0e11] shadow-[0_0_16px_rgba(200,241,53,0.28)]'
+            : 'text-white/65 hover:text-white'
         "
         @click="activeTab = 'progress'"
       >
-        Tiến độ &amp; Streak
+        Tiến độ
       </button>
     </div>
 
     <!-- Offline / Sync Status Strip -->
     <div
-      class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-xs"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-[1.5rem] border border-white/8 bg-[#14181e] px-4 py-3 text-xs"
     >
       <div class="flex min-w-0 items-center gap-2">
-        <CloudOff v-if="appStore.isOffline" class="h-4 w-4 shrink-0 text-amber-600" aria-hidden="true" />
-        <UploadCloud v-else class="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
-        <span class="font-medium text-slate-700">
+        <CloudOff v-if="appStore.isOffline" class="h-4 w-4 shrink-0 text-amber-300" aria-hidden="true" />
+        <UploadCloud v-else class="h-4 w-4 shrink-0 text-[#c8f135]" aria-hidden="true" />
+        <span class="font-bold text-white/80">
           {{ appStore.isOnline ? 'Trực tuyến' : 'Ngoại tuyến' }}
         </span>
-        <UiBadge :variant="pendingCount > 0 ? 'warning' : 'success'">
-          {{ pendingCount > 0 ? `${pendingCount} hiệp chờ đồng bộ` : 'Đã đồng bộ' }}
-        </UiBadge>
+        <span
+          class="rounded-full border px-2.5 py-0.5 text-[10px] font-bold"
+          :class="
+            pendingCount > 0
+              ? 'border-amber-400/35 bg-amber-400/15 text-amber-200'
+              : 'border-[#c8f135]/35 bg-[#c8f135]/14 text-[#c8f135]'
+          "
+        >
+          {{ pendingCount > 0 ? `${pendingCount} chờ đồng bộ` : 'Đã đồng bộ' }}
+        </span>
       </div>
-      <UiButton
-        variant="outline"
-        size="mobile"
-        class="min-h-12 px-3.5 text-xs"
+      <button
+        type="button"
+        class="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-white/14 bg-white/[0.06] px-3.5 text-xs font-bold text-white transition hover:border-[#c8f135]/45 disabled:opacity-45"
         :disabled="syncingQueue || appStore.isOffline"
         @click="syncPendingSets(true)"
       >
-        <Loader2 v-if="syncingQueue" class="h-4 w-4 animate-spin" aria-hidden="true" />
-        <RefreshCw v-else class="h-4 w-4" aria-hidden="true" />
-        <span>Đồng bộ ngay</span>
-      </UiButton>
+        <Loader2 v-if="syncingQueue" class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+        <RefreshCw v-else class="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Đồng bộ</span>
+      </button>
     </div>
 
-    <UiAlert v-if="feedbackError" variant="destructive" title="Có vấn đề xảy ra">
-      {{ feedbackError }}
-    </UiAlert>
-    <UiAlert v-if="feedbackSuccess" variant="success">
-      {{ feedbackSuccess }}
-    </UiAlert>
+    <div
+      v-if="feedbackError"
+      role="alert"
+      class="flex items-start gap-2 rounded-2xl border border-rose-400/35 bg-rose-500/14 px-4 py-3 text-xs font-semibold text-rose-200"
+    >
+      <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />
+      <span>{{ feedbackError }}</span>
+    </div>
+    <div
+      v-if="feedbackSuccess"
+      role="status"
+      class="flex items-start gap-2 rounded-2xl border border-[#c8f135]/35 bg-[#c8f135]/12 px-4 py-3 text-xs font-semibold text-[#d7fa5a]"
+    >
+      <CheckCircle2 class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>{{ feedbackSuccess }}</span>
+    </div>
 
     <!-- TAB 1: GIÁO ÁN PT (MẶC ĐỊNH) & WORKOUT PLAYER -->
     <div v-if="activeTab === 'pt-plan'" class="space-y-4">
-      <UiAlert v-if="hasActiveInjuryAlert" variant="destructive" title="Cảnh báo chấn thương đang hoạt động (BR-25)">
-        <p>
-          Hồ sơ của bạn ghi nhận:
-          <strong class="font-semibold">{{ activeInjuryLabels.join(', ') }}</strong>.
-          Hệ thống sẽ tự động loại trừ các bài tập chống chỉ định khi bạn chọn <em>Đổi bài buổi này</em>.
-        </p>
-      </UiAlert>
+      <div
+        v-if="hasActiveInjuryAlert"
+        role="alert"
+        class="flex items-start gap-2.5 rounded-[1.5rem] border border-rose-400/40 bg-rose-500/14 px-4 py-3 text-xs leading-relaxed text-rose-100"
+      >
+        <ShieldAlert class="mt-0.5 h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />
+        <div>
+          <p class="font-bold text-rose-200">Cảnh báo chấn thương đang hoạt động (BR-25)</p>
+          <p class="mt-0.5">
+            Hồ sơ ghi nhận: <strong>{{ activeInjuryLabels.join(', ') }}</strong>. Hệ thống tự
+            động loại trừ bài chống chỉ định khi chọn <em>Đổi bài buổi này</em>.
+          </p>
+        </div>
+      </div>
 
-      <UiAlert v-if="planError" variant="warning">
+      <div
+        v-if="planError"
+        role="note"
+        class="rounded-2xl border border-amber-400/35 bg-amber-400/12 px-4 py-3 text-xs font-semibold text-amber-100"
+      >
         {{ planError }}
-      </UiAlert>
+      </div>
 
       <!-- Session Status & Start/Finish -->
-      <UiCard>
-        <template #header>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 class="text-base font-bold text-slate-900">
-                {{ activePlan ? activePlan.title : 'Tự tập theo thư viện bài tập' }}
-              </h2>
-              <p class="mt-0.5 text-xs text-slate-500">
-                {{ primarySourceNote }}
-              </p>
-            </div>
-            <UiBadge variant="secondary">BR-34: Tự tập không giới hạn 120 phút</UiBadge>
-          </div>
-        </template>
-
-        <div class="space-y-3">
-          <div v-if="activeSession" class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-sm">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2 font-semibold text-emerald-900">
-                <CheckCircle2 class="h-4 w-4 text-emerald-700" aria-hidden="true" />
-                <span>Đang trong buổi tập</span>
-              </div>
-              <span class="text-xs font-medium text-emerald-800">
-                Bắt đầu: {{ formatDateTimeVi(activeSession.startedAt) }}
-              </span>
-            </div>
-            <p v-if="activeSession.planTitle" class="mt-1 text-xs text-emerald-800">
-              Giáo án: {{ activeSession.planTitle }}
-            </p>
-          </div>
-
-          <div v-if="!activeSession" class="space-y-2.5">
-            <UiInput
-              v-model="sessionNote"
-              placeholder="Ghi chú buổi tập (tùy chọn, ví dụ: buổi chân nhẹ)"
-            />
-            <UiButton
-              size="mobile"
-              class="w-full"
-              :disabled="sessionLoading || loadingPlan"
-              @click="handleStartSession"
+      <section class="space-y-3.5 rounded-[1.8rem] border border-white/10 bg-[#14181e] p-4">
+        <div class="space-y-1.5">
+          <div class="flex items-start justify-between gap-2">
+            <h2 class="text-base font-extrabold leading-snug text-white">
+              {{ activePlan ? activePlan.title : 'Tự tập theo thư viện bài tập' }}
+            </h2>
+            <span
+              class="shrink-0 rounded-full border border-white/12 bg-white/[0.06] px-2.5 py-0.5 text-[10px] font-bold text-white/70 whitespace-nowrap"
             >
-              <Loader2 v-if="sessionLoading" class="h-5 w-5 animate-spin" aria-hidden="true" />
-              <Play v-else class="h-5 w-5" aria-hidden="true" />
-              <span>Bắt đầu buổi tập</span>
-            </UiButton>
+              Không giới hạn 120p
+            </span>
           </div>
-
-          <div v-else class="space-y-2.5">
-            <UiInput
-              v-model="finishNote"
-              placeholder="Ghi chú tổng kết buổi tập (tùy chọn)"
-            />
-            <UiButton
-              variant="secondary"
-              size="mobile"
-              class="w-full"
-              :disabled="sessionLoading"
-              @click="handleFinishSession"
-            >
-              <Loader2 v-if="sessionLoading" class="h-5 w-5 animate-spin" aria-hidden="true" />
-              <Square v-else class="h-5 w-5" aria-hidden="true" />
-              <span>Kết thúc buổi tập</span>
-            </UiButton>
-          </div>
-
-          <!-- Wake Lock Toggle -->
-          <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
-            <div class="flex items-center gap-2 text-sm text-slate-700">
-              <Sun
-                class="h-4 w-4 shrink-0"
-                :class="wakeLockActive ? 'text-amber-500' : 'text-slate-400'"
-                aria-hidden="true"
-              />
-              <span>Giữ sáng màn hình khi tập</span>
-            </div>
-            <UiButton
-              :variant="wakeLockActive ? 'default' : 'outline'"
-              size="mobile"
-              class="min-h-12 px-4 text-xs"
-              @click="handleToggleWakeLock"
-            >
-              {{ wakeLockActive ? 'Đang bật' : wakeLockSupported ? 'Bật giữ sáng' : 'Xem hướng dẫn' }}
-            </UiButton>
-          </div>
-          <UiAlert v-if="wakeLockMessage" variant="info" class="text-xs">
-            {{ wakeLockMessage }}
-          </UiAlert>
+          <p class="text-[11px] leading-relaxed text-white/55">
+            {{ primarySourceNote }}
+          </p>
         </div>
-      </UiCard>
+
+        <div
+          v-if="activeSession"
+          class="rounded-2xl border border-[#c8f135]/35 bg-[#182217] p-3.5 text-xs"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 font-extrabold text-[#c8f135]">
+              <CheckCircle2 class="h-4 w-4" aria-hidden="true" />
+              <span>Đang trong buổi tập</span>
+            </div>
+            <span class="font-semibold text-white/70 tabular-nums">
+              {{ formatDateTimeVi(activeSession.startedAt) }}
+            </span>
+          </div>
+          <p v-if="activeSession.planTitle" class="mt-1 text-white/70">
+            Giáo án: {{ activeSession.planTitle }}
+          </p>
+        </div>
+
+        <div v-if="!activeSession" class="space-y-2.5">
+          <input
+            v-model="sessionNote"
+            type="text"
+            placeholder="Ghi chú buổi tập (VD: buổi chân nhẹ)"
+            class="flex min-h-12 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-4 text-base text-white placeholder:text-white/35 focus:border-[#c8f135] focus:outline-none"
+          />
+          <button
+            type="button"
+            class="flex min-h-13 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#c8f135] text-sm font-extrabold text-[#0b0e11] transition hover:bg-[#d5f94e] disabled:opacity-55"
+            :disabled="sessionLoading || loadingPlan"
+            @click="handleStartSession"
+          >
+            <Loader2 v-if="sessionLoading" class="h-5 w-5 animate-spin" aria-hidden="true" />
+            <Play v-else class="h-5 w-5" aria-hidden="true" />
+            <span>Bắt đầu buổi tập</span>
+          </button>
+        </div>
+
+        <div v-else class="space-y-2.5">
+          <input
+            v-model="finishNote"
+            type="text"
+            placeholder="Ghi chú tổng kết buổi tập (tùy chọn)"
+            class="flex min-h-12 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-4 text-base text-white placeholder:text-white/35 focus:border-[#c8f135] focus:outline-none"
+          />
+          <button
+            type="button"
+            class="flex min-h-13 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-white/20 bg-white text-sm font-extrabold text-[#0b0e11] transition hover:bg-white/90 disabled:opacity-55"
+            :disabled="sessionLoading"
+            @click="handleFinishSession"
+          >
+            <Loader2 v-if="sessionLoading" class="h-5 w-5 animate-spin" aria-hidden="true" />
+            <Square v-else class="h-4.5 w-4.5" aria-hidden="true" />
+            <span>Kết thúc buổi tập</span>
+          </button>
+        </div>
+
+        <!-- Wake Lock Toggle -->
+        <div
+          class="flex items-center justify-between gap-2 rounded-2xl border border-white/8 bg-white/[0.04] px-3.5 py-2.5"
+        >
+          <div class="flex min-w-0 items-center gap-2 text-xs font-semibold text-white/80">
+            <Sun
+              class="h-4 w-4 shrink-0"
+              :class="wakeLockActive ? 'text-[#c8f135]' : 'text-white/45'"
+              aria-hidden="true"
+            />
+            <span class="truncate">Giữ sáng màn hình khi tập</span>
+          </div>
+          <button
+            type="button"
+            class="min-h-10 shrink-0 cursor-pointer rounded-full border px-3.5 text-xs font-extrabold transition"
+            :class="
+              wakeLockActive
+                ? 'border-[#c8f135] bg-[#c8f135] text-[#0b0e11]'
+                : 'border-white/14 bg-white/[0.06] text-white'
+            "
+            @click="handleToggleWakeLock"
+          >
+            {{ wakeLockActive ? 'Đang bật' : wakeLockSupported ? 'Bật giữ sáng' : 'Hướng dẫn' }}
+          </button>
+        </div>
+        <p
+          v-if="wakeLockMessage"
+          class="rounded-2xl border border-[#2bc4ff]/30 bg-[#2bc4ff]/10 px-3.5 py-2.5 text-xs leading-relaxed text-[#cceeff]"
+        >
+          {{ wakeLockMessage }}
+        </p>
+      </section>
 
       <!-- Loading state -->
-      <div v-if="loadingPlan" class="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
-        <Loader2 class="h-5 w-5 animate-spin text-emerald-600" aria-hidden="true" />
+      <div
+        v-if="loadingPlan"
+        class="flex items-center justify-center gap-2 py-8 text-xs text-white/55"
+      >
+        <Loader2 class="h-5 w-5 animate-spin text-[#c8f135]" aria-hidden="true" />
         <span>Đang tải giáo án tập luyện...</span>
       </div>
 
@@ -1376,11 +1420,11 @@ onBeforeUnmount(() => {
             v-for="day in availableDays"
             :key="day"
             type="button"
-            class="min-h-12 cursor-pointer rounded-xl border px-4 py-2 text-sm font-semibold transition-colors"
+            class="min-h-11 cursor-pointer rounded-full border px-4 text-xs font-extrabold transition"
             :class="
               selectedDay === day
-                ? 'border-emerald-600 bg-emerald-600 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                ? 'border-[#c8f135] bg-[#c8f135] text-[#0b0e11]'
+                : 'border-white/12 bg-[#14181e] text-white/75 hover:text-white'
             "
             @click="selectedDay = day"
           >
@@ -1388,25 +1432,26 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <UiCard v-else>
-          <div class="space-y-2">
-            <label for="free-exercise-select" class="block text-sm font-semibold text-slate-900">
-              Chọn bài tập để tự tập
-            </label>
-            <p class="text-xs text-slate-500">
-              Bạn chưa có giáo án PT xuất bản. Bạn vẫn có thể chọn bài tập từ thư viện và ghi nhận hiệp tập.
-            </p>
-            <select
-              id="free-exercise-select"
-              v-model="selectedFreeExerciseId"
-              class="flex min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 focus-visible:border-emerald-600 focus-visible:outline-2 focus-visible:outline-emerald-600/25"
-            >
-              <option v-for="ex in exercisesCatalog" :key="ex.id" :value="ex.id">
-                {{ ex.name }} ({{ ex.primaryMuscleLabel }})
-              </option>
-            </select>
-          </div>
-        </UiCard>
+        <section
+          v-else
+          class="space-y-2.5 rounded-[1.75rem] border border-white/8 bg-[#14181e] p-4"
+        >
+          <label for="free-exercise-select" class="block text-sm font-extrabold text-white">
+            Chọn bài tập để tự tập
+          </label>
+          <p class="text-xs text-white/55">
+            Bạn chưa có giáo án PT xuất bản. Bạn vẫn chọn được bài từ thư viện và ghi nhận hiệp.
+          </p>
+          <select
+            id="free-exercise-select"
+            v-model="selectedFreeExerciseId"
+            class="flex min-h-12 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-4 text-base font-semibold text-white focus:border-[#c8f135] focus:outline-none"
+          >
+            <option v-for="ex in exercisesCatalog" :key="ex.id" :value="ex.id">
+              {{ ex.name }} ({{ ex.primaryMuscleLabel }})
+            </option>
+          </select>
+        </section>
 
         <!-- Exercise Selector Pills -->
         <div v-if="displayItems.length > 1" class="flex gap-2 overflow-x-auto pb-1">
@@ -1414,253 +1459,280 @@ onBeforeUnmount(() => {
             v-for="item in displayItems"
             :key="item.key"
             type="button"
-            class="min-h-12 shrink-0 cursor-pointer rounded-xl border px-3.5 py-2 text-left text-xs font-semibold transition-colors"
+            class="min-h-11 shrink-0 cursor-pointer rounded-full border px-3.5 text-left text-xs font-bold transition"
             :class="
               currentItem?.key === item.key
-                ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                ? 'border-[#c8f135] bg-[#c8f135]/16 text-[#c8f135]'
+                : 'border-white/12 bg-[#14181e] text-white/75 hover:text-white'
             "
             @click="selectedItemKey = item.key"
           >
             <span>{{ item.orderIndex }}. {{ item.effectiveName }}</span>
-            <span v-if="item.isSubstituted" class="ml-1 text-[10px] text-amber-700">(Tạm đổi)</span>
+            <span v-if="item.isSubstituted" class="ml-1 text-[10px] text-amber-300">(Đổi)</span>
           </button>
         </div>
 
         <!-- Active Exercise Player Card -->
-        <UiCard v-if="currentItem">
-          <template #header>
-            <div class="flex flex-wrap items-start justify-between gap-2">
-              <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-2">
-                  <h3 class="text-base font-bold text-slate-900">
-                    {{ currentItem.effectiveName }}
-                  </h3>
-                  <UiBadge v-if="currentItem.isSubstituted" variant="warning">
-                    Tạm đổi buổi này
-                  </UiBadge>
-                  <UiBadge v-if="currentItem.difficultyLabel" variant="outline">
-                    {{ currentItem.difficultyLabel }}
-                  </UiBadge>
-                </div>
-                <p class="mt-1 text-xs text-slate-600">
-                  Mục tiêu: <strong>{{ currentItem.setsTarget }} hiệp</strong> ×
-                  <strong>{{ currentItem.repsTarget }} reps</strong> · Nghỉ gợi ý
-                  <strong>{{ currentItem.restSeconds }} giây</strong>
-                  <span v-if="currentItem.equipmentName"> · {{ currentItem.equipmentName }}</span>
-                </p>
-                <p v-if="currentItem.isSubstituted" class="mt-1 text-xs font-medium text-amber-800">
-                  Đang thay thế tạm cho "{{ currentItem.originalExerciseName }}" — giáo án PT gốc không thay đổi.
-                </p>
-              </div>
-              <div class="flex flex-wrap gap-2">
-                <UiButton
-                  v-if="currentItem.isSubstituted"
-                  variant="outline"
-                  size="mobile"
-                  class="min-h-12 px-3 text-xs"
-                  @click="revertSubstitution(currentItem.key)"
-                >
-                  <RotateCcw class="h-4 w-4" aria-hidden="true" />
-                  <span>Bài gốc</span>
-                </UiButton>
-                <UiButton
-                  variant="outline"
-                  size="mobile"
-                  class="min-h-12 px-3 text-xs"
-                  :disabled="!currentItem.originalExerciseId"
-                  @click="openAlternativesModal(currentItem)"
-                >
-                  <ArrowLeftRight class="h-4 w-4" aria-hidden="true" />
-                  <span>Đổi bài buổi này</span>
-                </UiButton>
-              </div>
-            </div>
-          </template>
-
-          <div class="space-y-4">
-            <!-- Video / Setup Guide Fallback -->
-            <div class="overflow-hidden rounded-xl border border-slate-200 bg-slate-900">
-              <video
-                v-if="currentItem.videoUrl && !videoLoadError"
-                :key="currentItem.videoUrl"
-                :src="currentItem.videoUrl"
-                playsinline
-                muted
-                autoplay
-                loop
-                controls
-                class="aspect-video w-full object-cover"
-                @error="videoLoadError = true"
-              />
-              <div
-                v-else
-                class="flex flex-col items-start gap-2 bg-slate-50 p-4 text-sm text-slate-700"
+        <section
+          v-if="currentItem"
+          class="space-y-4 rounded-[1.8rem] border border-white/10 bg-[#14181e] p-4"
+        >
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <h3 class="text-base font-extrabold text-white">
+                {{ currentItem.effectiveName }}
+              </h3>
+              <span
+                v-if="currentItem.isSubstituted"
+                class="rounded-full border border-amber-400/35 bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold text-amber-200"
               >
-                <div class="flex items-center gap-2 font-semibold text-slate-900">
-                  <Dumbbell class="h-4 w-4 text-emerald-600" aria-hidden="true" />
-                  <span>Hướng dẫn kỹ thuật (chưa có video minh họa)</span>
-                </div>
-                <p class="leading-relaxed">{{ currentItem.setupGuide }}</p>
-              </div>
+                Tạm đổi buổi này
+              </span>
+              <span
+                v-if="currentItem.difficultyLabel"
+                class="rounded-full border border-white/14 bg-white/[0.06] px-2 py-0.5 text-[10px] font-bold text-white/75"
+              >
+                {{ currentItem.difficultyLabel }}
+              </span>
             </div>
-
-            <p v-if="currentItem.videoUrl && !videoLoadError" class="text-xs leading-relaxed text-slate-600">
-              <strong>Hướng dẫn:</strong> {{ currentItem.setupGuide }}
+            <p class="text-xs text-white/60 tabular-nums">
+              Mục tiêu: <strong class="text-white">{{ currentItem.setsTarget }} hiệp</strong> ×
+              <strong class="text-white">{{ currentItem.repsTarget }} reps</strong> · Nghỉ
+              <strong class="text-[#c8f135]">{{ currentItem.restSeconds }}s</strong>
+              <span v-if="currentItem.equipmentName"> · {{ currentItem.equipmentName }}</span>
             </p>
-            <p v-if="currentItem.note" class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              <strong>Lưu ý PT:</strong> {{ currentItem.note }}
+            <p v-if="currentItem.isSubstituted" class="text-xs font-semibold text-amber-200">
+              Thay tạm cho "{{ currentItem.originalExerciseName }}" — giáo án PT gốc không đổi.
             </p>
 
-            <!-- Server-Anchored Rest Timer -->
-            <div class="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2 text-sm font-bold text-slate-900">
-                  <Timer class="h-4 w-4 text-emerald-600" aria-hidden="true" />
-                  <span>Đồng hồ nghỉ giữa hiệp</span>
-                </div>
-                <div class="flex items-center gap-1.5 text-[11px] text-slate-500">
-                  <Volume2 class="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{{ timerUsingLocalClock ? 'Đồng hồ cục bộ' : 'Neo giờ máy chủ (±1s)' }}</span>
-                </div>
-              </div>
-
-              <div class="flex items-center justify-between gap-4">
-                <div class="text-4xl font-extrabold tabular-nums tracking-tight text-slate-900">
-                  {{ timerRunning ? timerFormatted : `${restSecondsInput}s` }}
-                </div>
-                <div class="flex gap-2">
-                  <UiButton
-                    v-if="!timerRunning"
-                    size="mobile"
-                    :disabled="timerLoading"
-                    @click="handleStartRestTimer()"
-                  >
-                    <Play class="h-4 w-4" aria-hidden="true" />
-                    <span>Bắt đầu nghỉ</span>
-                  </UiButton>
-                  <UiButton
-                    v-else
-                    variant="destructive"
-                    size="mobile"
-                    @click="stopRestTimer"
-                  >
-                    <Square class="h-4 w-4" aria-hidden="true" />
-                    <span>Dừng</span>
-                  </UiButton>
-                </div>
-              </div>
-
-              <div v-if="timerRunning" class="h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                <div
-                  class="h-full bg-emerald-600 transition-all duration-200"
-                  :style="{ width: `${timerProgressPercent}%` }"
-                />
-              </div>
-
-              <div class="grid grid-cols-4 gap-2">
-                <button
-                  v-for="preset in REST_PRESETS"
-                  :key="preset"
-                  type="button"
-                  class="min-h-12 cursor-pointer rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-800 transition-colors hover:bg-emerald-50 hover:border-emerald-400"
-                  @click="handleStartRestTimer(preset)"
-                >
-                  {{ preset }}s
-                </button>
-              </div>
-              <p class="text-[11px] text-slate-500">
-                Tự động phát âm báo Web Audio khi hết giờ
-                <span v-if="vibrationSupported">và rung thiết bị.</span>
-                <span v-else>(thiết bị không hỗ trợ rung nên chỉ phát âm thanh).</span>
-              </p>
-            </div>
-
-            <!-- Offline-first Set Logging Form -->
-            <div class="rounded-2xl border border-emerald-200 bg-white p-4 space-y-3">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <h4 class="text-sm font-bold text-slate-900">Ghi nhận hiệp tập</h4>
-                <span class="text-[11px] font-medium text-slate-500">Lưu tạm ngoại tuyến qua IndexedDB</span>
-              </div>
-
-              <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <label class="space-y-1 text-xs font-medium text-slate-700">
-                  <span>Hiệp số</span>
-                  <UiInput v-model="setNumberInput" type="number" class="min-h-12" />
-                </label>
-                <label class="space-y-1 text-xs font-medium text-slate-700">
-                  <span>Số reps</span>
-                  <UiInput v-model="repsInput" type="number" class="min-h-12" />
-                </label>
-                <label class="space-y-1 text-xs font-medium text-slate-700">
-                  <span>Mức tạ (kg)</span>
-                  <UiInput v-model="weightKgInput" type="number" class="min-h-12" />
-                </label>
-                <label class="space-y-1 text-xs font-medium text-slate-700">
-                  <span>RPE (1–10)</span>
-                  <UiInput v-model="rpeInput" type="number" placeholder="Tùy chọn" class="min-h-12" />
-                </label>
-              </div>
-
-              <UiInput
-                v-model="setNoteInput"
-                placeholder="Ghi chú hiệp (ví dụ: form tốt, mỏi tay sau)"
-                class="min-h-12"
-              />
-
-              <UiButton
-                size="mobile"
-                class="w-full"
-                :disabled="loggingSet || !activeSession"
-                @click="handleLogSet"
+            <div class="flex flex-wrap gap-2 pt-0.5">
+              <button
+                v-if="currentItem.isSubstituted"
+                type="button"
+                class="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-white/14 bg-white/[0.06] px-3.5 text-xs font-bold text-white"
+                @click="revertSubstitution(currentItem.key)"
               >
-                <Loader2 v-if="loggingSet" class="h-5 w-5 animate-spin" aria-hidden="true" />
-                <CheckCircle2 v-else class="h-5 w-5" aria-hidden="true" />
-                <span>Ghi nhận hiệp tập</span>
-              </UiButton>
-
-              <p class="rounded-lg bg-slate-50 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
-                <strong>Lưu ý bảo mật (X-08):</strong> Bộ nhớ ngoại tuyến IndexedDB
-                <em>chỉ lưu tạm hiệp tập, số reps và mức tạ</em> — tuyệt đối không bao giờ lưu thanh toán,
-                đặt lịch PT hay check-in.
-              </p>
+                <RotateCcw class="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Bài gốc</span>
+              </button>
+              <button
+                type="button"
+                class="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[#2bc4ff]/35 bg-[#2bc4ff]/12 px-3.5 text-xs font-bold text-[#7bd9ff] disabled:opacity-45"
+                :disabled="!currentItem.originalExerciseId"
+                @click="openAlternativesModal(currentItem)"
+              >
+                <ArrowLeftRight class="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Đổi bài buổi này</span>
+              </button>
             </div>
           </div>
-        </UiCard>
+
+          <!-- Video / Setup Guide Fallback -->
+          <div class="overflow-hidden rounded-2xl border border-white/10 bg-black">
+            <video
+              v-if="currentItem.videoUrl && !videoLoadError"
+              :key="currentItem.videoUrl"
+              :src="currentItem.videoUrl"
+              playsinline
+              muted
+              autoplay
+              loop
+              controls
+              class="aspect-video w-full object-cover"
+              @error="videoLoadError = true"
+            />
+            <div
+              v-else
+              class="flex flex-col items-start gap-2 bg-[#0f1318] p-4 text-xs text-white/75"
+            >
+              <div class="flex items-center gap-2 font-bold text-white">
+                <Dumbbell class="h-4 w-4 text-[#c8f135]" aria-hidden="true" />
+                <span>Hướng dẫn kỹ thuật (chưa có video minh họa)</span>
+              </div>
+              <p class="leading-relaxed">{{ currentItem.setupGuide }}</p>
+            </div>
+          </div>
+
+          <p
+            v-if="currentItem.videoUrl && !videoLoadError"
+            class="text-xs leading-relaxed text-white/65"
+          >
+            <strong class="text-white">Hướng dẫn:</strong> {{ currentItem.setupGuide }}
+          </p>
+          <p
+            v-if="currentItem.note"
+            class="rounded-2xl border border-amber-400/28 bg-amber-400/12 px-3.5 py-2.5 text-xs text-amber-100"
+          >
+            <strong>Lưu ý PT:</strong> {{ currentItem.note }}
+          </p>
+
+          <!-- Server-Anchored Rest Timer -->
+          <div class="space-y-3 rounded-2xl border border-white/10 bg-[#0f1318] p-4">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-xs font-extrabold text-white">
+                <Timer class="h-4 w-4 text-[#c8f135]" aria-hidden="true" />
+                <span>Đồng hồ nghỉ giữa hiệp</span>
+              </div>
+              <div class="flex items-center gap-1 text-[10px] font-semibold text-white/50">
+                <Volume2 class="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{{ timerUsingLocalClock ? 'Cục bộ' : 'Neo giờ máy chủ' }}</span>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-3">
+              <div class="text-4xl font-black tracking-tight text-white tabular-nums">
+                {{ timerRunning ? timerFormatted : `${restSecondsInput}s` }}
+              </div>
+              <button
+                v-if="!timerRunning"
+                type="button"
+                class="inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-full bg-[#c8f135] px-5 text-sm font-extrabold text-[#0b0e11] transition hover:bg-[#d5f94e] disabled:opacity-55"
+                :disabled="timerLoading"
+                @click="handleStartRestTimer()"
+              >
+                <Play class="h-4 w-4" aria-hidden="true" />
+                <span>Nghỉ</span>
+              </button>
+              <button
+                v-else
+                type="button"
+                class="inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-full bg-rose-500 px-5 text-sm font-extrabold text-white transition hover:bg-rose-400"
+                @click="stopRestTimer"
+              >
+                <Square class="h-4 w-4" aria-hidden="true" />
+                <span>Dừng</span>
+              </button>
+            </div>
+
+            <div v-if="timerRunning" class="h-2 w-full overflow-hidden rounded-full bg-white/[0.1]">
+              <div
+                class="h-full bg-[#c8f135] transition-all duration-200"
+                :style="{ width: `${timerProgressPercent}%` }"
+              />
+            </div>
+
+            <div class="grid grid-cols-4 gap-2">
+              <button
+                v-for="preset in REST_PRESETS"
+                :key="preset"
+                type="button"
+                class="min-h-11 cursor-pointer rounded-full border border-white/12 bg-white/[0.05] text-xs font-extrabold text-white tabular-nums transition hover:border-[#c8f135]/50 hover:text-[#c8f135]"
+                @click="handleStartRestTimer(preset)"
+              >
+                {{ preset }}s
+              </button>
+            </div>
+            <p class="text-[11px] text-white/45">
+              Phát âm báo Web Audio khi hết giờ
+              <span v-if="vibrationSupported">và rung thiết bị.</span>
+              <span v-else>(thiết bị không hỗ trợ rung nên chỉ phát âm thanh).</span>
+            </p>
+          </div>
+
+          <!-- Offline-first Set Logging Form -->
+          <div class="space-y-3 rounded-2xl border border-[#c8f135]/28 bg-[#161e16] p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class="text-sm font-extrabold text-white">Ghi nhận hiệp tập</h4>
+              <span class="text-[10px] font-semibold text-[#c8f135]/80">Lưu ngoại tuyến IndexedDB</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5">
+              <label class="space-y-1 text-[11px] font-bold text-white/70">
+                <span>Hiệp số</span>
+                <input
+                  v-model="setNumberInput"
+                  type="number"
+                  inputmode="numeric"
+                  class="flex min-h-12 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-3 text-center text-base font-black text-white tabular-nums focus:border-[#c8f135] focus:outline-none"
+                />
+              </label>
+              <label class="space-y-1 text-[11px] font-bold text-white/70">
+                <span>Số reps</span>
+                <input
+                  v-model="repsInput"
+                  type="number"
+                  inputmode="numeric"
+                  class="flex min-h-12 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-3 text-center text-base font-black text-white tabular-nums focus:border-[#c8f135] focus:outline-none"
+                />
+              </label>
+              <label class="space-y-1 text-[11px] font-bold text-white/70">
+                <span>Mức tạ (kg)</span>
+                <input
+                  v-model="weightKgInput"
+                  type="number"
+                  inputmode="decimal"
+                  class="flex min-h-12 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-3 text-center text-base font-black text-white tabular-nums focus:border-[#c8f135] focus:outline-none"
+                />
+              </label>
+              <label class="space-y-1 text-[11px] font-bold text-white/70">
+                <span>RPE (1–10)</span>
+                <input
+                  v-model="rpeInput"
+                  type="number"
+                  inputmode="decimal"
+                  placeholder="Tùy chọn"
+                  class="flex min-h-12 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-3 text-center text-base font-black text-white tabular-nums placeholder:font-normal placeholder:text-white/35 focus:border-[#c8f135] focus:outline-none"
+                />
+              </label>
+            </div>
+
+            <input
+              v-model="setNoteInput"
+              type="text"
+              placeholder="Ghi chú hiệp (VD: form tốt, mỏi tay sau)"
+              class="flex min-h-12 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-4 text-base text-white placeholder:text-white/35 focus:border-[#c8f135] focus:outline-none"
+            />
+
+            <button
+              type="button"
+              class="flex min-h-13 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#c8f135] text-sm font-extrabold text-[#0b0e11] transition hover:bg-[#d5f94e] disabled:cursor-not-allowed disabled:opacity-50"
+              :disabled="loggingSet || !activeSession"
+              @click="handleLogSet"
+            >
+              <Loader2 v-if="loggingSet" class="h-5 w-5 animate-spin" aria-hidden="true" />
+              <CheckCircle2 v-else class="h-5 w-5" aria-hidden="true" />
+              <span>Ghi nhận hiệp tập</span>
+            </button>
+
+            <p class="rounded-xl border border-white/8 bg-black/25 px-3 py-2 text-[11px] leading-relaxed text-white/55">
+              <strong class="text-white/80">Bảo mật (X-08):</strong> IndexedDB <em>chỉ lưu hiệp tập, reps và tạ</em> — không bao giờ lưu thanh toán, đặt lịch PT hay check-in.
+            </p>
+          </div>
+        </section>
 
         <!-- Session Logged Sets -->
-        <UiCard v-if="mergedSessionLogs.length > 0">
-          <template #header>
-            <div class="flex items-center justify-between gap-2">
-              <h3 class="text-sm font-bold text-slate-900">
-                Các hiệp đã ghi trong buổi ({{ mergedSessionLogs.length }})
-              </h3>
-            </div>
-          </template>
-          <ul class="divide-y divide-slate-100">
+        <section
+          v-if="mergedSessionLogs.length > 0"
+          class="space-y-3 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-4"
+        >
+          <h3 class="text-sm font-extrabold text-white">
+            Các hiệp đã ghi trong buổi ({{ mergedSessionLogs.length }})
+          </h3>
+          <ul class="space-y-2">
             <li
               v-for="row in mergedSessionLogs"
               :key="row.clientUuid"
-              class="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
+              class="flex items-start justify-between gap-2 rounded-2xl border border-white/8 bg-white/[0.03] px-3.5 py-2.5 text-xs"
             >
-              <div class="min-w-0">
-                <p class="font-semibold text-slate-900">
+              <div class="min-w-0 space-y-0.5">
+                <p class="font-bold text-white">
                   {{ row.exerciseName }} · Hiệp {{ row.setNo }}
                 </p>
-                <p class="text-xs text-slate-600">
+                <p class="text-white/65 tabular-nums">
                   {{ row.reps }} reps × {{ formatKg(row.weightKg) }}
                   <span v-if="row.rpe !== null"> · RPE {{ row.rpe }}</span>
-                  <span v-if="row.substitutedFromName"> · Thay cho {{ row.substitutedFromName }}</span>
+                  <span v-if="row.substitutedFromName"> · Thay {{ row.substitutedFromName }}</span>
                 </p>
-                <p v-if="row.note" class="text-xs text-slate-500">{{ row.note }}</p>
+                <p v-if="row.note" class="text-white/50">{{ row.note }}</p>
               </div>
-              <UiBadge
-                :variant="
+              <span
+                class="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold"
+                :class="
                   row.status === 'synced'
-                    ? 'success'
+                    ? 'border-[#c8f135]/35 bg-[#c8f135]/14 text-[#c8f135]'
                     : row.status === 'conflict'
-                      ? 'destructive'
-                      : 'warning'
+                      ? 'border-rose-400/35 bg-rose-500/16 text-rose-200'
+                      : 'border-amber-400/35 bg-amber-400/15 text-amber-200'
                 "
               >
                 {{
@@ -1670,418 +1742,425 @@ onBeforeUnmount(() => {
                       ? 'Xung đột'
                       : 'Chờ đồng bộ'
                 }}
-              </UiBadge>
+              </span>
             </li>
           </ul>
-        </UiCard>
+        </section>
       </template>
     </div>
 
     <!-- TAB 2: LỘ TRÌNH AI (THAM KHẢO - BR-05) -->
     <div v-else-if="activeTab === 'ai-reference'" class="space-y-4">
-      <UiCard>
-        <template #header>
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <Sparkles class="h-5 w-5 text-emerald-600" aria-hidden="true" />
-              <h2 class="text-base font-bold text-slate-900">Lộ trình AI (Tham khảo)</h2>
-            </div>
-            <UiBadge v-if="aiRoadmap" :variant="aiRoadmap.generatedSource === 'Gemini' ? 'success' : 'secondary'">
-              {{
-                aiRoadmap.generatedSource === 'Gemini'
-                  ? 'Gemini AI'
-                  : aiRoadmap.isUnder18
-                    ? 'Lộ trình mẫu an toàn (<18 tuổi)'
-                    : 'Lộ trình mẫu theo TDEE'
-              }}
-            </UiBadge>
+      <section class="space-y-3.5 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <Sparkles class="h-5 w-5 text-[#c8f135]" aria-hidden="true" />
+            <h2 class="text-base font-extrabold text-white">Lộ trình AI (Tham khảo)</h2>
           </div>
-        </template>
-        <div class="space-y-3 text-sm text-slate-700">
-          <UiAlert variant="info" title="Nguyên tắc ưu tiên giáo án (BR-05)">
-            Giáo án do Huấn luyện viên (PT) xây dựng và xuất bản luôn là lộ trình mặc định chính.
-            Lộ trình gợi ý bởi AI <strong>chỉ mang tính tham khảo (chỉ đọc)</strong> và
-            <strong>không bao giờ tự động ghi đè giáo án PT</strong>.
-          </UiAlert>
-          <div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">
-            <span class="font-bold">Nội dung tạo bởi AI · Miễn trừ trách nhiệm y khoa:</span>
-            {{ aiRoadmap?.aiDisclosureVi ?? AI_DISCLOSURE_VI }}
-            {{ aiRoadmap?.disclaimerVi ?? AI_MEDICAL_DISCLAIMER_VI }}
-          </div>
-
-          <div
-            v-if="aiRoadmapLoading"
-            class="flex items-center justify-center gap-2 py-6 text-sm text-slate-500"
+          <span
+            v-if="aiRoadmap"
+            class="rounded-full border px-2.5 py-0.5 text-[10px] font-bold"
+            :class="
+              aiRoadmap.generatedSource === 'Gemini'
+                ? 'border-[#c8f135]/35 bg-[#c8f135]/14 text-[#c8f135]'
+                : 'border-white/14 bg-white/[0.06] text-white/75'
+            "
           >
-            <Loader2 class="h-5 w-5 animate-spin text-emerald-600" aria-hidden="true" />
-            <span>Đang tải lộ trình AI tham khảo...</span>
-          </div>
+            {{
+              aiRoadmap.generatedSource === 'Gemini'
+                ? 'Gemini AI'
+                : aiRoadmap.isUnder18
+                  ? 'Mẫu an toàn (<18t)'
+                  : 'Mẫu theo TDEE'
+            }}
+          </span>
+        </div>
 
-          <UiAlert v-else-if="aiRoadmapError" variant="destructive">
-            {{ aiRoadmapError }}
-          </UiAlert>
+        <div class="rounded-2xl border border-[#2bc4ff]/30 bg-[#2bc4ff]/10 p-3 text-xs leading-relaxed text-[#d4f1ff]">
+          <strong>Nguyên tắc ưu tiên giáo án (BR-05):</strong> Giáo án PT luôn là lộ trình chính.
+          Lộ trình AI <strong>chỉ mang tính tham khảo (chỉ đọc)</strong> và không ghi đè giáo án PT.
+        </div>
 
-          <p v-else-if="!aiRoadmap" class="rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
-            Bạn chưa tạo lộ trình AI nào. Mở mục <strong>AI / Dinh dưỡng (M7)</strong> để tạo gợi ý tham khảo an toàn.
+        <div class="rounded-2xl border border-amber-400/35 bg-amber-400/12 p-3 text-xs leading-relaxed text-amber-100">
+          <span class="font-bold text-amber-200">Nội dung tạo bởi AI · Miễn trừ y khoa:</span>
+          {{ aiRoadmap?.aiDisclosureVi ?? AI_DISCLOSURE_VI }}
+          {{ aiRoadmap?.disclaimerVi ?? AI_MEDICAL_DISCLAIMER_VI }}
+        </div>
+
+        <div
+          v-if="aiRoadmapLoading"
+          class="flex items-center justify-center gap-2 py-6 text-xs text-white/55"
+        >
+          <Loader2 class="h-5 w-5 animate-spin text-[#c8f135]" aria-hidden="true" />
+          <span>Đang tải lộ trình AI tham khảo...</span>
+        </div>
+
+        <div
+          v-else-if="aiRoadmapError"
+          role="alert"
+          class="rounded-2xl border border-rose-400/35 bg-rose-500/14 p-3.5 text-xs text-rose-200"
+        >
+          {{ aiRoadmapError }}
+        </div>
+
+        <p
+          v-else-if="!aiRoadmap"
+          class="rounded-2xl border border-dashed border-white/14 bg-black/20 px-4 py-6 text-center text-xs text-white/60"
+        >
+          Bạn chưa tạo lộ trình AI nào. Mở mục <strong>AI / Dinh dưỡng</strong> để tạo gợi ý tham khảo an toàn.
+        </p>
+
+        <template v-else>
+          <p class="text-xs leading-relaxed text-white/80">{{ aiRoadmap.payload.summary }}</p>
+          <p class="text-[11px] text-white/45 tabular-nums">
+            Cập nhật {{ formatDateTimeVi(aiRoadmap.createdAt) }} · {{ aiRoadmap.daysPerWeek }} ngày/tuần
           </p>
 
-          <template v-else>
-            <p class="leading-relaxed text-slate-700">{{ aiRoadmap.payload.summary }}</p>
-            <p class="text-xs text-slate-500">
-              Cập nhật lúc {{ formatDateTimeVi(aiRoadmap.createdAt) }} · {{ aiRoadmap.daysPerWeek }} ngày/tuần
-            </p>
-
-            <div class="space-y-3">
-              <div
-                v-for="day in aiRoadmap.payload.workoutDays"
-                :key="day.dayIndex"
-                class="rounded-xl border border-slate-200 bg-slate-50 p-3.5"
-              >
-                <div class="flex items-center justify-between gap-2 pb-2">
-                  <h3 class="text-sm font-bold text-slate-900">
-                    Ngày {{ day.dayIndex }} — {{ day.focus }}
-                  </h3>
-                  <UiBadge variant="outline">{{ day.exercises.length }} bài</UiBadge>
-                </div>
-                <ul class="divide-y divide-slate-200/70">
-                  <li
-                    v-for="ex in day.exercises"
-                    :key="`${day.dayIndex}-${ex.exerciseId}`"
-                    class="py-2 first:pt-0 last:pb-0 text-xs"
-                  >
-                    <p class="font-semibold text-slate-900">
-                      {{ ex.exerciseName }}
-                      <span class="font-normal text-slate-500">· {{ ex.primaryMuscleLabel }}</span>
-                    </p>
-                    <p class="text-slate-600">
-                      {{ ex.sets }} hiệp × {{ ex.reps }} reps · Nghỉ {{ ex.restSeconds }} giây
-                    </p>
-                  </li>
-                </ul>
-              </div>
-            </div>
-          </template>
-
-          <div class="flex flex-wrap gap-3 pt-1">
-            <RouterLink
-              to="/member/nutrition"
-              class="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+          <div class="space-y-2.5">
+            <div
+              v-for="day in aiRoadmap.payload.workoutDays"
+              :key="day.dayIndex"
+              class="rounded-2xl border border-white/8 bg-[#0f1318] p-3.5"
             >
-              <Sparkles class="h-4 w-4" aria-hidden="true" />
-              <span>Mở mục AI / Dinh dưỡng (M7)</span>
-            </RouterLink>
-            <UiButton variant="outline" size="mobile" @click="loadAiRoadmapReference">
-              <RefreshCw :class="['h-4 w-4', aiRoadmapLoading ? 'animate-spin' : '']" aria-hidden="true" />
+              <div class="flex items-center justify-between gap-2 pb-2">
+                <h3 class="text-xs font-extrabold text-white">
+                  Ngày {{ day.dayIndex }} — {{ day.focus }}
+                </h3>
+                <span class="rounded-full bg-white/[0.08] px-2 py-0.5 text-[10px] font-bold text-white/75 tabular-nums">
+                  {{ day.exercises.length }} bài
+                </span>
+              </div>
+              <ul class="divide-y divide-white/8">
+                <li
+                  v-for="ex in day.exercises"
+                  :key="`${day.dayIndex}-${ex.exerciseId}`"
+                  class="py-2 first:pt-0 last:pb-0 text-xs"
+                >
+                  <p class="font-bold text-white">
+                    {{ ex.exerciseName }}
+                    <span class="font-normal text-white/50">· {{ ex.primaryMuscleLabel }}</span>
+                  </p>
+                  <p class="text-white/60 tabular-nums">
+                    {{ ex.sets }} hiệp × {{ ex.reps }} reps · Nghỉ {{ ex.restSeconds }}s
+                  </p>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </template>
+
+        <div class="flex flex-col gap-2 pt-1">
+          <RouterLink
+            to="/member/ai-nutrition"
+            class="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#c8f135] px-5 text-sm font-extrabold text-[#0b0e11] transition hover:bg-[#d5f94e]"
+          >
+            <Sparkles class="h-4 w-4" aria-hidden="true" />
+            <span>Mở Trợ lý AI &amp; Dinh dưỡng</span>
+          </RouterLink>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              class="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/14 bg-white/[0.05] text-xs font-bold text-white"
+              @click="loadAiRoadmapReference"
+            >
+              <RefreshCw :class="['h-3.5 w-3.5', aiRoadmapLoading && 'animate-spin']" aria-hidden="true" />
               <span>Làm mới</span>
-            </UiButton>
-            <UiButton variant="outline" size="mobile" @click="activeTab = 'pt-plan'">
-              Quay lại Giáo án PT
-            </UiButton>
+            </button>
+            <button
+              type="button"
+              class="flex min-h-11 cursor-pointer items-center justify-center rounded-full border border-white/14 bg-white/[0.05] text-xs font-bold text-white"
+              @click="activeTab = 'pt-plan'"
+            >
+              Về Giáo án PT
+            </button>
           </div>
         </div>
-      </UiCard>
+      </section>
     </div>
 
     <!-- TAB 3: TIẾN ĐỘ & STREAK (BR-14) -->
     <div v-else class="space-y-4">
-      <div v-if="progressLoading" class="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
-        <Loader2 class="h-5 w-5 animate-spin text-emerald-600" aria-hidden="true" />
+      <div
+        v-if="progressLoading"
+        class="flex items-center justify-center gap-2 py-8 text-xs text-white/55"
+      >
+        <Loader2 class="h-5 w-5 animate-spin text-[#c8f135]" aria-hidden="true" />
         <span>Đang tải tiến độ và chuỗi ngày tập...</span>
       </div>
 
-      <UiAlert v-else-if="progressError" variant="destructive">
+      <div
+        v-else-if="progressError"
+        role="alert"
+        class="rounded-2xl border border-rose-400/35 bg-rose-500/14 p-4 text-xs font-semibold text-rose-200"
+      >
         {{ progressError }}
-      </UiAlert>
+      </div>
 
       <template v-else-if="progressData">
-        <div class="grid grid-cols-3 gap-3">
-          <UiCard class="p-0">
-            <div class="text-center">
-              <Flame class="mx-auto h-5 w-5 text-orange-500" aria-hidden="true" />
-              <p class="mt-1 text-2xl font-extrabold text-slate-900">
-                {{ progressData.streak.currentStreak }}
-              </p>
-              <p class="text-[11px] font-medium text-slate-500">Streak hiện tại</p>
-            </div>
-          </UiCard>
-          <UiCard class="p-0">
-            <div class="text-center">
-              <Trophy class="mx-auto h-5 w-5 text-amber-500" aria-hidden="true" />
-              <p class="mt-1 text-2xl font-extrabold text-slate-900">
-                {{ progressData.streak.longestStreak }}
-              </p>
-              <p class="text-[11px] font-medium text-slate-500">Kỷ lục dài nhất</p>
-            </div>
-          </UiCard>
-          <UiCard class="p-0">
-            <div class="text-center">
-              <TrendingUp class="mx-auto h-5 w-5 text-emerald-600" aria-hidden="true" />
-              <p class="mt-1 text-2xl font-extrabold text-slate-900">
-                {{ progressData.streak.totalActiveDays }}
-              </p>
-              <p class="text-[11px] font-medium text-slate-500">Tổng ngày hoạt động</p>
-            </div>
-          </UiCard>
+        <div class="grid grid-cols-3 gap-2.5">
+          <div class="rounded-[1.5rem] border border-white/8 bg-[#14181e] p-3.5 text-center">
+            <Flame class="mx-auto h-5 w-5 text-amber-300" aria-hidden="true" />
+            <p class="mt-1 text-2xl font-black text-white tabular-nums">
+              {{ progressData.streak.currentStreak }}
+            </p>
+            <p class="text-[10px] font-semibold text-white/55">Streak</p>
+          </div>
+          <div class="rounded-[1.5rem] border border-white/8 bg-[#14181e] p-3.5 text-center">
+            <Trophy class="mx-auto h-5 w-5 text-[#c8f135]" aria-hidden="true" />
+            <p class="mt-1 text-2xl font-black text-[#c8f135] tabular-nums">
+              {{ progressData.streak.longestStreak }}
+            </p>
+            <p class="text-[10px] font-semibold text-white/55">Kỷ lục</p>
+          </div>
+          <div class="rounded-[1.5rem] border border-white/8 bg-[#14181e] p-3.5 text-center">
+            <TrendingUp class="mx-auto h-5 w-5 text-[#2bc4ff]" aria-hidden="true" />
+            <p class="mt-1 text-2xl font-black text-white tabular-nums">
+              {{ progressData.streak.totalActiveDays }}
+            </p>
+            <p class="text-[10px] font-semibold text-white/55">Tổng ngày</p>
+          </div>
         </div>
 
-        <UiAlert variant="info" title="Quy tắc tính chuỗi ngày tập (BR-14)">
-          <p>
-            Check-in thành công hoặc hoàn thành buổi tập trong cùng ngày được tính là 1 ngày hoạt động.
-            <strong>Nghỉ 1 ngày vẫn giữ nguyên Streak</strong> (ví dụ: Thứ 2 → Thứ 4).
-            <strong>Nghỉ từ 2 ngày liên tiếp trở lên</strong> (ví dụ: Thứ 2 → Thứ 5) sẽ đặt lại chuỗi.
+        <div class="rounded-[1.5rem] border border-[#2bc4ff]/28 bg-[#2bc4ff]/10 p-3.5 text-xs leading-relaxed text-[#d4f1ff]">
+          <p class="font-bold text-white">Quy tắc chuỗi ngày tập (BR-14)</p>
+          <p class="mt-0.5">
+            <strong>Nghỉ 1 ngày vẫn giữ Streak</strong>; <strong>nghỉ ≥ 2 ngày liên tiếp</strong> sẽ đặt lại chuỗi.
+            Gần nhất: <strong>{{ formatVietnamDateOnly(progressData.streak.lastActiveDate) }}</strong>.
           </p>
-          <p class="mt-1 text-xs">
-            Ngày hoạt động gần nhất:
-            <strong>{{ formatVietnamDateOnly(progressData.streak.lastActiveDate) }}</strong>
-          </p>
-        </UiAlert>
+        </div>
 
-        <!-- Exercise Max Weight / Volume Table -->
-        <UiCard>
-          <template #header>
-            <div class="flex items-center justify-between">
-              <h3 class="text-sm font-bold text-slate-900">Kỷ lục mức tạ &amp; khối lượng theo bài tập</h3>
-              <UiButton variant="ghost" size="sm" @click="loadProgress">
-                <RefreshCw class="h-4 w-4" aria-hidden="true" />
-              </UiButton>
-            </div>
-          </template>
+        <!-- Exercise Max Weight / Volume Cards (mobile-first) -->
+        <section class="space-y-3 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-4">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-extrabold text-white">Kỷ lục theo bài tập</h3>
+            <button
+              type="button"
+              class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-white/[0.05] text-white/80 hover:text-white"
+              aria-label="Tải lại tiến độ"
+              @click="loadProgress"
+            >
+              <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
 
-          <p v-if="progressData.exerciseProgress.length === 0" class="text-sm text-slate-500">
+          <p
+            v-if="progressData.exerciseProgress.length === 0"
+            class="py-4 text-center text-xs text-white/55"
+          >
             Chưa có hiệp tập nào được đồng bộ để thống kê.
           </p>
-          <div v-else class="overflow-x-auto">
-            <table class="w-full text-left text-xs">
-              <thead>
-                <tr class="border-b border-slate-200 text-slate-500">
-                  <th class="pb-2 pr-3 font-semibold">Bài tập</th>
-                  <th class="pb-2 px-2 font-semibold text-right">Tạ cao nhất</th>
-                  <th class="pb-2 px-2 font-semibold text-right">Volume tốt nhất</th>
-                  <th class="pb-2 pl-2 font-semibold text-right">Tổng hiệp</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-slate-100">
-                <tr v-for="ex in progressData.exerciseProgress" :key="ex.exerciseId">
-                  <td class="py-2.5 pr-3">
-                    <p class="font-semibold text-slate-900">{{ ex.exerciseName }}</p>
-                    <p class="text-[11px] text-slate-500">{{ ex.primaryMuscleLabel }}</p>
-                  </td>
-                  <td class="py-2.5 px-2 text-right font-semibold text-emerald-700">
-                    {{ formatKg(ex.bestWeightKg) }}
-                  </td>
-                  <td class="py-2.5 px-2 text-right text-slate-700">
-                    {{ formatKg(ex.bestVolumeKg) }}
-                  </td>
-                  <td class="py-2.5 pl-2 text-right text-slate-600">
-                    {{ ex.totalSetsLogged }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+          <div v-else class="space-y-2">
+            <article
+              v-for="ex in progressData.exerciseProgress"
+              :key="ex.exerciseId"
+              class="rounded-2xl border border-white/8 bg-white/[0.03] px-3.5 py-3"
+            >
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="truncate text-sm font-bold text-white">{{ ex.exerciseName }}</p>
+                  <p class="text-[11px] text-white/50">{{ ex.primaryMuscleLabel }}</p>
+                </div>
+                <span class="shrink-0 text-sm font-black text-[#c8f135] tabular-nums">
+                  {{ formatKg(ex.bestWeightKg) }}
+                </span>
+              </div>
+              <div class="mt-2 flex items-center justify-between text-[11px] text-white/60 tabular-nums">
+                <span>Volume tốt nhất: <strong class="text-white">{{ formatKg(ex.bestVolumeKg) }}</strong></span>
+                <span>{{ ex.totalSetsLogged }} hiệp</span>
+              </div>
+            </article>
           </div>
-        </UiCard>
+        </section>
 
         <!-- Recent Sessions -->
-        <UiCard>
-          <template #header>
-            <h3 class="text-sm font-bold text-slate-900">Buổi tập gần đây</h3>
-          </template>
-          <p v-if="progressData.recentSessions.length === 0" class="text-sm text-slate-500">
+        <section class="space-y-3 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-4">
+          <h3 class="text-sm font-extrabold text-white">Buổi tập gần đây</h3>
+          <p
+            v-if="progressData.recentSessions.length === 0"
+            class="py-4 text-center text-xs text-white/55"
+          >
             Chưa ghi nhận buổi tập nào.
           </p>
-          <ul v-else class="divide-y divide-slate-100">
+          <ul v-else class="space-y-2">
             <li
               v-for="s in progressData.recentSessions"
               :key="s.id"
-              class="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
+              class="flex items-start justify-between gap-2 rounded-2xl border border-white/8 bg-white/[0.03] px-3.5 py-3 text-xs"
             >
-              <div>
-                <p class="font-semibold text-slate-900">
+              <div class="min-w-0 space-y-0.5">
+                <p class="font-bold text-white">
                   {{ formatVietnamDateOnly(s.vietnamDate) }}
-                  <span v-if="s.planTitle" class="font-normal text-slate-600"> · {{ s.planTitle }}</span>
+                  <span v-if="s.planTitle" class="font-normal text-white/60"> · {{ s.planTitle }}</span>
                 </p>
-                <p class="text-xs text-slate-500">
-                  {{ s.setCount }} hiệp · Tổng khối lượng {{ formatKg(s.totalVolumeKg) }}
+                <p class="text-white/55 tabular-nums">
+                  {{ s.setCount }} hiệp · {{ formatKg(s.totalVolumeKg) }}
                 </p>
-                <p v-if="s.note" class="text-xs text-slate-500">{{ s.note }}</p>
+                <p v-if="s.note" class="text-white/45">{{ s.note }}</p>
               </div>
-              <UiBadge :variant="s.finishedAt ? 'success' : 'warning'">
+              <span
+                class="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold"
+                :class="
+                  s.finishedAt
+                    ? 'border-[#c8f135]/35 bg-[#c8f135]/14 text-[#c8f135]'
+                    : 'border-amber-400/35 bg-amber-400/15 text-amber-200'
+                "
+              >
                 {{ s.finishedAt ? 'Hoàn thành' : 'Đang tập' }}
-              </UiBadge>
+              </span>
             </li>
           </ul>
-        </UiCard>
+        </section>
       </template>
     </div>
 
-    <!-- MODAL: ĐỔI BÀI BUỔI NÀY (BR-03, X-05) -->
-    <div
-      v-if="alternativesModalOpen"
-      class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-4 sm:items-center"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="alternatives-modal-title"
+    <!-- Bottom Sheet: ĐỔI BÀI BUỔI NÀY (BR-03, X-05) -->
+    <MemberBottomSheet
+      :open="alternativesModalOpen"
+      title="Đổi bài an toàn buổi này"
+      :subtitle="
+        alternativesTargetItem
+          ? `Thay thế tạm cho: ${alternativesTargetItem.originalDisplayName}`
+          : ''
+      "
+      @close="alternativesModalOpen = false"
     >
-      <div class="max-h-[85svh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-xl">
-        <div class="sticky top-0 flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-5 py-4">
-          <div class="min-w-0">
-            <h2 id="alternatives-modal-title" class="text-base font-bold text-slate-900">
-              Đổi bài tập an toàn cho buổi này
-            </h2>
-            <p v-if="alternativesTargetItem" class="truncate text-xs text-slate-500">
-              Thay thế tạm cho: {{ alternativesTargetItem.originalDisplayName }}
-            </p>
-          </div>
-          <button
-            type="button"
-            class="flex min-h-12 min-w-12 cursor-pointer items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100"
-            aria-label="Đóng hộp thoại đổi bài"
-            @click="alternativesModalOpen = false"
+      <div class="space-y-3 pb-2">
+        <div class="rounded-2xl border border-[#2bc4ff]/30 bg-[#2bc4ff]/10 px-3.5 py-2.5 text-xs text-[#d4f1ff]">
+          Chỉ áp dụng cho buổi hiện tại — <strong>giáo án PT gốc không bị thay đổi</strong>.
+        </div>
+
+        <div
+          v-if="alternativesLoading"
+          class="flex items-center justify-center gap-2 py-8 text-xs text-white/55"
+        >
+          <Loader2 class="h-5 w-5 animate-spin text-[#c8f135]" aria-hidden="true" />
+          <span>Đang lọc bài thay thế an toàn...</span>
+        </div>
+
+        <div
+          v-else-if="alternativesError"
+          role="alert"
+          class="rounded-2xl border border-rose-400/35 bg-rose-500/14 p-3.5 text-xs text-rose-200"
+        >
+          {{ alternativesError }}
+        </div>
+
+        <template v-else-if="alternativesData">
+          <p
+            v-if="alternativesData.excludedInjuryLabels.length > 0"
+            class="text-xs leading-relaxed text-amber-200"
           >
-            <X class="h-5 w-5" aria-hidden="true" />
-          </button>
-        </div>
+            <ShieldAlert class="mr-1 inline h-4 w-4" aria-hidden="true" />
+            Đã loại trừ bài chống chỉ định với:
+            <strong>{{ alternativesData.excludedInjuryLabels.join(', ') }}</strong>
+            và thiết bị đang bảo trì / hỏng / ngừng sử dụng.
+          </p>
 
-        <div class="space-y-3 p-5">
-          <UiAlert variant="info" class="text-xs">
-            Chỉ áp dụng cho buổi tập hiện tại — <strong>giáo án PT gốc hoàn toàn không bị thay đổi</strong>.
-          </UiAlert>
-
-          <div v-if="alternativesLoading" class="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
-            <Loader2 class="h-5 w-5 animate-spin text-emerald-600" aria-hidden="true" />
-            <span>Đang lọc bài tập an toàn theo chấn thương và thiết bị...</span>
-          </div>
-
-          <UiAlert v-else-if="alternativesError" variant="destructive">
-            {{ alternativesError }}
-          </UiAlert>
-
-          <template v-else-if="alternativesData">
-            <p
-              v-if="alternativesData.excludedInjuryLabels.length > 0"
-              class="text-xs text-amber-800"
-            >
-              <ShieldAlert class="mr-1 inline h-4 w-4" aria-hidden="true" />
-              Đã loại trừ các bài chống chỉ định với:
-              <strong>{{ alternativesData.excludedInjuryLabels.join(', ') }}</strong>
-              và thiết bị đang bảo trì / hỏng / ngừng sử dụng.
-            </p>
-
-            <UiAlert v-if="alternativesData.alternatives.length === 0" variant="warning">
-              Hiện chưa có bài tập thay thế an toàn phù hợp trong cùng nhóm cơ
-              {{ alternativesData.primaryMuscleLabel }}. Vui lòng hỏi trực tiếp huấn luyện viên.
-            </UiAlert>
-
-            <ul v-else class="space-y-2.5">
-              <li
-                v-for="alt in alternativesData.alternatives"
-                :key="alt.id"
-                class="rounded-xl border border-slate-200 p-3.5"
-              >
-                <div class="flex items-start justify-between gap-2">
-                  <div>
-                    <p class="font-semibold text-slate-900">{{ alt.name }}</p>
-                    <p class="text-xs text-slate-500">
-                      {{ alt.primaryMuscleLabel }} · {{ alt.difficultyLabel }}
-                      <span v-if="alt.equipmentName"> · {{ alt.equipmentName }}</span>
-                    </p>
-                  </div>
-                  <UiBadge v-if="alt.equipmentStatusLabel" variant="success">
-                    {{ alt.equipmentStatusLabel }}
-                  </UiBadge>
-                </div>
-                <p class="mt-1.5 text-xs leading-relaxed text-slate-600">{{ alt.setupGuide }}</p>
-                <UiButton
-                  size="mobile"
-                  class="mt-3 w-full"
-                  @click="applyTemporarySubstitution(alt)"
-                >
-                  Chọn bài thay thế này
-                </UiButton>
-              </li>
-            </ul>
-          </template>
-        </div>
-      </div>
-    </div>
-
-    <!-- MODAL: XỬ LÝ XUNG ĐỘT ĐỒNG BỘ (X-08) -->
-    <div
-      v-if="conflictModalOpen"
-      class="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/60 p-4 sm:items-center"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="conflict-modal-title"
-    >
-      <div class="max-h-[85svh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-xl">
-        <div class="sticky top-0 flex items-center gap-2 border-b border-red-200 bg-red-50 px-5 py-4">
-          <AlertTriangle class="h-5 w-5 shrink-0 text-red-600" aria-hidden="true" />
-          <div>
-            <h2 id="conflict-modal-title" class="text-base font-bold text-red-900">
-              Xung đột dữ liệu hiệp tập ({{ conflictEntries.length }})
-            </h2>
-            <p class="text-xs text-red-800">
-              Hệ thống không tự động ghi đè. Vui lòng chọn bản dữ liệu muốn giữ lại.
-            </p>
-          </div>
-        </div>
-
-        <div class="space-y-4 p-5">
           <div
-            v-for="entry in conflictEntries"
-            :key="entry.localRecord.clientUuid"
-            class="space-y-3 rounded-xl border border-slate-200 p-4"
+            v-if="alternativesData.alternatives.length === 0"
+            class="rounded-2xl border border-amber-400/35 bg-amber-400/12 p-3.5 text-xs text-amber-100"
           >
-            <p class="text-xs text-slate-700">{{ entry.message }}</p>
+            Chưa có bài thay thế an toàn phù hợp trong cùng nhóm cơ
+            {{ alternativesData.primaryMuscleLabel }}. Vui lòng hỏi trực tiếp PT.
+          </div>
 
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs">
-                <p class="font-bold text-amber-900">Bản trên thiết bị</p>
-                <p class="mt-1">
-                  Hiệp {{ entry.localRecord.setNumber }}: {{ entry.localRecord.reps }} reps ×
-                  {{ formatKg(entry.localRecord.weightKg) }}
-                </p>
-                <p v-if="entry.localRecord.rpe !== undefined">RPE: {{ entry.localRecord.rpe }}</p>
-                <p v-if="entry.localRecord.note">Ghi chú: {{ entry.localRecord.note }}</p>
-              </div>
-
-              <div class="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs">
-                <p class="font-bold text-emerald-900">Bản trên máy chủ</p>
-                <template v-if="entry.serverSet">
-                  <p class="mt-1">
-                    Hiệp {{ entry.serverSet.setNo }}: {{ entry.serverSet.reps }} reps ×
-                    {{ formatKg(entry.serverSet.weightKg) }}
+          <ul v-else class="space-y-2.5">
+            <li
+              v-for="alt in alternativesData.alternatives"
+              :key="alt.id"
+              class="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.04] p-3.5"
+            >
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="font-bold text-white">{{ alt.name }}</p>
+                  <p class="text-[11px] text-white/55">
+                    {{ alt.primaryMuscleLabel }} · {{ alt.difficultyLabel }}
+                    <span v-if="alt.equipmentName"> · {{ alt.equipmentName }}</span>
                   </p>
-                  <p v-if="entry.serverSet.rpe !== null">RPE: {{ entry.serverSet.rpe }}</p>
-                  <p v-if="entry.serverSet.note">Ghi chú: {{ entry.serverSet.note }}</p>
-                </template>
-                <p v-else class="mt-1 text-slate-600">
-                  Không thể hiển thị (mã bản ghi thuộc tài khoản khác).
-                </p>
+                </div>
+                <span
+                  v-if="alt.equipmentStatusLabel"
+                  class="shrink-0 rounded-full border border-[#c8f135]/35 bg-[#c8f135]/14 px-2 py-0.5 text-[10px] font-bold text-[#c8f135]"
+                >
+                  {{ alt.equipmentStatusLabel }}
+                </span>
               </div>
+              <p class="text-xs leading-relaxed text-white/65">{{ alt.setupGuide }}</p>
+              <button
+                type="button"
+                class="flex min-h-11 w-full cursor-pointer items-center justify-center rounded-full bg-[#c8f135] text-xs font-extrabold text-[#0b0e11] transition hover:bg-[#d5f94e]"
+                @click="applyTemporarySubstitution(alt)"
+              >
+                Chọn bài thay thế này
+              </button>
+            </li>
+          </ul>
+        </template>
+      </div>
+    </MemberBottomSheet>
+
+    <!-- Bottom Sheet: XỬ LÝ XUNG ĐỘT ĐỒNG BỘ (X-08) -->
+    <MemberBottomSheet
+      :open="conflictModalOpen"
+      :title="`Xung đột dữ liệu hiệp tập (${conflictEntries.length})`"
+      subtitle="Hệ thống không tự ghi đè — vui lòng chọn bản muốn giữ"
+      @close="() => {}"
+    >
+      <div class="space-y-3 pb-2">
+        <div
+          v-for="entry in conflictEntries"
+          :key="entry.localRecord.clientUuid"
+          class="space-y-3 rounded-2xl border border-white/10 bg-white/[0.04] p-3.5"
+        >
+          <p class="text-xs text-white/75">{{ entry.message }}</p>
+
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div class="rounded-xl border border-amber-400/35 bg-amber-400/12 p-3 text-xs text-amber-100">
+              <p class="font-bold text-amber-200">Bản trên thiết bị</p>
+              <p class="mt-1 tabular-nums">
+                Hiệp {{ entry.localRecord.setNumber }}: {{ entry.localRecord.reps }} reps ×
+                {{ formatKg(entry.localRecord.weightKg) }}
+              </p>
+              <p v-if="entry.localRecord.rpe !== undefined">RPE: {{ entry.localRecord.rpe }}</p>
+              <p v-if="entry.localRecord.note">Ghi chú: {{ entry.localRecord.note }}</p>
             </div>
 
-            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <UiButton
-                variant="outline"
-                size="mobile"
-                :disabled="resolvingConflictUuid === entry.localRecord.clientUuid"
-                @click="resolveKeepServer(entry)"
-              >
-                Giữ bản máy chủ
-              </UiButton>
-              <UiButton
-                variant="destructive"
-                size="mobile"
-                :disabled="!entry.serverSet || resolvingConflictUuid === entry.localRecord.clientUuid"
-                @click="resolveForceOverwrite(entry)"
-              >
-                Ghi đè bằng bản thiết bị
-              </UiButton>
+            <div class="rounded-xl border border-[#c8f135]/35 bg-[#c8f135]/12 p-3 text-xs text-[#e8ff8c]">
+              <p class="font-bold text-[#c8f135]">Bản trên máy chủ</p>
+              <template v-if="entry.serverSet">
+                <p class="mt-1 tabular-nums">
+                  Hiệp {{ entry.serverSet.setNo }}: {{ entry.serverSet.reps }} reps ×
+                  {{ formatKg(entry.serverSet.weightKg) }}
+                </p>
+                <p v-if="entry.serverSet.rpe !== null">RPE: {{ entry.serverSet.rpe }}</p>
+                <p v-if="entry.serverSet.note">Ghi chú: {{ entry.serverSet.note }}</p>
+              </template>
+              <p v-else class="mt-1 text-white/60">
+                Không thể hiển thị (mã bản ghi thuộc tài khoản khác).
+              </p>
             </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              class="min-h-12 cursor-pointer rounded-full border border-white/14 bg-white/[0.06] px-3 text-xs font-extrabold text-white disabled:opacity-50"
+              :disabled="resolvingConflictUuid === entry.localRecord.clientUuid"
+              @click="resolveKeepServer(entry)"
+            >
+              Giữ máy chủ
+            </button>
+            <button
+              type="button"
+              class="min-h-12 cursor-pointer rounded-full bg-rose-500 px-3 text-xs font-extrabold text-white disabled:opacity-45"
+              :disabled="!entry.serverSet || resolvingConflictUuid === entry.localRecord.clientUuid"
+              @click="resolveForceOverwrite(entry)"
+            >
+              Ghi đè thiết bị
+            </button>
           </div>
         </div>
       </div>
-    </div>
+    </MemberBottomSheet>
   </div>
 </template>

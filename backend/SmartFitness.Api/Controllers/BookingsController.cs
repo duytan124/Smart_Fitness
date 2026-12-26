@@ -89,9 +89,10 @@ public sealed class BookingsController(IPtBookingService bookingService) : Contr
     }
 
     /// <summary>
-    /// Hội viên đổi lịch tập PT (chỉ khi trước giờ bắt đầu tối thiểu 3 giờ, BR-17).
+    /// Hội viên đổi lịch tập PT (chỉ khi trước giờ bắt đầu tối thiểu 3 giờ, BR-17, BR-36).
     /// </summary>
     [Authorize(Policy = "MemberOnly")]
+    [RequireActiveMembership]
     [HttpPost("{id:guid}/reschedule")]
     public async Task<ActionResult<PtBookingDto>> RescheduleBooking(
         Guid id,

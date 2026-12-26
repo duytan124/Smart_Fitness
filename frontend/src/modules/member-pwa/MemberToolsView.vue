@@ -31,6 +31,7 @@ import {
 import { TOAST_KINDS, useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import MemberBottomSheet from './components/MemberBottomSheet.vue'
+import MemberNotificationButton from './components/MemberNotificationButton.vue'
 import MuscleFigureSvg from './components/MuscleFigureSvg.vue'
 import { useMemberWeeklyWorkout } from './useMemberWeeklyWorkout'
 
@@ -338,9 +339,15 @@ onBeforeUnmount(() => {
 <template>
   <div class="space-y-5">
     <!-- Top Header (Image #4) -->
-    <div class="pt-1">
-      <h1 class="text-3xl font-extrabold tracking-tight text-white">Công cụ</h1>
-      <p class="mt-1 text-sm text-white/60">Thư viện bài tập, giãn cơ và công cụ tính nhanh</p>
+    <div class="flex items-start justify-between gap-3 pt-1">
+      <div>
+        <h1 class="text-3xl font-extrabold tracking-tight text-white">Công cụ</h1>
+        <p class="mt-1 text-sm text-white/60">Thư viện bài tập, giãn cơ và công cụ tính nhanh</p>
+      </div>
+
+      <div class="flex shrink-0 items-center gap-2">
+        <MemberNotificationButton />
+      </div>
     </div>
 
     <!-- Thanh tìm kiếm bài tập (>= 16px để iOS không tự zoom — Image #4) -->

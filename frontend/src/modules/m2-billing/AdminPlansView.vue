@@ -454,7 +454,7 @@ function openEditPromoModal(promo: PromotionDto): void {
     name: promo.name,
     discountType: promo.discountType === 'FixedAmount' ? 'FixedAmount' : 'Percent',
     discountValue: String(promo.discountValue),
-    maxUses: '',
+    maxUses: promo.maxUses != null ? String(promo.maxUses) : '',
     validFrom: toLocalDateTimeInput(promo.validFrom),
     validTo: toLocalDateTimeInput(promo.validTo),
     isActive: promo.isActive,
@@ -496,6 +496,17 @@ async function submitPromoForm(): Promise<void> {
     return
   }
 
+  const rawMaxUses = String(promoForm.value.maxUses ?? '').trim()
+  let parsedMaxUses: number | null = null
+  if (rawMaxUses !== '') {
+    const numMax = Number(rawMaxUses)
+    if (!Number.isInteger(numMax) || numMax < 1) {
+      promoModalError.value = 'Giới hạn tổng lượt áp mã phải là số nguyên dương (hoặc để trống).'
+      return
+    }
+    parsedMaxUses = numMax
+  }
+
   promoSubmitting.value = true
   try {
     if (editingPromo.value) {
@@ -504,8 +515,8 @@ async function submitPromoForm(): Promise<void> {
         name,
         discountType: promoForm.value.discountType,
         discountValue,
-        maxUses: null,
-        clearMaxUses: true,
+        maxUses: parsedMaxUses,
+        clearMaxUses: parsedMaxUses === null,
         validFrom: validFromIso,
         validTo: validToIso,
         isActive: promoForm.value.isActive,
@@ -517,7 +528,7 @@ async function submitPromoForm(): Promise<void> {
         name,
         discountType: promoForm.value.discountType,
         discountValue,
-        maxUses: null,
+        maxUses: parsedMaxUses,
         validFrom: validFromIso,
         validTo: validToIso,
         isActive: promoForm.value.isActive,
@@ -1052,9 +1063,21 @@ onMounted(() => {
               </label>
               <UiInput id="promo-to" v-model="promoForm.validTo" type="datetime-local" />
             </div>
+            <div class="space-y-1.5 sm:col-span-2">
+              <label class="block text-sm font-medium text-slate-800" for="promo-max-uses">
+                Giới hạn tổng lượt áp mã (tùy chọn)
+              </label>
+              <UiInput
+                id="promo-max-uses"
+                v-model="promoForm.maxUses"
+                type="number"
+                min="1"
+                placeholder="Để trống = không giới hạn tổng số lượt áp mã"
+              />
+            </div>
             <div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-relaxed text-emerald-900 sm:col-span-2">
-              Mỗi vé giảm giá sau khi tạo sẽ tự động gửi đến <strong>từng tài khoản hội viên</strong> (kèm thông báo),
-              <strong>không giới hạn số lượt áp mã</strong> và chỉ kết thúc theo thời hạn bên trên.
+              Mỗi vé giảm giá sau khi tạo sẽ tự động gửi đến <strong>từng tài khoản hội viên</strong> (kèm thông báo);
+              nếu không điền giới hạn lượt áp, mã chỉ kết thúc theo thời hạn bên trên.
             </div>
             <label class="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-slate-700 sm:col-span-2">
               <input v-model="promoForm.isActive" type="checkbox" class="h-4 w-4 accent-emerald-600" />

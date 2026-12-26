@@ -52,6 +52,7 @@ import {
 } from '@/services/nutritionApi'
 import { TOAST_KINDS, useAppStore } from '@/stores/app'
 import MemberBottomSheet from './components/MemberBottomSheet.vue'
+import MemberNotificationButton from './components/MemberNotificationButton.vue'
 import SegmentedRingGauge from './components/SegmentedRingGauge.vue'
 
 interface MealCardSlot {
@@ -757,7 +758,7 @@ onMounted(async () => {
       @change="onMealPhotoPicked"
     />
 
-    <!-- Top Header (Image #5) -->
+  <!-- Top Header (Image #5) -->
     <div class="flex items-start justify-between gap-3 pt-1">
       <div>
         <h1 class="text-3xl font-extrabold tracking-tight text-white">Thực đơn</h1>
@@ -766,14 +767,17 @@ onMounted(async () => {
         </p>
       </div>
 
-      <button
-        type="button"
-        class="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-[#161b22] text-white transition hover:border-[#c8f135]/50"
-        aria-label="Tùy chọn thực đơn và trợ lý AI"
-        @click="menuSheetOpen = true"
-      >
-        <MoreHorizontal class="h-5 w-5" />
-      </button>
+      <div class="flex shrink-0 items-center gap-2">
+        <MemberNotificationButton />
+        <button
+          type="button"
+          class="flex h-12 w-12 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-[#161b22] text-white transition hover:border-[#c8f135]/50"
+          aria-label="Tùy chọn thực đơn và trợ lý AI"
+          @click="menuSheetOpen = true"
+        >
+          <MoreHorizontal class="h-5 w-5" />
+        </button>
+      </div>
     </div>
 
     <!-- Thẻ Tổng quan Calo & Macro (Image #5) -->

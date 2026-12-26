@@ -14,7 +14,8 @@ public sealed class SubscriptionActionService(
     IEventLogService eventLogService,
     IEnumerable<ISubscriptionFreezeHook> freezeHooks,
     IEnumerable<IPtReassignmentHook> ptReassignmentHooks,
-    INotificationService? notificationService = null) : ISubscriptionActionService
+    INotificationService? notificationService = null,
+    IChatRealtimeNotifier? chatRealtimeNotifier = null) : ISubscriptionActionService
 {
     public const int MinimumFreezeMonths = 3;
     public const int MaxFreezeDays = 30;
@@ -270,6 +271,44 @@ public sealed class SubscriptionActionService(
             subscription.FrozenAt = null;
             subscription.UpdatedAt = nowUtc;
 
+            var unlockedChatThreads = new List<DirectChatThread>();
+            var hasOtherFrozenHv = await dbContext.Subscriptions
+                .AsNoTracking()
+                .AnyAsync(s =>
+                    s.MemberId == subscription.MemberId &&
+                    s.Kind == SubscriptionKind.Hv &&
+                    s.Id != subscription.Id &&
+                    s.Status == SubscriptionRecordStatus.Frozen, ct);
+
+            if (!hasOtherFrozenHv && subscription.EndAt > nowUtc)
+            {
+                var frozenThreads = await dbContext.DirectChatThreads
+                    .Include(t => t.Subscription)
+                    .Where(t =>
+                        t.MemberId == subscription.MemberId &&
+                        t.IsReadOnly &&
+                        t.ReadOnlyReason == DirectChatService.ReasonMembershipFrozen)
+                    .ToListAsync(ct);
+
+                foreach (var thread in frozenThreads)
+                {
+                    var ptSub = thread.Subscription;
+                    var ptStillUsable = ptSub is not null &&
+                        ptSub.Status == SubscriptionRecordStatus.Active &&
+                        ptSub.EndAt > nowUtc &&
+                        ptSub.AssignedPtId == thread.PtId &&
+                        (!ptSub.TotalSessions.HasValue || ptSub.UsedSessions < ptSub.TotalSessions.Value);
+
+                    if (ptStillUsable)
+                    {
+                        thread.IsReadOnly = false;
+                        thread.ReadOnlyReason = null;
+                        thread.UpdatedAt = nowUtc;
+                        unlockedChatThreads.Add(thread);
+                    }
+                }
+            }
+
             await dbContext.SaveChangesAsync(ct);
 
             var actorRole = await ResolveActorRoleAsync(actorId, ct);
@@ -296,6 +335,21 @@ public sealed class SubscriptionActionService(
             if (transaction is not null)
             {
                 await transaction.CommitAsync(ct);
+            }
+
+            if (chatRealtimeNotifier is not null)
+            {
+                foreach (var thread in unlockedChatThreads)
+                {
+                    try
+                    {
+                        await chatRealtimeNotifier.NotifyThreadReadOnlyChangedAsync(thread.Id, false, null, ct);
+                    }
+                    catch
+                    {
+                        // Không làm gián đoạn nghiệp vụ mở bảo lưu nếu SignalR gặp lỗi tạm thời.
+                    }
+                }
             }
 
             var planName = subscription.MembershipPlan?.Name ?? subscription.PtPackage?.Name;
@@ -453,6 +507,47 @@ public sealed class SubscriptionActionService(
                 ? PricingAndSubscriptionRules.ResolveCommissionRate(newPtProfile, subscription.PtPackage)
                 : subscription.CommissionRateSnapshot;
 
+            // Khi đổi PT, hủy toàn bộ lịch tập PT chưa hoàn tất (Pending/Approved) của PT cũ trên gói này và hoàn buổi tạm giữ.
+            var activeOldPtBookings = await dbContext.PtBookings
+                .Where(b =>
+                    b.SubscriptionId == subscription.Id &&
+                    b.PtId == oldPtId &&
+                    (b.Status == PtBookingStatus.Pending || b.Status == PtBookingStatus.Approved))
+                .ToListAsync(ct);
+
+            const string switchCancelNote = "Tự động hủy do đổi huấn luyện viên phụ trách";
+            var cancelledBookingIds = new List<Guid>(activeOldPtBookings.Count);
+            var releasedHeldCount = 0;
+
+            foreach (var booking in activeOldPtBookings)
+            {
+                var fromStatus = booking.Status;
+                booking.Status = PtBookingStatus.Cancelled;
+                booking.CancelReason = switchCancelNote;
+                booking.CancelledByUserId = actorId;
+                booking.UpdatedAt = nowUtc;
+
+                if (booking.HoldSessionActive)
+                {
+                    subscription.HeldSessions = Math.Max(0, subscription.HeldSessions - 1);
+                    booking.HoldSessionActive = false;
+                    releasedHeldCount++;
+                }
+
+                dbContext.BookingStatusHistories.Add(new BookingStatusHistory
+                {
+                    Id = Guid.NewGuid(),
+                    BookingId = booking.Id,
+                    FromStatus = fromStatus,
+                    ToStatus = PtBookingStatus.Cancelled,
+                    ActorId = actorId,
+                    Note = switchCancelNote,
+                    CreatedAt = nowUtc
+                });
+
+                cancelledBookingIds.Add(booking.Id);
+            }
+
             // Khi đổi PT, chuyển cả quyền phụ trách buổi tập lẫn người nhận hoa hồng gói PT sang PT mới.
             subscription.AssignedPtId = request.NewPtId;
             subscription.SellerPtId = request.NewPtId;
@@ -503,6 +598,9 @@ public sealed class SubscriptionActionService(
                     sellerPtId = subscription.SellerPtId,
                     previousCommissionRateSnapshot = previousCommissionRate,
                     commissionRateSnapshot = subscription.CommissionRateSnapshot,
+                    cancelledBookingCount = cancelledBookingIds.Count,
+                    releasedHeldCount,
+                    cancelledBookingIds,
                     reason = trimmedReason
                 },
                 ipAddress: ipAddress,
@@ -514,11 +612,14 @@ public sealed class SubscriptionActionService(
             }
 
             var planName = subscription.PtPackage?.Name ?? subscription.MembershipPlan?.Name;
+            var cancelledSuffix = cancelledBookingIds.Count > 0
+                ? $" Đã tự động hủy {cancelledBookingIds.Count} lịch tập chưa hoàn tất với HLV cũ và hoàn lại buổi."
+                : string.Empty;
             await TryNotifyAsync(
                 subscription.MemberId,
                 NotificationType.System,
                 "Đã thay đổi huấn luyện viên phụ trách",
-                $"Gói {planName ?? "PT"} của bạn đã được chuyển sang HLV {newPtProfile.User.FullName}.",
+                $"Gói {planName ?? "PT"} của bạn đã được chuyển sang HLV {newPtProfile.User.FullName}.{cancelledSuffix}",
                 "/member/plans",
                 ct);
             await TryNotifyAsync(
@@ -532,7 +633,7 @@ public sealed class SubscriptionActionService(
                 oldPtId,
                 NotificationType.System,
                 "Cập nhật bàn giao học viên PT",
-                $"Gói {planName ?? "PT"} trước đây của bạn đã được chuyển sang HLV {newPtProfile.User.FullName}.",
+                $"Gói {planName ?? "PT"} trước đây của bạn đã được chuyển sang HLV {newPtProfile.User.FullName}.{cancelledSuffix}",
                 "/pt/members",
                 ct);
 

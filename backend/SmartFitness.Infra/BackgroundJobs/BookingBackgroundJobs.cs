@@ -29,13 +29,17 @@ public sealed class BookingBackgroundJobs(
             .Include(b => b.Subscription)
             .Where(b =>
                 b.Status == PtBookingStatus.Pending &&
-                (b.StartAt <= startCutoff || b.CreatedAt <= createdCutoff))
+                (b.StartAt <= startCutoff || b.UpdatedAt <= createdCutoff || b.CreatedAt <= createdCutoff))
             .OrderBy(b => b.StartAt)
             .Take(BatchSize)
             .ToListAsync(ct);
 
         var expired = candidates
-            .Where(b => BookingSlotRules.IsApprovalExpired(b.StartAt, b.CreatedAt, nowUtc))
+            .Where(b =>
+            {
+                var pendingSinceUtc = b.UpdatedAt > b.CreatedAt ? b.UpdatedAt : b.CreatedAt;
+                return BookingSlotRules.IsApprovalExpired(b.StartAt, pendingSinceUtc, nowUtc);
+            })
             .ToList();
 
         if (expired.Count == 0)
@@ -165,5 +169,79 @@ public sealed class BookingBackgroundJobs(
             ct: ct);
 
         return completedIds.Count;
+    }
+
+    /// <summary>
+    /// Giải phóng các lịch PT Approved đã quá hạn 48 giờ sau EndAt mà không được báo hoàn thành hoặc báo vắng mặt,
+    /// tránh rò rỉ vĩnh viễn buổi đang tạm giữ (HeldSessions).
+    /// </summary>
+    public async Task<int> ReleaseStaleApprovedBookingsAsync(CancellationToken ct = default)
+    {
+        var nowUtc = VietnamTime.NowUtc;
+        var staleCutoff = nowUtc.AddHours(-48);
+
+        var staleBookings = await dbContext.PtBookings
+            .Include(b => b.Subscription)
+            .Where(b =>
+                b.Status == PtBookingStatus.Approved &&
+                b.EndAt <= staleCutoff)
+            .OrderBy(b => b.EndAt)
+            .Take(BatchSize)
+            .ToListAsync(ct);
+
+        if (staleBookings.Count == 0)
+        {
+            return 0;
+        }
+
+        var refundedCount = 0;
+        var cancelledIds = new List<Guid>(staleBookings.Count);
+
+        foreach (var booking in staleBookings)
+        {
+            booking.Status = PtBookingStatus.Cancelled;
+            booking.CancelReason = "Tự động đóng và hoàn buổi do quá 48 giờ sau buổi tập không ghi nhận kết quả";
+            booking.UpdatedAt = nowUtc;
+
+            if (booking.HoldSessionActive)
+            {
+                var subscription = booking.Subscription ??
+                    await dbContext.Subscriptions.FirstOrDefaultAsync(s => s.Id == booking.SubscriptionId, ct);
+                PtBookingService.ReleaseHeldSession(booking, subscription, nowUtc);
+                refundedCount++;
+            }
+
+            dbContext.BookingStatusHistories.Add(new BookingStatusHistory
+            {
+                Id = Guid.NewGuid(),
+                BookingId = booking.Id,
+                FromStatus = PtBookingStatus.Approved,
+                ToStatus = PtBookingStatus.Cancelled,
+                ActorId = null,
+                Note = "Tự động giải phóng buổi tạm giữ quá hạn 48 giờ",
+                CreatedAt = nowUtc
+            });
+
+            cancelledIds.Add(booking.Id);
+        }
+
+        await dbContext.SaveChangesAsync(ct);
+
+        await eventLogService.LogAsync(
+            actorId: null,
+            actorRole: "System",
+            action: "BOOKINGS_STALE_APPROVED_RELEASED_BATCH",
+            entity: "pt_bookings",
+            entityId: null,
+            metadata: new
+            {
+                releasedBookingCount = cancelledIds.Count,
+                refundedHeldCount = refundedCount,
+                bookingIds = cancelledIds
+            },
+            ipAddress: null,
+            ct: ct);
+
+        return cancelledIds.Count;
     }
 }

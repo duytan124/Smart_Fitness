@@ -17,10 +17,7 @@ import {
 } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import UiAlert from '@/components/ui/UiAlert.vue'
-import UiBadge from '@/components/ui/UiBadge.vue'
-import UiButton from '@/components/ui/UiButton.vue'
-import UiCard from '@/components/ui/UiCard.vue'
+import MemberBottomSheet from '@/modules/member-pwa/components/MemberBottomSheet.vue'
 import { formatDateTimeVi, formatDateVi, formatVnd } from '@/platform/format'
 import { ApiError } from '@/services/api'
 import {
@@ -38,7 +35,6 @@ import {
   createBookingApi,
   disputeBookingApi,
   getBookingStatusLabelVi,
-  getBookingStatusVariant,
   getPtFreeSlotsApi,
   getVietnamDateInputValue,
   listBookingsApi,
@@ -50,6 +46,9 @@ import {
   type PtFreeSlotsResponse,
 } from '@/services/bookingApi'
 
+type BookingTab = 'book' | 'mine'
+
+const activeTab = ref<BookingTab>('book')
 const loading = ref(true)
 const loadingSlots = ref(false)
 const bookingSlotKey = ref('')
@@ -102,7 +101,8 @@ const uniqueAssignedPts = computed(() => {
   for (const sub of activePtSubscriptions.value) {
     if (!sub.assignedPtId) continue
     const existing = seen.get(sub.assignedPtId)
-    const remaining = sub.remainingSessions ?? Math.max(0, (sub.totalSessions ?? 0) - sub.usedSessions - sub.heldSessions)
+    const remaining =
+      sub.remainingSessions ?? Math.max(0, (sub.totalSessions ?? 0) - sub.usedSessions - sub.heldSessions)
     if (existing) {
       existing.remaining += remaining
       existing.held += sub.heldSessions
@@ -135,6 +135,40 @@ const groupedSlots = computed(() => {
     slots,
   }))
 })
+
+const groupedRescheduleSlots = computed(() => {
+  const map = new Map<string, FreeSlotDto[]>()
+  for (const slot of rescheduleSlots.value) {
+    const list = map.get(slot.vietnamDate) ?? []
+    list.push(slot)
+    map.set(slot.vietnamDate, list)
+  }
+  return Array.from(map.entries()).map(([date, slots]) => ({
+    date,
+    label: formatDateVi(`${date}T00:00:00+07:00`),
+    slots,
+  }))
+})
+
+function statusBadgeClass(status: string): string {
+  switch (status) {
+    case 'Approved':
+    case 'Completed':
+      return 'border-[#c8f135]/40 bg-[#c8f135]/15 text-[#c8f135]'
+    case 'Pending':
+    case 'PtCompletedPendingMember':
+      return 'border-amber-400/35 bg-amber-400/15 text-amber-200'
+    case 'Rejected':
+    case 'Cancelled':
+    case 'LateCancelled':
+    case 'MemberNoShow':
+    case 'PtNoShow':
+    case 'Disputed':
+      return 'border-rose-400/35 bg-rose-500/16 text-rose-200'
+    default:
+      return 'border-white/14 bg-white/[0.07] text-white/75'
+  }
+}
 
 function extractError(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
@@ -177,7 +211,10 @@ async function loadAll(): Promise<void> {
     bookings.value = bookingRes
 
     if (!selectedPtId.value && uniqueAssignedPts.value.length > 0) {
-      selectedPtId.value = uniqueAssignedPts.value[0].ptId
+      const firstPt = uniqueAssignedPts.value[0]
+      if (firstPt) {
+        selectedPtId.value = firstPt.ptId
+      }
     }
 
     if (selectedPtId.value) {
@@ -214,6 +251,7 @@ async function handleBookSlot(slot: FreeSlotDto): Promise<void> {
       startAt: slot.startAt,
     })
     successMessage.value = `Đã gửi yêu cầu đặt lịch ${slot.localStartTime}–${slot.localEndTime} ngày ${formatDateVi(`${slot.vietnamDate}T00:00:00+07:00`)}. Đang chờ ${created.ptName} duyệt.`
+    activeTab.value = 'mine'
     await refreshAfterMutation()
   } catch (error) {
     errorMessage.value = extractError(error, 'Không thể đặt khung giờ này. Vui lòng thử lại.')
@@ -293,20 +331,6 @@ async function handleMemberConfirm(booking: PtBookingDto): Promise<void> {
   }
 }
 
-const groupedRescheduleSlots = computed(() => {
-  const map = new Map<string, FreeSlotDto[]>()
-  for (const slot of rescheduleSlots.value) {
-    const list = map.get(slot.vietnamDate) ?? []
-    list.push(slot)
-    map.set(slot.vietnamDate, list)
-  }
-  return Array.from(map.entries()).map(([date, slots]) => ({
-    date,
-    label: formatDateVi(`${date}T00:00:00+07:00`),
-    slots,
-  }))
-})
-
 async function fetchRescheduleSlots(): Promise<void> {
   const target = rescheduleBooking.value
   if (!target) return
@@ -373,394 +397,465 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-5">
-    <!-- Top Info -->
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div>
-        <h2 class="text-xl font-bold text-slate-900">Đặt lịch tập PT 120 phút</h2>
-        <p class="mt-0.5 text-xs text-slate-600">
-          Chọn huấn luyện viên phụ trách và khung giờ trống phù hợp (múi giờ Asia/Ho_Chi_Minh).
-        </p>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <UiButton as-child variant="outline" size="sm">
-          <RouterLink to="/member/chat">
-            <MessageSquare class="h-4 w-4" aria-hidden="true" />
-            <span>Chat với PT</span>
-          </RouterLink>
-        </UiButton>
-        <UiButton variant="outline" size="sm" :disabled="loading" @click="loadAll">
-          <RefreshCw :class="['h-4 w-4', loading && 'animate-spin']" aria-hidden="true" />
-          <span>Làm mới</span>
-        </UiButton>
-      </div>
+  <div class="space-y-4 pt-3">
+    <!-- Quick Actions Bar -->
+    <div class="flex items-center justify-between gap-2">
+      <RouterLink
+        to="/member/chat"
+        class="inline-flex min-h-11 items-center gap-2 rounded-full border border-white/12 bg-[#14181e] px-4 text-xs font-bold text-white transition hover:border-[#2bc4ff]/45"
+      >
+        <MessageSquare class="h-4 w-4 text-[#2bc4ff]" aria-hidden="true" />
+        <span>Chat với PT</span>
+      </RouterLink>
+      <button
+        type="button"
+        class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-[#14181e] px-4 text-xs font-bold text-white/85 transition hover:text-white disabled:opacity-50"
+        :disabled="loading"
+        @click="loadAll"
+      >
+        <RefreshCw :class="['h-3.5 w-3.5', loading && 'animate-spin']" aria-hidden="true" />
+        <span>Làm mới</span>
+      </button>
     </div>
 
-    <UiAlert variant="info" title="Quy định thời lượng buổi tập">
-      <template #icon>
-        <Info class="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-      </template>
-      Mỗi buổi tập cùng huấn luyện viên (PT) cố định <strong>{{ FIXED_PT_SESSION_MINUTES }} phút</strong>
-      và cần đặt trước tối thiểu 1 giờ để PT duyệt. <strong>Buổi tự tập của hội viên không bị giới hạn 120 phút.</strong>
-    </UiAlert>
+    <!-- Compact Rules Notice -->
+    <div class="space-y-2 rounded-[1.5rem] border border-white/8 bg-[#14181e] p-3.5 text-xs leading-relaxed">
+      <p class="flex items-start gap-2 text-white/75">
+        <Info class="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#2bc4ff]" aria-hidden="true" />
+        <span>
+          Mỗi buổi PT cố định <strong class="text-white">{{ FIXED_PT_SESSION_MINUTES }} phút</strong>
+          (đặt trước ≥ 1 giờ). <strong class="text-white">Tự tập không giới hạn 120 phút.</strong>
+        </span>
+      </p>
+      <p class="flex items-start gap-2 text-amber-100/90">
+        <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+        <span>
+          <strong>Hủy trước 3 giờ không mất buổi; hủy trong vòng 3 giờ sẽ trừ 1 buổi</strong>
+          (đổi lịch trước giờ bắt đầu ≥ 3 giờ).
+        </span>
+      </p>
+    </div>
 
-    <UiAlert variant="warning" title="Lưu ý quy tắc hủy &amp; đổi lịch">
-      <template #icon>
-        <AlertTriangle class="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-      </template>
-      <strong>Hủy trước 3 giờ không mất buổi; hủy trong vòng 3 giờ sẽ trừ 1 buổi</strong>
-      (chỉ được đổi lịch trước giờ bắt đầu tối thiểu 3 giờ).
-    </UiAlert>
+    <!-- Feedback Banners -->
+    <div
+      v-if="errorMessage"
+      role="alert"
+      class="flex items-start gap-2 rounded-2xl border border-rose-400/35 bg-rose-500/14 px-4 py-3 text-xs font-semibold text-rose-200"
+    >
+      <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />
+      <span>{{ errorMessage }}</span>
+    </div>
+    <div
+      v-if="successMessage"
+      role="status"
+      class="flex items-start gap-2 rounded-2xl border border-[#c8f135]/35 bg-[#c8f135]/12 px-4 py-3 text-xs font-semibold text-[#d7fa5a]"
+    >
+      <CheckCircle2 class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>{{ successMessage }}</span>
+    </div>
 
-    <UiAlert v-if="errorMessage" variant="destructive" title="Chưa thể thực hiện">
-      {{ errorMessage }}
-    </UiAlert>
-    <UiAlert v-if="successMessage" variant="success" title="Đặt lịch thành công">
-      {{ successMessage }}
-    </UiAlert>
-
-    <div v-if="loading" class="flex items-center justify-center gap-2 py-12 text-slate-500">
-      <Loader2 class="h-5 w-5 animate-spin" aria-hidden="true" />
-      <span class="text-sm">Đang tải gói PT và lịch trống...</span>
+    <!-- Loading Skeleton -->
+    <div v-if="loading" class="space-y-3" aria-label="Đang tải gói PT và lịch trống">
+      <div class="h-12 animate-pulse rounded-full bg-[#14181e]" />
+      <div class="h-28 animate-pulse rounded-[1.6rem] bg-[#14181e]" />
+      <div class="h-44 animate-pulse rounded-[1.6rem] bg-[#14181e]" />
     </div>
 
     <template v-else>
-      <!-- No active PT package -->
-      <UiCard v-if="uniqueAssignedPts.length === 0" class="space-y-3 text-center">
-        <p class="text-sm text-slate-700">
-          Bạn chưa có gói PT đang hoạt động với huấn luyện viên phụ trách.
-        </p>
-        <div>
-          <UiButton as-child size="mobile">
-            <RouterLink to="/member/plans">Xem &amp; mua gói PT</RouterLink>
-          </UiButton>
-        </div>
-      </UiCard>
-
-      <template v-else>
-        <!-- Assigned PT + Session balance -->
-        <UiCard class="space-y-4">
-          <div class="flex items-center gap-2">
-            <UserCheck class="h-5 w-5 text-emerald-600" aria-hidden="true" />
-            <h3 class="text-base font-bold text-slate-900">Huấn luyện viên &amp; số buổi PT</h3>
-          </div>
-
-          <div class="grid gap-3 sm:grid-cols-2">
-            <button
-              v-for="pt in uniqueAssignedPts"
-              :key="pt.ptId"
-              type="button"
-              :class="[
-                'rounded-xl border p-3.5 text-left transition-colors',
-                selectedPtId === pt.ptId
-                  ? 'border-emerald-500 bg-emerald-50/70'
-                  : 'border-slate-200 bg-white hover:border-slate-300',
-              ]"
-              @click="
-                selectedPtId = pt.ptId;
-                void fetchFreeSlots()
-              "
-            >
-              <p class="font-bold text-slate-900">{{ pt.ptName }}</p>
-              <p class="mt-1 text-xs text-slate-600">
-                Còn khả dụng:
-                <strong class="text-emerald-700">{{ pt.remaining }} buổi</strong> · Đang giữ:
-                <strong class="text-amber-700">{{ pt.held }}</strong> · Đã dùng:
-                <strong>{{ pt.used }}/{{ pt.total }}</strong>
-              </p>
-            </button>
-          </div>
-
-          <p v-if="selectedPtSummary" class="text-xs text-slate-500">
-            Hạn sử dụng gói hiện tại: <strong>{{ formatDateVi(selectedPtSummary.endAt) }}</strong>
-            <span v-if="freeSlotsResponse">
-              · Đơn giá buổi hiện tại:
-              <strong>{{ formatVnd(freeSlotsResponse.sessionRateVnd) }}</strong>
-            </span>
-          </p>
-        </UiCard>
-
-        <!-- Date Range & Free Slots -->
-        <UiCard class="space-y-4">
-          <div class="flex items-center gap-2">
-            <CalendarDays class="h-5 w-5 text-emerald-600" aria-hidden="true" />
-            <h3 class="text-base font-bold text-slate-900">Chọn khung giờ trống 120 phút</h3>
-          </div>
-
-          <form
-            class="grid gap-3 sm:grid-cols-3"
-            @submit.prevent="fetchFreeSlots"
+      <!-- Tab Switcher -->
+      <div
+        role="tablist"
+        aria-label="Phân mục đặt lịch PT"
+        class="grid grid-cols-2 gap-1 rounded-full border border-white/10 bg-[#14181e] p-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'book'"
+          class="flex min-h-11 cursor-pointer items-center justify-center rounded-full text-xs font-extrabold whitespace-nowrap transition"
+          :class="
+            activeTab === 'book'
+              ? 'bg-[#c8f135] text-[#0b0e11] shadow-[0_0_16px_rgba(200,241,53,0.28)]'
+              : 'text-white/65 hover:text-white'
+          "
+          @click="activeTab = 'book'"
+        >
+          Đặt lịch mới
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'mine'"
+          class="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full text-xs font-extrabold whitespace-nowrap transition"
+          :class="
+            activeTab === 'mine'
+              ? 'bg-[#c8f135] text-[#0b0e11] shadow-[0_0_16px_rgba(200,241,53,0.28)]'
+              : 'text-white/65 hover:text-white'
+          "
+          @click="activeTab = 'mine'"
+        >
+          <span>Lịch của tôi</span>
+          <span
+            v-if="bookings.length > 0"
+            class="flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1 text-[10px] font-black tabular-nums"
+            :class="
+              activeTab === 'mine' ? 'bg-[#0b0e11] text-[#c8f135]' : 'bg-white/12 text-white'
+            "
           >
-            <label class="space-y-1 text-xs font-medium text-slate-700">
-              <span>Từ ngày</span>
-              <input
-                v-model="fromDate"
-                type="date"
-                required
-                class="h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm focus:border-emerald-600 focus:outline-none"
-              />
-            </label>
-            <label class="space-y-1 text-xs font-medium text-slate-700">
-              <span>Đến ngày (tối đa {{ MAX_FREE_SLOT_RANGE_DAYS }} ngày)</span>
-              <input
-                v-model="toDate"
-                type="date"
-                required
-                class="h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm focus:border-emerald-600 focus:outline-none"
-              />
-            </label>
-            <div class="flex items-end">
-              <UiButton type="submit" class="w-full" :disabled="loadingSlots">
+            {{ bookings.length }}
+          </span>
+        </button>
+      </div>
+
+      <!-- TAB 1: BOOK NEW SLOT -->
+      <div v-if="activeTab === 'book'" class="space-y-4">
+        <section
+          v-if="uniqueAssignedPts.length === 0"
+          class="space-y-3 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-6 text-center"
+        >
+          <p class="text-sm font-semibold text-white/80">
+            Bạn chưa có gói PT đang hoạt động với huấn luyện viên phụ trách.
+          </p>
+          <RouterLink
+            to="/member/plans"
+            class="inline-flex min-h-12 items-center justify-center rounded-full bg-[#c8f135] px-6 text-sm font-extrabold text-[#0b0e11] transition hover:bg-[#d5f94e]"
+          >
+            Xem &amp; mua gói PT
+          </RouterLink>
+        </section>
+
+        <template v-else>
+          <!-- PT Selector -->
+          <section class="space-y-3 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-4">
+            <div class="flex items-center gap-2">
+              <UserCheck class="h-4.5 w-4.5 text-[#c8f135]" aria-hidden="true" />
+              <h2 class="text-sm font-extrabold text-white">Huấn luyện viên &amp; số buổi PT</h2>
+            </div>
+
+            <div class="space-y-2">
+              <button
+                v-for="pt in uniqueAssignedPts"
+                :key="pt.ptId"
+                type="button"
+                class="w-full cursor-pointer rounded-2xl border p-3.5 text-left transition"
+                :class="
+                  selectedPtId === pt.ptId
+                    ? 'border-[#c8f135] bg-[#182217]'
+                    : 'border-white/10 bg-white/[0.03] hover:border-white/20'
+                "
+                @click="
+                  selectedPtId = pt.ptId;
+                  void fetchFreeSlots()
+                "
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <p class="text-sm font-extrabold text-white">{{ pt.ptName }}</p>
+                  <span
+                    class="rounded-full bg-[#c8f135]/15 px-2.5 py-0.5 text-[11px] font-black text-[#c8f135] tabular-nums"
+                  >
+                    Còn {{ pt.remaining }} buổi
+                  </span>
+                </div>
+                <p class="mt-1 text-xs text-white/55 tabular-nums">
+                  Đang giữ: <strong class="text-amber-200">{{ pt.held }}</strong> · Đã dùng:
+                  <strong class="text-white/80">{{ pt.used }}/{{ pt.total }}</strong>
+                </p>
+              </button>
+            </div>
+
+            <p v-if="selectedPtSummary" class="text-[11px] text-white/50 tabular-nums">
+              Hạn gói hiện tại: <strong class="text-white/80">{{ formatDateVi(selectedPtSummary.endAt) }}</strong>
+              <span v-if="freeSlotsResponse">
+                · Đơn giá:
+                <strong class="text-white/80">{{ formatVnd(freeSlotsResponse.sessionRateVnd) }}</strong>
+              </span>
+            </p>
+          </section>
+
+          <!-- Free Slot Finder -->
+          <section class="space-y-4 rounded-[1.8rem] border border-white/8 bg-[#14181e] p-4">
+            <div class="flex items-center gap-2">
+              <CalendarDays class="h-4.5 w-4.5 text-[#2bc4ff]" aria-hidden="true" />
+              <h2 class="text-sm font-extrabold text-white">Chọn khung giờ trống 120 phút</h2>
+            </div>
+
+            <form class="space-y-2.5" @submit.prevent="fetchFreeSlots">
+              <div class="grid grid-cols-2 gap-2.5">
+                <label class="space-y-1 text-[11px] font-bold text-white/65">
+                  <span>Từ ngày</span>
+                  <input
+                    v-model="fromDate"
+                    type="date"
+                    required
+                    class="flex min-h-11 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-3 text-base font-semibold text-white [color-scheme:dark] focus:border-[#c8f135] focus:outline-none"
+                  />
+                </label>
+                <label class="space-y-1 text-[11px] font-bold text-white/65">
+                  <span>Đến ngày (≤ {{ MAX_FREE_SLOT_RANGE_DAYS }} ngày)</span>
+                  <input
+                    v-model="toDate"
+                    type="date"
+                    required
+                    class="flex min-h-11 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-3 text-base font-semibold text-white [color-scheme:dark] focus:border-[#c8f135] focus:outline-none"
+                  />
+                </label>
+              </div>
+              <button
+                type="submit"
+                :disabled="loadingSlots"
+                class="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#c8f135] text-sm font-extrabold text-[#0b0e11] transition hover:bg-[#d5f94e] disabled:opacity-55"
+              >
                 <Loader2 v-if="loadingSlots" class="h-4 w-4 animate-spin" aria-hidden="true" />
                 <Search v-else class="h-4 w-4" aria-hidden="true" />
                 <span>Tìm khung giờ</span>
-              </UiButton>
+              </button>
+            </form>
+
+            <div
+              v-if="loadingSlots"
+              class="flex items-center justify-center gap-2 py-8 text-xs text-white/55"
+            >
+              <Loader2 class="h-4 w-4 animate-spin text-[#c8f135]" aria-hidden="true" />
+              <span>Đang tìm khung giờ trống...</span>
             </div>
-          </form>
 
-          <div
-            v-if="loadingSlots"
-            class="flex items-center justify-center gap-2 py-8 text-slate-500"
-          >
-            <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-            <span class="text-sm">Đang tìm khung giờ trống...</span>
-          </div>
+            <p
+              v-else-if="groupedSlots.length === 0"
+              class="rounded-2xl border border-dashed border-white/12 py-8 text-center text-xs text-white/55"
+            >
+              Không có khung giờ trống trong khoảng ngày đã chọn. Hãy thử chọn ngày khác.
+            </p>
 
-          <p
-            v-else-if="groupedSlots.length === 0"
-            class="rounded-xl border border-dashed border-slate-200 py-8 text-center text-sm text-slate-500"
-          >
-            Không có khung giờ trống nào trong khoảng ngày đã chọn. Hãy thử chọn ngày khác.
-          </p>
-
-          <div v-else class="space-y-4">
-            <div v-for="group in groupedSlots" :key="group.date" class="space-y-2">
-              <h4 class="text-sm font-bold text-slate-800">Ngày {{ group.label }}</h4>
-              <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                <button
-                  v-for="slot in group.slots"
-                  :key="slot.startAt"
-                  type="button"
-                  :disabled="bookingSlotKey === slot.startAt"
-                  class="flex min-h-12 flex-col items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-center transition-colors hover:border-emerald-500 hover:bg-emerald-100 disabled:opacity-60"
-                  @click="handleBookSlot(slot)"
-                >
-                  <span class="flex items-center gap-1 text-sm font-bold text-emerald-900">
-                    <Loader2
-                      v-if="bookingSlotKey === slot.startAt"
-                      class="h-3.5 w-3.5 animate-spin"
-                      aria-hidden="true"
-                    />
-                    <Clock v-else class="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{{ slot.localStartTime }}–{{ slot.localEndTime }}</span>
-                  </span>
-                  <span class="text-[11px] text-emerald-700">Đặt ngay · 120 phút</span>
-                </button>
+            <div v-else class="space-y-4">
+              <div v-for="group in groupedSlots" :key="group.date" class="space-y-2">
+                <h3 class="text-xs font-bold tracking-[0.12em] text-white/60 uppercase">
+                  Ngày {{ group.label }}
+                </h3>
+                <div class="grid grid-cols-2 gap-2">
+                  <button
+                    v-for="slot in group.slots"
+                    :key="slot.startAt"
+                    type="button"
+                    :disabled="bookingSlotKey === slot.startAt"
+                    class="flex min-h-13 cursor-pointer flex-col items-center justify-center rounded-2xl border border-[#c8f135]/28 bg-[#c8f135]/[0.08] px-3 py-2 text-center transition hover:border-[#c8f135] hover:bg-[#c8f135]/16 disabled:opacity-55"
+                    @click="handleBookSlot(slot)"
+                  >
+                    <span class="flex items-center gap-1.5 text-sm font-black text-[#c8f135] tabular-nums">
+                      <Loader2
+                        v-if="bookingSlotKey === slot.startAt"
+                        class="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                      <Clock v-else class="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{{ slot.localStartTime }}–{{ slot.localEndTime }}</span>
+                    </span>
+                    <span class="text-[10px] font-semibold text-white/65">Đặt ngay · 120 phút</span>
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        </UiCard>
-      </template>
+          </section>
+        </template>
+      </div>
 
-      <!-- Member's Bookings -->
-      <UiCard class="space-y-4">
-        <div class="flex items-center gap-2">
-          <CalendarCheck class="h-5 w-5 text-slate-700" aria-hidden="true" />
-          <h3 class="text-base font-bold text-slate-900">Lịch tập PT của bạn</h3>
-          <UiBadge variant="secondary">{{ bookings.length }}</UiBadge>
+      <!-- TAB 2: MY BOOKINGS -->
+      <div v-else class="space-y-3">
+        <div class="flex items-center gap-2 pt-1">
+          <CalendarCheck class="h-4.5 w-4.5 text-[#c8f135]" aria-hidden="true" />
+          <h2 class="text-base font-extrabold text-white">Lịch tập PT của bạn</h2>
         </div>
 
         <p
           v-if="bookings.length === 0"
-          class="rounded-xl border border-dashed border-slate-200 py-8 text-center text-sm text-slate-500"
+          class="rounded-[1.6rem] border border-dashed border-white/14 bg-[#14181e]/70 py-8 text-center text-xs text-white/55"
         >
           Bạn chưa có lịch tập PT nào.
         </p>
 
-        <div v-else class="space-y-2.5">
-          <div
-            v-for="booking in bookings"
-            :key="booking.id"
-            class="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5"
-          >
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-              <div class="space-y-0.5">
-                <p class="text-sm font-bold text-slate-900">{{ booking.ptName }}</p>
-                <p class="text-xs text-slate-600">
-                  {{ formatDateTimeVi(booking.startAt) }} – {{ formatDateTimeVi(booking.endAt) }}
-                  ({{ booking.durationMinutes }} phút)
-                </p>
-                <p v-if="booking.cancelReason" class="text-xs text-red-600">
-                  Lý do hủy: {{ booking.cancelReason }}
-                </p>
-                <p v-if="booking.disputeReason" class="text-xs text-amber-700">
-                  Nội dung khiếu nại/báo cáo: {{ booking.disputeReason }}
-                </p>
-                <p v-if="booking.adminResolutionNote" class="text-xs text-emerald-700">
-                  Kết quả xử lý: {{ booking.adminResolutionNote }}
-                </p>
-                <p
-                  v-if="
-                    booking.status === 'PtCompletedPendingMember' &&
-                    booking.memberConfirmDeadlineAt
-                  "
-                  class="text-xs font-medium text-amber-700"
-                >
-                  Hạn xác nhận / khiếu nại: {{ formatDateTimeVi(booking.memberConfirmDeadlineAt) }}
-                </p>
-                <p
-                  v-if="booking.status === 'MemberNoShow' && booking.disputeDeadlineAt"
-                  class="text-xs font-medium text-amber-700"
-                >
-                  Hạn khiếu nại: {{ formatDateTimeVi(booking.disputeDeadlineAt) }}
-                </p>
-                <p class="text-[11px] text-slate-500">
-                  Đơn giá snapshot: {{ formatVnd(booking.sessionRateSnapshotVnd) }}
-                  <span v-if="booking.holdSessionActive"> · Đang tạm giữ 1 buổi</span>
-                </p>
-              </div>
-              <UiBadge
-                :variant="getBookingStatusVariant(booking.status)"
-                class="self-start sm:self-center"
-              >
-                {{ booking.statusLabel || getBookingStatusLabelVi(booking.status) }}
-              </UiBadge>
+        <article
+          v-for="booking in bookings"
+          :key="booking.id"
+          class="space-y-3 rounded-[1.6rem] border border-white/8 bg-[#14181e] p-4"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0 space-y-1">
+              <p class="text-sm font-extrabold text-white">{{ booking.ptName }}</p>
+              <p class="text-xs text-white/65 tabular-nums">
+                {{ formatDateTimeVi(booking.startAt) }} – {{ formatDateTimeVi(booking.endAt) }}
+                ({{ booking.durationMinutes }} phút)
+              </p>
             </div>
-
-            <!-- Action buttons per status -->
-            <div
-              v-if="
-                booking.status === 'Pending' ||
-                booking.status === 'Approved' ||
-                booking.status === 'PtCompletedPendingMember' ||
-                booking.status === 'MemberNoShow'
-              "
-              class="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5"
+            <span
+              class="shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold whitespace-nowrap"
+              :class="statusBadgeClass(booking.status)"
             >
-              <template v-if="booking.status === 'Pending' || booking.status === 'Approved'">
-                <UiButton
-                  v-if="canEarlyCancelOrReschedule(booking.startAt)"
-                  variant="outline"
-                  size="sm"
-                  :disabled="actingBookingId === booking.id"
-                  @click="openRescheduleModal(booking)"
-                >
-                  <CalendarClock class="h-4 w-4" aria-hidden="true" />
-                  <span>Đổi lịch ≥3h</span>
-                </UiButton>
-                <UiButton
-                  variant="outline"
-                  size="sm"
-                  :disabled="actingBookingId === booking.id"
-                  @click="openTextModal('cancel', booking)"
-                >
-                  <X class="h-4 w-4 text-red-600" aria-hidden="true" />
-                  <span class="text-red-700">
-                    {{ isLateCancelWarning(booking) ? 'Hủy (trừ 1 buổi)' : 'Hủy' }}
-                  </span>
-                </UiButton>
-                <UiButton
-                  v-if="booking.status === 'Approved' && canReportNoShow(booking.startAt)"
-                  variant="outline"
-                  size="sm"
-                  :disabled="actingBookingId === booking.id"
-                  @click="openTextModal('pt-noshow', booking)"
-                >
-                  <UserX class="h-4 w-4 text-amber-700" aria-hidden="true" />
-                  <span class="text-amber-800">Báo PT vắng mặt</span>
-                </UiButton>
-              </template>
-
-              <template v-else-if="booking.status === 'PtCompletedPendingMember'">
-                <UiButton
-                  size="sm"
-                  :disabled="actingBookingId === booking.id"
-                  @click="handleMemberConfirm(booking)"
-                >
-                  <Loader2
-                    v-if="actingBookingId === booking.id"
-                    class="h-4 w-4 animate-spin"
-                    aria-hidden="true"
-                  />
-                  <CheckCircle2 v-else class="h-4 w-4" aria-hidden="true" />
-                  <span>Xác nhận hoàn thành</span>
-                </UiButton>
-                <UiButton
-                  variant="outline"
-                  size="sm"
-                  :disabled="
-                    actingBookingId === booking.id ||
-                    !canDisputeWithinDeadline(booking.memberConfirmDeadlineAt)
-                  "
-                  @click="openTextModal('dispute', booking)"
-                >
-                  <AlertTriangle class="h-4 w-4 text-amber-700" aria-hidden="true" />
-                  <span class="text-amber-800">Khiếu nại</span>
-                </UiButton>
-              </template>
-
-              <template v-else-if="booking.status === 'MemberNoShow'">
-                <UiButton
-                  variant="outline"
-                  size="sm"
-                  :disabled="
-                    actingBookingId === booking.id ||
-                    !canDisputeWithinDeadline(booking.disputeDeadlineAt)
-                  "
-                  @click="openTextModal('dispute', booking)"
-                >
-                  <AlertTriangle class="h-4 w-4 text-amber-700" aria-hidden="true" />
-                  <span class="text-amber-800">Khiếu nại</span>
-                </UiButton>
-              </template>
-            </div>
+              {{ booking.statusLabel || getBookingStatusLabelVi(booking.status) }}
+            </span>
           </div>
-        </div>
-      </UiCard>
+
+          <div class="space-y-1 text-xs">
+            <p v-if="booking.cancelReason" class="text-rose-300">
+              Lý do hủy: {{ booking.cancelReason }}
+            </p>
+            <p v-if="booking.disputeReason" class="text-amber-200">
+              Nội dung khiếu nại/báo cáo: {{ booking.disputeReason }}
+            </p>
+            <p v-if="booking.adminResolutionNote" class="text-[#c8f135]">
+              Kết quả xử lý: {{ booking.adminResolutionNote }}
+            </p>
+            <p
+              v-if="
+                booking.status === 'PtCompletedPendingMember' && booking.memberConfirmDeadlineAt
+              "
+              class="font-semibold text-amber-200 tabular-nums"
+            >
+              Hạn xác nhận / khiếu nại: {{ formatDateTimeVi(booking.memberConfirmDeadlineAt) }}
+            </p>
+            <p
+              v-if="booking.status === 'MemberNoShow' && booking.disputeDeadlineAt"
+              class="font-semibold text-amber-200 tabular-nums"
+            >
+              Hạn khiếu nại: {{ formatDateTimeVi(booking.disputeDeadlineAt) }}
+            </p>
+            <p class="text-[11px] text-white/45 tabular-nums">
+              Đơn giá snapshot: {{ formatVnd(booking.sessionRateSnapshotVnd) }}
+              <span v-if="booking.holdSessionActive"> · Đang tạm giữ 1 buổi</span>
+            </p>
+          </div>
+
+          <!-- Action buttons per status -->
+          <div
+            v-if="
+              booking.status === 'Pending' ||
+              booking.status === 'Approved' ||
+              booking.status === 'PtCompletedPendingMember' ||
+              booking.status === 'MemberNoShow'
+            "
+            class="flex flex-wrap items-center gap-2 border-t border-white/8 pt-3"
+          >
+            <template v-if="booking.status === 'Pending' || booking.status === 'Approved'">
+              <button
+                v-if="canEarlyCancelOrReschedule(booking.startAt)"
+                type="button"
+                class="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-white/14 bg-white/[0.06] px-3.5 text-xs font-bold text-white transition hover:border-[#c8f135]/45 disabled:opacity-50"
+                :disabled="actingBookingId === booking.id"
+                @click="openRescheduleModal(booking)"
+              >
+                <CalendarClock class="h-3.5 w-3.5 text-[#2bc4ff]" aria-hidden="true" />
+                <span>Đổi lịch ≥3h</span>
+              </button>
+              <button
+                type="button"
+                class="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-rose-400/35 bg-rose-500/12 px-3.5 text-xs font-bold text-rose-200 transition hover:bg-rose-500/20 disabled:opacity-50"
+                :disabled="actingBookingId === booking.id"
+                @click="openTextModal('cancel', booking)"
+              >
+                <X class="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{{ isLateCancelWarning(booking) ? 'Hủy (trừ 1 buổi)' : 'Hủy' }}</span>
+              </button>
+              <button
+                v-if="booking.status === 'Approved' && canReportNoShow(booking.startAt)"
+                type="button"
+                class="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-400/12 px-3.5 text-xs font-bold text-amber-200 transition hover:bg-amber-400/20 disabled:opacity-50"
+                :disabled="actingBookingId === booking.id"
+                @click="openTextModal('pt-noshow', booking)"
+              >
+                <UserX class="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Báo PT vắng mặt</span>
+              </button>
+            </template>
+
+            <template v-else-if="booking.status === 'PtCompletedPendingMember'">
+              <button
+                type="button"
+                class="inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#c8f135] px-4 text-xs font-extrabold text-[#0b0e11] transition hover:bg-[#d5f94e] disabled:opacity-50"
+                :disabled="actingBookingId === booking.id"
+                @click="handleMemberConfirm(booking)"
+              >
+                <Loader2
+                  v-if="actingBookingId === booking.id"
+                  class="h-3.5 w-3.5 animate-spin"
+                  aria-hidden="true"
+                />
+                <CheckCircle2 v-else class="h-4 w-4" aria-hidden="true" />
+                <span>Xác nhận hoàn thành</span>
+              </button>
+              <button
+                type="button"
+                class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-400/12 px-4 text-xs font-bold text-amber-200 disabled:opacity-45"
+                :disabled="
+                  actingBookingId === booking.id ||
+                  !canDisputeWithinDeadline(booking.memberConfirmDeadlineAt)
+                "
+                @click="openTextModal('dispute', booking)"
+              >
+                <AlertTriangle class="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Khiếu nại</span>
+              </button>
+            </template>
+
+            <template v-else-if="booking.status === 'MemberNoShow'">
+              <button
+                type="button"
+                class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-400/12 px-4 text-xs font-bold text-amber-200 disabled:opacity-45"
+                :disabled="
+                  actingBookingId === booking.id ||
+                  !canDisputeWithinDeadline(booking.disputeDeadlineAt)
+                "
+                @click="openTextModal('dispute', booking)"
+              >
+                <AlertTriangle class="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Khiếu nại</span>
+              </button>
+            </template>
+          </div>
+        </article>
+      </div>
     </template>
 
-    <!-- Cancel / Dispute / Report PT No-Show Modal -->
-    <div
-      v-if="textModalBooking && textModalMode"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Thao tác lịch tập PT"
+    <!-- Bottom Sheet: Cancel / Dispute / Report PT No-Show -->
+    <MemberBottomSheet
+      :open="Boolean(textModalBooking && textModalMode)"
+      :title="
+        textModalMode === 'cancel'
+          ? 'Hủy lịch tập PT'
+          : textModalMode === 'dispute'
+            ? 'Khiếu nại buổi tập PT'
+            : 'Báo huấn luyện viên vắng mặt'
+      "
+      :subtitle="
+        textModalBooking
+          ? `PT ${textModalBooking.ptName} · ${formatDateTimeVi(textModalBooking.startAt)} – ${formatDateTimeVi(textModalBooking.endAt)}`
+          : ''
+      "
+      @close="closeTextModal"
     >
-      <UiCard class="w-full max-w-md space-y-4">
-        <div>
-          <h3 class="text-lg font-bold text-slate-900">
-            {{
-              textModalMode === 'cancel'
-                ? 'Hủy lịch tập PT'
-                : textModalMode === 'dispute'
-                  ? 'Khiếu nại buổi tập PT'
-                  : 'Báo huấn luyện viên vắng mặt'
-            }}
-          </h3>
-          <p class="mt-1 text-sm text-slate-600">
-            PT <strong>{{ textModalBooking.ptName }}</strong> ·
-            {{ formatDateTimeVi(textModalBooking.startAt) }} –
-            {{ formatDateTimeVi(textModalBooking.endAt) }}.
-          </p>
-        </div>
-
-        <UiAlert v-if="textModalMode === 'cancel' && isLateCancelWarning(textModalBooking)" variant="destructive">
+      <div v-if="textModalBooking && textModalMode" class="space-y-4 pb-2">
+        <div
+          v-if="textModalMode === 'cancel' && isLateCancelWarning(textModalBooking)"
+          class="rounded-2xl border border-rose-400/35 bg-rose-500/14 p-3.5 text-xs leading-relaxed text-rose-100"
+        >
           Lịch tập còn dưới <strong>3 giờ</strong> trước giờ bắt đầu. Hủy muộn sẽ
           <strong>bị trừ 1 buổi</strong> trong gói PT của bạn.
-        </UiAlert>
-        <UiAlert v-else-if="textModalMode === 'cancel'" variant="info">
+        </div>
+        <div
+          v-else-if="textModalMode === 'cancel'"
+          class="rounded-2xl border border-[#2bc4ff]/30 bg-[#2bc4ff]/12 p-3.5 text-xs leading-relaxed text-[#cceeff]"
+        >
           Hủy lịch trước 3 giờ (hoặc lịch đang chờ duyệt) sẽ <strong>không mất buổi</strong>.
-        </UiAlert>
-        <UiAlert v-else-if="textModalMode === 'pt-noshow'" variant="warning">
-          Buổi tập sẽ tạm giữ cho đến khi Quản trị viên xác minh và hoàn buổi hoặc ghi nhận vi
-          phạm PT.
-        </UiAlert>
-        <UiAlert v-else variant="warning">
-          Khiếu nại của bạn sẽ được chuyển đến Quản trị viên để đối chiếu và phân xử công bằng.
-        </UiAlert>
+        </div>
+        <div
+          v-else
+          class="rounded-2xl border border-amber-400/35 bg-amber-400/12 p-3.5 text-xs leading-relaxed text-amber-100"
+        >
+          {{
+            textModalMode === 'pt-noshow'
+              ? 'Buổi tập sẽ tạm giữ cho đến khi Quản trị viên xác minh và hoàn buổi hoặc ghi nhận vi phạm PT.'
+              : 'Khiếu nại của bạn sẽ được chuyển đến Quản trị viên để đối chiếu và phân xử công bằng.'
+          }}
+        </div>
 
-        <label class="block space-y-1.5 text-sm font-medium text-slate-700">
+        <label class="block space-y-1.5 text-xs font-bold text-white/75">
           <span>
             {{
               textModalMode === 'cancel'
@@ -775,7 +870,7 @@ onMounted(() => {
             rows="3"
             maxlength="500"
             :required="textModalMode !== 'cancel'"
-            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+            class="w-full rounded-2xl border border-white/12 bg-[#0f1318] px-4 py-3 text-base text-white placeholder:text-white/35 focus:border-[#c8f135] focus:outline-none"
             :placeholder="
               textModalMode === 'cancel'
                 ? 'Ví dụ: Có việc bận đột xuất...'
@@ -786,14 +881,30 @@ onMounted(() => {
           />
         </label>
 
-        <UiAlert v-if="textModalError" variant="destructive">
+        <div
+          v-if="textModalError"
+          role="alert"
+          class="rounded-2xl border border-rose-400/35 bg-rose-500/14 px-3.5 py-2.5 text-xs font-semibold text-rose-200"
+        >
           {{ textModalError }}
-        </UiAlert>
+        </div>
 
-        <div class="flex justify-end gap-2">
-          <UiButton variant="outline" @click="closeTextModal">Đóng</UiButton>
-          <UiButton
-            :variant="textModalMode === 'cancel' ? 'destructive' : 'default'"
+        <div class="flex gap-2">
+          <button
+            type="button"
+            class="min-h-12 cursor-pointer rounded-full border border-white/14 bg-white/[0.04] px-5 text-sm font-bold text-white/85"
+            @click="closeTextModal"
+          >
+            Đóng
+          </button>
+          <button
+            type="button"
+            class="flex min-h-12 flex-1 cursor-pointer items-center justify-center gap-2 rounded-full px-4 text-sm font-extrabold transition disabled:opacity-55"
+            :class="
+              textModalMode === 'cancel'
+                ? 'bg-rose-500 text-white hover:bg-rose-400'
+                : 'bg-[#c8f135] text-[#0b0e11] hover:bg-[#d5f94e]'
+            "
             :disabled="actingBookingId === textModalBooking.id"
             @click="confirmTextModal"
           >
@@ -811,95 +922,88 @@ onMounted(() => {
                     : 'Gửi báo cáo'
               }}
             </span>
-          </UiButton>
-        </div>
-      </UiCard>
-    </div>
-
-    <!-- Reschedule Modal -->
-    <div
-      v-if="rescheduleBooking"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Đổi lịch tập PT"
-    >
-      <UiCard class="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto">
-        <div class="flex items-start justify-between gap-2">
-          <div>
-            <h3 class="text-lg font-bold text-slate-900">Đổi lịch tập PT</h3>
-            <p class="mt-0.5 text-sm text-slate-600">
-              Lịch hiện tại: <strong>{{ formatDateTimeVi(rescheduleBooking.startAt) }}</strong> cùng
-              {{ rescheduleBooking.ptName }}. Sau khi đổi, lịch sẽ cần PT duyệt lại.
-            </p>
-          </div>
-          <button
-            type="button"
-            class="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            aria-label="Đóng cửa sổ đổi lịch"
-            @click="closeRescheduleModal"
-          >
-            <X class="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
+      </div>
+    </MemberBottomSheet>
 
-        <form class="grid gap-2 sm:grid-cols-3" @submit.prevent="fetchRescheduleSlots">
-          <label class="space-y-1 text-xs font-medium text-slate-700">
-            <span>Từ ngày</span>
-            <input
-              v-model="rescheduleFromDate"
-              type="date"
-              required
-              class="h-10 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
-            />
-          </label>
-          <label class="space-y-1 text-xs font-medium text-slate-700">
-            <span>Đến ngày</span>
-            <input
-              v-model="rescheduleToDate"
-              type="date"
-              required
-              class="h-10 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm"
-            />
-          </label>
-          <div class="flex items-end">
-            <UiButton type="submit" class="w-full" :disabled="loadingRescheduleSlots">
-              <Loader2 v-if="loadingRescheduleSlots" class="h-4 w-4 animate-spin" aria-hidden="true" />
-              <Search v-else class="h-4 w-4" aria-hidden="true" />
-              <span>Tìm giờ mới</span>
-            </UiButton>
+    <!-- Bottom Sheet: Reschedule -->
+    <MemberBottomSheet
+      :open="Boolean(rescheduleBooking)"
+      title="Đổi lịch tập PT"
+      :subtitle="
+        rescheduleBooking
+          ? `Lịch hiện tại: ${formatDateTimeVi(rescheduleBooking.startAt)} · ${rescheduleBooking.ptName}`
+          : ''
+      "
+      @close="closeRescheduleModal"
+    >
+      <div v-if="rescheduleBooking" class="space-y-4 pb-2">
+        <form class="space-y-2.5" @submit.prevent="fetchRescheduleSlots">
+          <div class="grid grid-cols-2 gap-2">
+            <label class="space-y-1 text-[11px] font-bold text-white/65">
+              <span>Từ ngày</span>
+              <input
+                v-model="rescheduleFromDate"
+                type="date"
+                required
+                class="min-h-11 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-3 text-base font-semibold text-white [color-scheme:dark]"
+              />
+            </label>
+            <label class="space-y-1 text-[11px] font-bold text-white/65">
+              <span>Đến ngày</span>
+              <input
+                v-model="rescheduleToDate"
+                type="date"
+                required
+                class="min-h-11 w-full rounded-2xl border border-white/12 bg-[#0f1318] px-3 text-base font-semibold text-white [color-scheme:dark]"
+              />
+            </label>
           </div>
+          <button
+            type="submit"
+            class="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-white/[0.08] text-xs font-extrabold text-white transition hover:bg-white/[0.12]"
+            :disabled="loadingRescheduleSlots"
+          >
+            <Loader2 v-if="loadingRescheduleSlots" class="h-4 w-4 animate-spin" aria-hidden="true" />
+            <Search v-else class="h-4 w-4" aria-hidden="true" />
+            <span>Tìm giờ mới</span>
+          </button>
         </form>
 
-        <UiAlert v-if="rescheduleError" variant="destructive">
+        <div
+          v-if="rescheduleError"
+          role="alert"
+          class="rounded-2xl border border-rose-400/35 bg-rose-500/14 px-3.5 py-2.5 text-xs font-semibold text-rose-200"
+        >
           {{ rescheduleError }}
-        </UiAlert>
+        </div>
 
         <div
           v-if="loadingRescheduleSlots"
-          class="flex items-center justify-center gap-2 py-6 text-slate-500"
+          class="flex items-center justify-center gap-2 py-6 text-xs text-white/55"
         >
-          <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-          <span class="text-sm">Đang tải khung giờ trống...</span>
+          <Loader2 class="h-4 w-4 animate-spin text-[#c8f135]" aria-hidden="true" />
+          <span>Đang tải khung giờ trống...</span>
         </div>
 
         <p
           v-else-if="groupedRescheduleSlots.length === 0"
-          class="rounded-xl border border-dashed border-slate-200 py-6 text-center text-sm text-slate-500"
+          class="rounded-2xl border border-dashed border-white/12 py-6 text-center text-xs text-white/55"
         >
-          Không có khung giờ trống nào trong khoảng ngày đã chọn.
+          Không có khung giờ trống trong khoảng ngày đã chọn.
         </p>
 
         <div v-else class="space-y-3">
           <div v-for="group in groupedRescheduleSlots" :key="group.date" class="space-y-1.5">
-            <p class="text-xs font-bold text-slate-700">Ngày {{ group.label }}</p>
+            <p class="text-xs font-bold text-white/60">Ngày {{ group.label }}</p>
             <div class="grid grid-cols-2 gap-2">
               <button
                 v-for="slot in group.slots"
                 :key="slot.startAt"
                 type="button"
                 :disabled="actingBookingId === rescheduleBooking.id"
-                class="flex min-h-11 items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-2 text-xs font-bold text-emerald-900 transition-colors hover:border-emerald-500 hover:bg-emerald-100 disabled:opacity-60"
+                class="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[#c8f135]/30 bg-[#c8f135]/[0.08] px-2.5 text-xs font-extrabold text-[#c8f135] transition hover:border-[#c8f135] hover:bg-[#c8f135]/16 disabled:opacity-55 tabular-nums"
                 @click="confirmReschedule(slot)"
               >
                 <Clock class="h-3.5 w-3.5" aria-hidden="true" />
@@ -908,11 +1012,7 @@ onMounted(() => {
             </div>
           </div>
         </div>
-
-        <div class="flex justify-end">
-          <UiButton variant="outline" @click="closeRescheduleModal">Đóng</UiButton>
-        </div>
-      </UiCard>
-    </div>
+      </div>
+    </MemberBottomSheet>
   </div>
 </template>

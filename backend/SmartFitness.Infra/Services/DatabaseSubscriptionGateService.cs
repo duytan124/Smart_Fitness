@@ -29,15 +29,17 @@ public sealed class DatabaseSubscriptionGateService(
             return SubscriptionStatus.None;
         }
 
+        // Nếu hội viên đang bảo lưu bất kỳ gói HV nào, toàn bộ quyền lợi hội viên tạm đóng băng theo BR-36
+        // (không để gói cũ gia hạn cộng dồn lách qua trạng thái bảo lưu).
+        if (hvSubscriptions.Any(s => s.Status == SubscriptionRecordStatus.Frozen))
+        {
+            return SubscriptionStatus.Frozen;
+        }
+
         if (hvSubscriptions.Any(s =>
                 s.Status == SubscriptionRecordStatus.Active && s.EndAt > nowUtc))
         {
             return SubscriptionStatus.Active;
-        }
-
-        if (hvSubscriptions.Any(s => s.Status == SubscriptionRecordStatus.Frozen))
-        {
-            return SubscriptionStatus.Frozen;
         }
 
         return SubscriptionStatus.Expired;
