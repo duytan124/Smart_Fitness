@@ -12,7 +12,9 @@ namespace SmartFitness.Api.Controllers;
 [ApiController]
 [Route("api/v1")]
 [Authorize]
-public sealed class WorkoutSessionsController(IWorkoutSessionService workoutSessionService) : ControllerBase
+public sealed class WorkoutSessionsController(
+    IWorkoutSessionService workoutSessionService,
+    IMemberAccessGuard memberAccessGuard) : ControllerBase
 {
     /// <summary>
     /// Bắt đầu một buổi tập mới cho hội viên (BR-34: tự tập không bị giới hạn 120 phút).
@@ -139,6 +141,10 @@ public sealed class WorkoutSessionsController(IWorkoutSessionService workoutSess
         else
         {
             targetMemberId = memberId ?? actorId;
+            if (role == UserRole.PT && targetMemberId != actorId)
+            {
+                await memberAccessGuard.EnsurePtCanAccessMemberAsync(actorId, targetMemberId, ct);
+            }
         }
 
         var result = await workoutSessionService.GetSafeAlternativesAsync(id, targetMemberId, ct);
@@ -149,6 +155,7 @@ public sealed class WorkoutSessionsController(IWorkoutSessionService workoutSess
     /// Xem tiến độ tập luyện, các buổi tập gần đây và chuỗi ngày tập Streak theo BR-14.
     /// Chỉ cho phép chính hội viên, PT hoặc Admin truy cập.
     /// </summary>
+    [RequireActiveMembership]
     [HttpGet("members/{memberId:guid}/progress")]
     public async Task<ActionResult<MemberProgressResponse>> GetMemberProgress(
         Guid memberId,

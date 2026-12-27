@@ -12,7 +12,8 @@ namespace SmartFitness.Api.Controllers;
 [Route("api/v1")]
 [Authorize]
 public sealed class SubscriptionsController(
-    ISubscriptionQueryService subscriptionQueryService) : ControllerBase
+    ISubscriptionQueryService subscriptionQueryService,
+    IMemberAccessGuard memberAccessGuard) : ControllerBase
 {
     /// <summary>
     /// Xem lịch sử và trạng thái gói HV/PT của chính hội viên.
@@ -33,6 +34,13 @@ public sealed class SubscriptionsController(
         Guid memberId,
         CancellationToken ct)
     {
+        if (User.IsInRole(nameof(UserRole.PT)) &&
+            !User.IsInRole(nameof(UserRole.Admin)) &&
+            !User.IsInRole(nameof(UserRole.Staff)))
+        {
+            await memberAccessGuard.EnsurePtCanAccessMemberAsync(GetCurrentUserId(), memberId, ct);
+        }
+
         var result = await subscriptionQueryService.GetMemberSubscriptionsAsync(memberId, ct);
         return Ok(result);
     }

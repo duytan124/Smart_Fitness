@@ -7,6 +7,7 @@ using SmartFitness.Core.Entities;
 using SmartFitness.Core.Enums;
 using SmartFitness.Core.Interfaces;
 using SmartFitness.Core.Rules;
+using SmartFitness.Infra.External;
 using SmartFitness.Infra.Persistence;
 
 namespace SmartFitness.Infra.Services;
@@ -74,7 +75,13 @@ public sealed partial class ExerciseLibraryService(
             .ThenBy(e => e.Name)
             .ToListAsync(ct);
 
-        return items.Select(MapExercise).ToList();
+        var mapped = new List<ExerciseDto>(items.Count);
+        foreach (var item in items)
+        {
+            mapped.Add(await MapExerciseAsync(item, ct));
+        }
+
+        return mapped;
     }
 
     public async Task<ExerciseDto> CreateExerciseAsync(
@@ -183,7 +190,7 @@ public sealed partial class ExerciseLibraryService(
             ct: ct);
 
         exercise.Equipment = equipment;
-        return MapExercise(exercise);
+        return await MapExerciseAsync(exercise, ct);
     }
 
     public async Task<ExerciseDto> UpdateExerciseAsync(
@@ -311,7 +318,7 @@ public sealed partial class ExerciseLibraryService(
             ipAddress: ipAddress,
             ct: ct);
 
-        return MapExercise(exercise);
+        return await MapExerciseAsync(exercise, ct);
     }
 
     public async Task<ExerciseDto> UploadExerciseVideoAsync(
@@ -385,15 +392,16 @@ public sealed partial class ExerciseLibraryService(
         buffer.Position = 0;
         var storedKey = await fileStorage.UploadAsync(objectKey, buffer, validated.ContentType, ct);
 
-        var resolvedUrl = await fileStorage.GetUrlAsync(storedKey, TimeSpan.FromDays(7), ct);
-        exercise.VideoUrl = !string.IsNullOrWhiteSpace(resolvedUrl) && resolvedUrl.Length <= MaxUrlLength
-            ? resolvedUrl
-            : storedKey.Length <= MaxUrlLength
-                ? storedKey
-                : throw new DomainException(
-                    "INVALID_VIDEO_URL",
-                    "Đường dẫn lưu trữ video vượt quá giới hạn cho phép.",
-                    500);
+        if (string.IsNullOrWhiteSpace(storedKey) || storedKey.Length > MaxUrlLength)
+        {
+            throw new DomainException(
+                "INVALID_VIDEO_URL",
+                "Đường dẫn lưu trữ video vượt quá giới hạn cho phép.",
+                500);
+        }
+
+        // Lưu khóa đối tượng sạch trong DB để luôn tái ký URL đọc MinIO mới mỗi lần truy vấn.
+        exercise.VideoUrl = storedKey;
 
         exercise.UpdatedAt = VietnamTime.NowUtc;
         await dbContext.SaveChangesAsync(ct);
@@ -414,7 +422,7 @@ public sealed partial class ExerciseLibraryService(
             ipAddress: ipAddress,
             ct: ct);
 
-        return MapExercise(exercise);
+        return await MapExerciseAsync(exercise, ct);
     }
 
     public async Task<EquipmentExercisesResponseDto> GetExercisesByEquipmentCodeAsync(
@@ -494,14 +502,26 @@ public sealed partial class ExerciseLibraryService(
             }
         }
 
-        var items = exercises.Select(exercise =>
+        var items = new List<EquipmentExerciseItemDto>(exercises.Count);
+        foreach (var exercise in exercises)
         {
             var contraindications = MapContraindications(exercise.Contraindications);
             var matchedInjuries = contraindications
                 .Where(c => activeInjuryCodes.Contains(c.Code))
                 .ToList();
 
-            return new EquipmentExerciseItemDto(
+            var signedVideoUrl = await StorageUrlResolver.ResolveMediaUrlAsync(
+                fileStorage,
+                exercise.VideoUrl,
+                TimeSpan.FromHours(12),
+                ct);
+            var signedThumbnailUrl = await StorageUrlResolver.ResolveMediaUrlAsync(
+                fileStorage,
+                exercise.ThumbnailUrl,
+                TimeSpan.FromHours(12),
+                ct);
+
+            items.Add(new EquipmentExerciseItemDto(
                 Id: exercise.Id,
                 Code: exercise.Code,
                 Name: exercise.Name,
@@ -511,13 +531,13 @@ public sealed partial class ExerciseLibraryService(
                 Difficulty: exercise.Difficulty.ToString(),
                 DifficultyLabel: exercise.Difficulty.ToVietnameseLabel(),
                 SetupGuide: exercise.SetupGuide,
-                VideoUrl: exercise.VideoUrl,
-                ThumbnailUrl: exercise.ThumbnailUrl,
+                VideoUrl: signedVideoUrl,
+                ThumbnailUrl: signedThumbnailUrl,
                 Contraindications: contraindications,
                 HasInjuryWarning: matchedInjuries.Count > 0,
                 MatchedInjuries: matchedInjuries,
-                EquipmentUnavailable: equipmentUnavailable);
-        }).ToList();
+                EquipmentUnavailable: equipmentUnavailable));
+        }
 
         return new EquipmentExercisesResponseDto(
             Equipment: lookup,
@@ -772,25 +792,39 @@ public sealed partial class ExerciseLibraryService(
             })
             .ToList();
 
-    private static ExerciseDto MapExercise(Exercise entity) => new(
-        Id: entity.Id,
-        Code: entity.Code,
-        Name: entity.Name,
-        EquipmentId: entity.EquipmentId,
-        EquipmentCode: entity.Equipment?.Code,
-        EquipmentName: entity.Equipment?.Name,
-        EquipmentStatus: entity.Equipment?.Status.ToString(),
-        EquipmentStatusLabel: entity.Equipment?.Status.ToVietnameseLabel(),
-        PrimaryMuscle: entity.PrimaryMuscle.ToString(),
-        PrimaryMuscleLabel: entity.PrimaryMuscle.ToVietnameseLabel(),
-        SecondaryMuscles: DeserializeStringList(entity.SecondaryMusclesJson),
-        Difficulty: entity.Difficulty.ToString(),
-        DifficultyLabel: entity.Difficulty.ToVietnameseLabel(),
-        SetupGuide: entity.SetupGuide,
-        VideoUrl: entity.VideoUrl,
-        ThumbnailUrl: entity.ThumbnailUrl,
-        IsActive: entity.IsActive,
-        Contraindications: MapContraindications(entity.Contraindications),
-        CreatedAt: entity.CreatedAt,
-        UpdatedAt: entity.UpdatedAt);
+    private async Task<ExerciseDto> MapExerciseAsync(Exercise entity, CancellationToken ct)
+    {
+        var videoUrl = await StorageUrlResolver.ResolveMediaUrlAsync(
+            fileStorage,
+            entity.VideoUrl,
+            TimeSpan.FromHours(12),
+            ct);
+        var thumbnailUrl = await StorageUrlResolver.ResolveMediaUrlAsync(
+            fileStorage,
+            entity.ThumbnailUrl,
+            TimeSpan.FromHours(12),
+            ct);
+
+        return new ExerciseDto(
+            Id: entity.Id,
+            Code: entity.Code,
+            Name: entity.Name,
+            EquipmentId: entity.EquipmentId,
+            EquipmentCode: entity.Equipment?.Code,
+            EquipmentName: entity.Equipment?.Name,
+            EquipmentStatus: entity.Equipment?.Status.ToString(),
+            EquipmentStatusLabel: entity.Equipment?.Status.ToVietnameseLabel(),
+            PrimaryMuscle: entity.PrimaryMuscle.ToString(),
+            PrimaryMuscleLabel: entity.PrimaryMuscle.ToVietnameseLabel(),
+            SecondaryMuscles: DeserializeStringList(entity.SecondaryMusclesJson),
+            Difficulty: entity.Difficulty.ToString(),
+            DifficultyLabel: entity.Difficulty.ToVietnameseLabel(),
+            SetupGuide: entity.SetupGuide,
+            VideoUrl: videoUrl,
+            ThumbnailUrl: thumbnailUrl,
+            IsActive: entity.IsActive,
+            Contraindications: MapContraindications(entity.Contraindications),
+            CreatedAt: entity.CreatedAt,
+            UpdatedAt: entity.UpdatedAt);
+    }
 }

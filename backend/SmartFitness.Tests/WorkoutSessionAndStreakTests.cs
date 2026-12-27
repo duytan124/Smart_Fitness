@@ -442,6 +442,35 @@ public class WorkoutSessionAndStreakTests
             CompletedAt = nowUtc.AddMinutes(-10),
             SyncedAt = nowUtc
         });
+        db.Subscriptions.Add(new Subscription
+        {
+            Id = Guid.NewGuid(),
+            MemberId = member.Id,
+            Kind = SubscriptionKind.Pt,
+            Status = SubscriptionRecordStatus.Active,
+            StartAt = nowUtc.AddDays(-5),
+            EndAt = nowUtc.AddDays(30),
+            TotalSessions = 10,
+            UsedSessions = 0,
+            HeldSessions = 0,
+            AssignedPtId = pt.Id,
+            SellerPtId = pt.Id,
+            CommissionRateSnapshot = 8m,
+            CreatedAt = nowUtc.AddDays(-5),
+            UpdatedAt = nowUtc.AddDays(-5)
+        });
+
+        var unassignedPt = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "unassigned-pt@test.local",
+            FullName = "PT Không Phụ Trách",
+            PasswordHash = "hash",
+            Role = UserRole.PT,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+        db.Users.Add(unassignedPt);
         await db.SaveChangesAsync();
 
         var service = CreateService(db);
@@ -451,7 +480,12 @@ public class WorkoutSessionAndStreakTests
             service.GetMemberProgressAsync(member.Id, otherMember.Id, UserRole.Member));
         Assert.Equal(403, ex.StatusCode);
 
-        // Chính hội viên, PT, Admin -> đều được phép
+        // PT không được phân công -> 403 (chống IDOR)
+        var ptIdorEx = await Assert.ThrowsAsync<DomainException>(() =>
+            service.GetMemberProgressAsync(member.Id, unassignedPt.Id, UserRole.PT));
+        Assert.Equal(403, ptIdorEx.StatusCode);
+
+        // Chính hội viên, PT được phân công, Admin -> đều được phép
         var ownProgress = await service.GetMemberProgressAsync(member.Id, member.Id, UserRole.Member);
         Assert.Equal(2, ownProgress.Streak.TotalActiveDays);
         Assert.Equal(2, ownProgress.Streak.CurrentStreak);

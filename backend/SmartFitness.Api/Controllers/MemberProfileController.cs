@@ -12,7 +12,9 @@ namespace SmartFitness.Api.Controllers;
 [ApiController]
 [Route("api/v1")]
 [Authorize]
-public sealed class MemberProfileController(IMemberProfileService memberProfileService) : ControllerBase
+public sealed class MemberProfileController(
+    IMemberProfileService memberProfileService,
+    IMemberAccessGuard memberAccessGuard) : ControllerBase
 {
     [AllowAnonymous]
     [HttpGet("catalog/injuries")]
@@ -132,7 +134,7 @@ public sealed class MemberProfileController(IMemberProfileService memberProfileS
         var currentUserId = GetCurrentUserId();
         var role = User.FindFirstValue(ClaimTypes.Role);
 
-        // Ghi chú: M4 sẽ thu hẹp quyền PT chỉ xem được hội viên được phân công.
+        // Thu hẹp quyền PT chỉ xem được hồ sơ hội viên được phân công hoặc đang phụ trách.
         var isAdmin = string.Equals(role, nameof(UserRole.Admin), StringComparison.OrdinalIgnoreCase);
         var isPt = string.Equals(role, nameof(UserRole.PT), StringComparison.OrdinalIgnoreCase);
         var isSelfMember = string.Equals(role, nameof(UserRole.Member), StringComparison.OrdinalIgnoreCase)
@@ -144,6 +146,11 @@ public sealed class MemberProfileController(IMemberProfileService memberProfileS
                 "FORBIDDEN",
                 "Bạn không có quyền xem hồ sơ hội viên này.",
                 403);
+        }
+
+        if (isPt)
+        {
+            await memberAccessGuard.EnsurePtCanAccessMemberAsync(currentUserId, memberId, ct);
         }
 
         var result = await memberProfileService.GetProfileAsync(memberId, ct);

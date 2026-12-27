@@ -1,8 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging.Abstractions;
 using SmartFitness.Core.Common;
+using SmartFitness.Core.DTOs.Auth;
 using SmartFitness.Core.DTOs.Profiles;
 using SmartFitness.Core.Entities;
 using SmartFitness.Core.Enums;
+using SmartFitness.Core.Interfaces;
 using SmartFitness.Core.Rules;
 using SmartFitness.Infra.Persistence;
 using SmartFitness.Infra.Services;
@@ -271,5 +275,70 @@ public class StaffPtProfileServiceTests
         Assert.Single(allInjuries);
         Assert.False(allInjuries[0].IsActive);
         Assert.Equal("Đã hồi phục", allInjuries[0].Note);
+    }
+
+    private sealed class NoopEmailSender : IEmailSender
+    {
+        public Task SendAsync(string to, string subject, string body, CancellationToken ct = default) =>
+            Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task DeactivatePtAndStaff_BlocksLoginAndSetsLockCache_NormalizesPhoneAndEnforcesIdorGuard()
+    {
+        var (db, _, _, adminId) = CreateSut();
+        await using var _ = db;
+        var eventLogs = new EventLogService(db);
+        var lockCache = new UserLockCache(db, new MemoryCache(new MemoryCacheOptions()), NullLogger<UserLockCache>.Instance);
+        var staffPtService = new StaffPtService(db, eventLogs, lockCache);
+        var jwt = new JwtTokenService(new JwtOptions
+        {
+            Issuer = "SmartFitness.Api",
+            Audience = "SmartFitness.Client",
+            SecretKey = "test-secret-key-with-at-least-32-bytes-length!",
+            AccessTokenMinutes = 15
+        });
+        var authService = new AuthService(db, jwt, eventLogs, new NoopEmailSender(), lockCache);
+
+        var createdPt = await staffPtService.CreatePtAsync(
+            new CreatePtRequest(
+                "PT Bình",
+                "pt.binh@smartfitness.vn",
+                "0912 345 678",
+                "SecretPass#123",
+                "Junior",
+                5_000_000m,
+                200_000m,
+                null,
+                null),
+            adminId,
+            "127.0.0.1");
+
+        Assert.Equal("0912345678", createdPt.Phone);
+
+        var loginOk = await authService.LoginAsync(
+            new LoginRequest("0912345678", "SecretPass#123"),
+            "127.0.0.1");
+        Assert.False(string.IsNullOrWhiteSpace(loginOk.AccessToken));
+
+        await staffPtService.UpdatePtAsync(
+            createdPt.UserId,
+            new UpdatePtRequest(null, null, null, null, null, null, IsActive: false),
+            adminId,
+            "127.0.0.1");
+
+        Assert.True(await lockCache.IsUserLockedAsync(createdPt.UserId));
+        var lockedEx = await Assert.ThrowsAsync<DomainException>(() =>
+            authService.LoginAsync(new LoginRequest("pt.binh@smartfitness.vn", "SecretPass#123"), "127.0.0.1"));
+        Assert.Equal(403, lockedEx.StatusCode);
+        Assert.Equal("ACCOUNT_LOCKED", lockedEx.Code);
+
+        // Kiểm tra IDOR Guard: PT chưa được phân công không được truy cập hội viên
+        var member = await SeedMemberAsync(db, "idor-member@smartfitness.vn");
+        var guard = new MemberAccessGuard(db);
+        Assert.False(await guard.IsPtAssignedToMemberAsync(createdPt.UserId, member.Id));
+        var idorEx = await Assert.ThrowsAsync<DomainException>(() =>
+            guard.EnsurePtCanAccessMemberAsync(createdPt.UserId, member.Id));
+        Assert.Equal(403, idorEx.StatusCode);
     }
 }

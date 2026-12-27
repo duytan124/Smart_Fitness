@@ -108,6 +108,7 @@ public sealed class NutritionController(INutritionService nutritionService) : Co
     /// <summary>
     /// Xem tổng hợp dinh dưỡng theo ngày của một hội viên (chỉ cho phép chính hội viên, PT hoặc Admin).
     /// </summary>
+    [RequireActiveMembership]
     [HttpGet("members/{memberId:guid}/nutrition/summary")]
     public async Task<ActionResult<DailyNutritionSummaryDto>> GetMemberDailySummary(
         Guid memberId,

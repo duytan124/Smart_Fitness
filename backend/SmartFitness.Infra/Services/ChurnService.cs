@@ -152,14 +152,14 @@ public sealed class ChurnService(
 
             var checkinDateSet = memberCheckins.ToHashSet();
             var last7Count =
-                memberCheckins.Count(d => d >= window7Start && d <= assessmentDate) +
+                memberCheckins.Where(d => d >= window7Start && d <= assessmentDate).Distinct().Count() +
                 memberSessions
                     .Where(d => d >= window7Start && d <= assessmentDate && !checkinDateSet.Contains(d))
                     .Distinct()
                     .Count();
 
             var prev7Count =
-                memberCheckins.Count(d => d >= window14Start && d <= prev7End) +
+                memberCheckins.Where(d => d >= window14Start && d <= prev7End).Distinct().Count() +
                 memberSessions
                     .Where(d => d >= window14Start && d <= prev7End && !checkinDateSet.Contains(d))
                     .Distinct()

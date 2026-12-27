@@ -44,19 +44,29 @@ public sealed class UserLockCache(
             return lockedFromMemory;
         }
 
-        var lockedFromDb = await dbContext.Users
+        var userState = await dbContext.Users
             .AsNoTracking()
             .Where(u => u.Id == userId)
-            .Select(u => (bool?)u.IsLocked)
+            .Select(u => new
+            {
+                u.IsLocked,
+                u.Role,
+                StaffInactive = dbContext.StaffProfiles.Any(sp => sp.UserId == u.Id && !sp.IsActive),
+                PtInactive = dbContext.PtProfiles.Any(pp => pp.UserId == u.Id && !pp.IsActive)
+            })
             .FirstOrDefaultAsync(ct);
 
-        if (!lockedFromDb.HasValue)
+        if (userState is null)
         {
             return false;
         }
 
-        await SetUserLockedAsync(userId, lockedFromDb.Value, ct);
-        return lockedFromDb.Value;
+        var effectivelyLocked = userState.IsLocked
+            || (userState.Role == Core.Enums.UserRole.Staff && userState.StaffInactive)
+            || (userState.Role == Core.Enums.UserRole.PT && userState.PtInactive);
+
+        await SetUserLockedAsync(userId, effectivelyLocked, ct);
+        return effectivelyLocked;
     }
 
     public async Task SetUserLockedAsync(Guid userId, bool isLocked, CancellationToken ct = default)

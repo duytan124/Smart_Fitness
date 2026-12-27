@@ -384,6 +384,11 @@ public sealed partial class AiRoadmapService(
                 403);
         }
 
+        if (requesterRole == UserRole.PT)
+        {
+            await MemberAccessGuard.EnsurePtCanAccessMemberAsync(dbContext, requesterId, memberId, ct);
+        }
+
         var memberExists = await dbContext.Users
             .AsNoTracking()
             .AnyAsync(u => u.Id == memberId && u.Role == UserRole.Member, ct);

@@ -12,7 +12,9 @@ namespace SmartFitness.Api.Controllers;
 [ApiController]
 [Route("api/v1")]
 [Authorize]
-public sealed class WorkoutPlansController(IWorkoutPlanService workoutPlanService) : ControllerBase
+public sealed class WorkoutPlansController(
+    IWorkoutPlanService workoutPlanService,
+    IMemberAccessGuard memberAccessGuard) : ControllerBase
 {
     /// <summary>
     /// Bóc tách bản nháp giáo án từ tệp .docx/.pdf (tối đa 10 MB, 10 lượt/ngày/PT, timeout 20 giây).
@@ -90,6 +92,7 @@ public sealed class WorkoutPlansController(IWorkoutPlanService workoutPlanServic
     /// <summary>
     /// Xem chi tiết một giáo án (Hội viên sở hữu chỉ xem bản đã xuất bản, PT sở hữu hoặc Admin).
     /// </summary>
+    [RequireActiveMembership]
     [HttpGet("workout-plans/{id:guid}")]
     public async Task<ActionResult<WorkoutPlanDto>> GetPlanById(Guid id, CancellationToken ct = default)
     {
@@ -110,6 +113,11 @@ public sealed class WorkoutPlansController(IWorkoutPlanService workoutPlanServic
     {
         var actorId = GetCurrentActorId();
         var isAdmin = User.IsInRole(nameof(UserRole.Admin));
+        if (!isAdmin)
+        {
+            await memberAccessGuard.EnsurePtCanAccessMemberAsync(actorId, request.MemberId, ct);
+        }
+
         var created = await workoutPlanService.CreatePlanAsync(
             actorId,
             isAdmin,

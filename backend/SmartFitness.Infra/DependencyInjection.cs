@@ -405,6 +405,7 @@ public static class DependencyInjection
         services.AddScoped<IMemberAccountService, MemberAccountService>();
         services.AddScoped<IStaffPtService, StaffPtService>();
         services.AddScoped<IMemberProfileService, MemberProfileService>();
+        services.AddScoped<IMemberAccessGuard, MemberAccessGuard>();
         services.AddSingleton<IJwtTokenService, JwtTokenService>();
         if (emailOptions.UseSmtp())
         {
