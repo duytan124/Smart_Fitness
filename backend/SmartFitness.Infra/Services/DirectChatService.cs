@@ -79,9 +79,14 @@ public sealed class DirectChatService(
         }
 
         var hvStatusCache = new Dictionary<Guid, SubscriptionStatus>();
+        var activePtSubsCache = new Dictionary<Guid, List<Subscription>>();
         var pendingNotifications = new List<(Guid ThreadId, bool IsReadOnly, string? Reason)>();
         var hasChanges = false;
         var nowUtc = UtcNow;
+
+        var claimedPairs = threads
+            .Select(t => (t.SubscriptionId, t.PtId))
+            .ToHashSet();
 
         foreach (var thread in threads)
         {
@@ -96,6 +101,57 @@ public sealed class DirectChatService(
                 thread.PtId,
                 hvStatus,
                 nowUtc);
+
+            // Chỉ tự chuyển liên kết sang gói PT mới còn hiệu lực với CÙNG PT khi gói hiện tại đã hết hạn hoặc hết buổi.
+            // Tuyệt đối không tự mở khóa luồng đã bị đổi PT (ReasonPtReassigned) hoặc bị khóa do gói hội viên.
+            if (targetReadOnly && targetReason is ReasonPtDepleted or ReasonPtExpired)
+            {
+                if (!activePtSubsCache.TryGetValue(thread.MemberId, out var memberActivePtSubs))
+                {
+                    memberActivePtSubs = await dbContext.Subscriptions
+                        .Include(s => s.PtPackage)
+                        .Where(s =>
+                            s.MemberId == thread.MemberId &&
+                            s.Kind == SubscriptionKind.Pt &&
+                            s.AssignedPtId != null &&
+                            s.Status == SubscriptionRecordStatus.Active &&
+                            s.EndAt > nowUtc)
+                        .OrderByDescending(s => s.EndAt)
+                        .ToListAsync(ct);
+                    activePtSubsCache[thread.MemberId] = memberActivePtSubs;
+                }
+
+                var replacementSub = memberActivePtSubs.FirstOrDefault(s =>
+                    s.AssignedPtId == thread.PtId &&
+                    (!s.TotalSessions.HasValue || (s.TotalSessions.Value - s.UsedSessions) > 0));
+
+                if (replacementSub is not null)
+                {
+                    if (thread.SubscriptionId == replacementSub.Id)
+                    {
+                        (targetReadOnly, targetReason) = EvaluateReadOnlyState(
+                            replacementSub,
+                            thread.PtId,
+                            hvStatus,
+                            nowUtc);
+                    }
+                    else if (!claimedPairs.Contains((replacementSub.Id, thread.PtId)))
+                    {
+                        claimedPairs.Remove((thread.SubscriptionId, thread.PtId));
+                        thread.SubscriptionId = replacementSub.Id;
+                        thread.Subscription = replacementSub;
+                        thread.UpdatedAt = nowUtc;
+                        claimedPairs.Add((replacementSub.Id, thread.PtId));
+                        hasChanges = true;
+
+                        (targetReadOnly, targetReason) = EvaluateReadOnlyState(
+                            replacementSub,
+                            thread.PtId,
+                            hvStatus,
+                            nowUtc);
+                    }
+                }
+            }
 
             if (ApplyReadOnlyIfChanged(thread, targetReadOnly, targetReason, nowUtc))
             {
@@ -117,12 +173,46 @@ public sealed class DirectChatService(
             }
         }
 
-        var threadIds = threads.Select(t => t.Id).ToList();
-        var latestPreviews = await LoadLastMessagePreviewsAsync(threadIds, ct);
+        // Gộp chung 1 phiên duy nhất cho mỗi cặp (Hội viên, PT)
+        var groupedPairs = threads
+            .GroupBy(t => (t.MemberId, t.PtId))
+            .ToList();
 
-        return threads
+        var allThreadIds = threads.Select(t => t.Id).ToList();
+        var latestMsgByThread = await LoadLatestMessageInfoByThreadAsync(allThreadIds, ct);
+
+        var unifiedDtos = new List<DirectChatThreadDto>(groupedPairs.Count);
+        foreach (var group in groupedPairs)
+        {
+            var canonical = group
+                .OrderBy(t => t.IsReadOnly ? 1 : 0)
+                .ThenByDescending(t => t.LastMessageAt ?? t.UpdatedAt)
+                .ThenByDescending(t => t.CreatedAt)
+                .First();
+
+            (long Id, string Preview, DateTimeOffset CreatedAt)? newestMsg = null;
+            foreach (var item in group)
+            {
+                if (latestMsgByThread.TryGetValue(item.Id, out var info))
+                {
+                    if (newestMsg is null || info.Id > newestMsg.Value.Id)
+                    {
+                        newestMsg = info;
+                    }
+                }
+            }
+
+            var effectiveLastMessageAt = newestMsg?.CreatedAt
+                ?? group.Max(t => t.LastMessageAt);
+
+            unifiedDtos.Add(MapThreadDto(
+                canonical,
+                newestMsg?.Preview,
+                effectiveLastMessageAt));
+        }
+
+        return unifiedDtos
             .OrderByDescending(t => t.LastMessageAt ?? t.UpdatedAt)
-            .Select(t => MapThreadDto(t, latestPreviews.GetValueOrDefault(t.Id)))
             .ToList();
     }
 
@@ -211,12 +301,20 @@ public sealed class DirectChatService(
 
         var ptId = subscription.AssignedPtId.Value;
 
-        var thread = await dbContext.DirectChatThreads
+        var siblingThreads = await dbContext.DirectChatThreads
             .Include(t => t.Member)
             .Include(t => t.Pt)
             .Include(t => t.Subscription)
                 .ThenInclude(s => s!.PtPackage)
-            .FirstOrDefaultAsync(t => t.SubscriptionId == subscription.Id && t.PtId == ptId, ct);
+            .Where(t => t.MemberId == subscription.MemberId && t.PtId == ptId)
+            .OrderByDescending(t => t.LastMessageAt ?? t.UpdatedAt)
+            .ThenByDescending(t => t.CreatedAt)
+            .ToListAsync(ct);
+
+        var thread = siblingThreads.FirstOrDefault(t => t.SubscriptionId == subscription.Id)
+            ?? siblingThreads.FirstOrDefault(t =>
+                !string.Equals(t.ReadOnlyReason, ReasonPtReassigned, StringComparison.Ordinal))
+            ?? siblingThreads.FirstOrDefault();
 
         if (thread is null)
         {
@@ -246,14 +344,32 @@ public sealed class DirectChatService(
                 .Include(t => t.Subscription)
                     .ThenInclude(s => s!.PtPackage)
                 .FirstAsync(t => t.Id == thread.Id, ct);
+
+            siblingThreads = [thread];
         }
         else
         {
+            if (thread.SubscriptionId != subscription.Id &&
+                siblingThreads.All(t => t.SubscriptionId != subscription.Id))
+            {
+                thread.SubscriptionId = subscription.Id;
+                thread.Subscription = subscription;
+                thread.UpdatedAt = nowUtc;
+                await dbContext.SaveChangesAsync(ct);
+            }
+
             await EvaluateAndSyncReadOnlyAsync(thread, ct);
         }
 
-        var previewMap = await LoadLastMessagePreviewsAsync([thread.Id], ct);
-        return MapThreadDto(thread, previewMap.GetValueOrDefault(thread.Id));
+        var siblingIds = siblingThreads.Select(t => t.Id).ToList();
+        var latestMap = await LoadLatestMessageInfoByThreadAsync(siblingIds, ct);
+        var newest = latestMap.Values
+            .OrderByDescending(v => v.Id)
+            .FirstOrDefault();
+        var hasNewest = latestMap.Count > 0;
+        var effectiveLastAt = hasNewest ? newest.CreatedAt : siblingThreads.Max(t => t.LastMessageAt);
+
+        return MapThreadDto(thread, hasNewest ? newest.Preview : null, effectiveLastAt);
     }
 
     public async Task<DirectChatHistoryDto> GetMessagesAsync(
@@ -274,15 +390,26 @@ public sealed class DirectChatService(
                 403);
         }
 
-        // BR-36: Luôn cho phép đọc lịch sử ngay cả khi luồng ở chế độ chỉ đọc; đồng thời đồng bộ trạng thái.
+        // BR-36: Luôn cho phép đọc toàn bộ lịch sử của cặp (Hội viên, PT) trong 1 phiên thống nhất.
         await EvaluateAndSyncReadOnlyAsync(thread, ct);
+
+        var siblingThreadIds = await dbContext.DirectChatThreads
+            .AsNoTracking()
+            .Where(t => t.MemberId == thread.MemberId && t.PtId == thread.PtId)
+            .Select(t => t.Id)
+            .ToListAsync(ct);
+
+        if (!siblingThreadIds.Contains(thread.Id))
+        {
+            siblingThreadIds.Add(thread.Id);
+        }
 
         var clampedLimit = Math.Clamp(limit, 1, MaxPageSize);
 
         var query = dbContext.DirectChatMessages
             .AsNoTracking()
             .Include(m => m.Sender)
-            .Where(m => m.ThreadId == threadId);
+            .Where(m => siblingThreadIds.Contains(m.ThreadId));
 
         if (beforeId.HasValue)
         {
@@ -307,10 +434,13 @@ public sealed class DirectChatService(
         }
 
         var nextBeforeId = hasMore ? items.FirstOrDefault()?.Id : null;
-        var previewMap = await LoadLastMessagePreviewsAsync([thread.Id], ct);
+        var latestMap = await LoadLatestMessageInfoByThreadAsync(siblingThreadIds, ct);
+        var newest = latestMap.Values.OrderByDescending(v => v.Id).FirstOrDefault();
+        var hasNewest = latestMap.Count > 0;
+        var effectiveLastAt = hasNewest ? newest.CreatedAt : thread.LastMessageAt;
 
         return new DirectChatHistoryDto(
-            Thread: MapThreadDto(thread, previewMap.GetValueOrDefault(thread.Id)),
+            Thread: MapThreadDto(thread, hasNewest ? newest.Preview : null, effectiveLastAt),
             Items: items,
             HasMore: hasMore,
             NextBeforeId: nextBeforeId);
@@ -552,14 +682,71 @@ public sealed class DirectChatService(
             hvStatus,
             nowUtc);
 
-        if (ApplyReadOnlyIfChanged(thread, targetReadOnly, targetReason, nowUtc))
+        var reLinkedSub = false;
+        if (targetReadOnly && targetReason is ReasonPtDepleted or ReasonPtExpired)
+        {
+            var activeSamePtSubs = await dbContext.Subscriptions
+                .Include(s => s.PtPackage)
+                .Where(s =>
+                    s.MemberId == thread.MemberId &&
+                    s.Kind == SubscriptionKind.Pt &&
+                    s.AssignedPtId == thread.PtId &&
+                    s.Status == SubscriptionRecordStatus.Active &&
+                    s.EndAt > nowUtc)
+                .OrderByDescending(s => s.EndAt)
+                .ToListAsync(ct);
+
+            var activeCandidate = activeSamePtSubs.FirstOrDefault(s =>
+                !s.TotalSessions.HasValue || (s.TotalSessions.Value - s.UsedSessions) > 0);
+
+            if (activeCandidate is not null)
+            {
+                if (thread.SubscriptionId == activeCandidate.Id)
+                {
+                    (targetReadOnly, targetReason) = EvaluateReadOnlyState(
+                        activeCandidate,
+                        thread.PtId,
+                        hvStatus,
+                        nowUtc);
+                }
+                else
+                {
+                    var alreadyClaimed = await dbContext.DirectChatThreads
+                        .AnyAsync(t =>
+                            t.Id != thread.Id &&
+                            t.SubscriptionId == activeCandidate.Id &&
+                            t.PtId == thread.PtId,
+                            ct);
+
+                    if (!alreadyClaimed)
+                    {
+                        thread.SubscriptionId = activeCandidate.Id;
+                        thread.Subscription = activeCandidate;
+                        thread.UpdatedAt = nowUtc;
+                        reLinkedSub = true;
+
+                        (targetReadOnly, targetReason) = EvaluateReadOnlyState(
+                            activeCandidate,
+                            thread.PtId,
+                            hvStatus,
+                            nowUtc);
+                    }
+                }
+            }
+        }
+
+        var changedReadOnly = ApplyReadOnlyIfChanged(thread, targetReadOnly, targetReason, nowUtc);
+        if (changedReadOnly || reLinkedSub)
         {
             await dbContext.SaveChangesAsync(ct);
-            await realtimeNotifier.NotifyThreadReadOnlyChangedAsync(
-                thread.Id,
-                thread.IsReadOnly,
-                thread.ReadOnlyReason,
-                ct);
+            if (changedReadOnly)
+            {
+                await realtimeNotifier.NotifyThreadReadOnlyChangedAsync(
+                    thread.Id,
+                    thread.IsReadOnly,
+                    thread.ReadOnlyReason,
+                    ct);
+            }
         }
     }
 
@@ -685,7 +872,7 @@ public sealed class DirectChatService(
         return StorageUrlResolver.TryExtractManagedObjectKey(trimmed) ?? trimmed;
     }
 
-    private async Task<Dictionary<Guid, string>> LoadLastMessagePreviewsAsync(
+    private async Task<Dictionary<Guid, (long Id, string Preview, DateTimeOffset CreatedAt)>> LoadLatestMessageInfoByThreadAsync(
         IReadOnlyList<Guid> threadIds,
         CancellationToken ct)
     {
@@ -709,23 +896,26 @@ public sealed class DirectChatService(
         var lastMessages = await dbContext.DirectChatMessages
             .AsNoTracking()
             .Where(m => lastIds.Contains(m.Id))
-            .Select(m => new { m.ThreadId, m.Text, m.ImageUrl })
+            .Select(m => new { m.Id, m.ThreadId, m.Text, m.ImageUrl, m.CreatedAt })
             .ToListAsync(ct);
 
-        var result = new Dictionary<Guid, string>(lastMessages.Count);
+        var result = new Dictionary<Guid, (long Id, string Preview, DateTimeOffset CreatedAt)>(lastMessages.Count);
         foreach (var msg in lastMessages)
         {
             var preview = !string.IsNullOrWhiteSpace(msg.Text)
                 ? (msg.Text.Length > 80 ? $"{msg.Text[..80]}..." : msg.Text)
                 : (!string.IsNullOrWhiteSpace(msg.ImageUrl) ? "[Hình ảnh]" : string.Empty);
 
-            result[msg.ThreadId] = preview;
+            result[msg.ThreadId] = (msg.Id, preview, msg.CreatedAt);
         }
 
         return result;
     }
 
-    private static DirectChatThreadDto MapThreadDto(DirectChatThread thread, string? lastMessagePreview) => new(
+    private static DirectChatThreadDto MapThreadDto(
+        DirectChatThread thread,
+        string? lastMessagePreview,
+        DateTimeOffset? lastMessageAtOverride = null) => new(
         Id: thread.Id,
         MemberId: thread.MemberId,
         MemberName: thread.Member?.FullName ?? "Hội viên",
@@ -735,7 +925,7 @@ public sealed class DirectChatService(
         SubscriptionPlanName: thread.Subscription?.PtPackage?.Name,
         IsReadOnly: thread.IsReadOnly,
         ReadOnlyReason: thread.ReadOnlyReason,
-        LastMessageAt: thread.LastMessageAt,
+        LastMessageAt: lastMessageAtOverride ?? thread.LastMessageAt,
         LastMessagePreview: lastMessagePreview,
         CreatedAt: thread.CreatedAt,
         UpdatedAt: thread.UpdatedAt);
@@ -763,7 +953,7 @@ public sealed class DirectChatService(
 
         return new DirectChatMessageDto(
             Id: message.Id,
-            ThreadId: message.ThreadId,
+            ThreadId: thread.Id,
             SenderId: message.SenderId,
             SenderName: senderName,
             SenderRole: senderRole,

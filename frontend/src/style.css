@@ -131,8 +131,8 @@
 }
 
 /* Header dính & Thanh Tab Nổi phía dưới ở chế độ sáng */
-.sf-member-pwa.sf-member-light .bg-\[\#0b0e11\]\/90 {
-  background-color: rgba(255, 255, 255, 0.88);
+.sf-member-pwa.sf-member-light :is(.bg-\[\#0b0e11\]\/90, .bg-\[\#0b0e11\]\/92) {
+  background-color: rgba(255, 255, 255, 0.9);
 }
 
 .sf-member-pwa.sf-member-light .bg-\[\#141920\]\/92 {
@@ -149,9 +149,11 @@
 /* Ô nhập liệu & Vùng lõm bên trong thẻ (Inputs, Recessed Wells, Chat Canvas) */
 .sf-member-pwa.sf-member-light :is(
   .bg-\[\#0e1217\],
+  .bg-\[\#0e1218\],
   .bg-\[\#0f1318\],
   .bg-\[\#11151b\],
   .bg-\[\#11151c\],
+  .bg-\[\#12161d\],
   .bg-\[\#131920\],
   .bg-black\/20,
   .bg-black\/25,
@@ -219,6 +221,8 @@
   .bg-\[\#172017\],
   .bg-\[\#182217\],
   .bg-\[\#192416\],
+  .bg-\[\#1a2214\],
+  .bg-\[\#1b2413\],
   .bg-\[\#1e2814\],
   .bg-\[\#1e2a14\],
   .bg-\[\#2a3818\]
@@ -278,6 +282,7 @@
 
 /* Viền & Đường chia (Borders & Dividers) */
 .sf-member-pwa.sf-member-light :is(
+  .border-white\/7,
   .border-white\/8,
   .border-white\/10,
   .border-white\/12,
@@ -292,7 +297,7 @@
   border-color: #e2e8f0;
 }
 
-.sf-member-pwa.sf-member-light .divide-white\/8 > :not([hidden]) ~ :not([hidden]) {
+.sf-member-pwa.sf-member-light :is(.divide-white\/7, .divide-white\/8) > :not([hidden]) ~ :not([hidden]) {
   border-color: #edf1f6;
 }
 
@@ -410,4 +415,87 @@
 /* Thanh kéo của Bottom Sheet ở chế độ sáng */
 .sf-member-pwa.sf-member-light .bg-white\/25 {
   background-color: #cbd5e1;
+}
+
+/* Đồng bộ màu nền gốc html/body với giao diện Hội viên để rãnh thanh cuộn trong suốt tiệp hoàn toàn */
+html:has(.sf-member-pwa:not(.sf-member-light)),
+body:has(.sf-member-pwa:not(.sf-member-light)) {
+  background-color: #0b0e11;
+}
+
+html:has(.sf-member-pwa.sf-member-light),
+body:has(.sf-member-pwa.sf-member-light) {
+  background-color: #f4f6f9;
+}
+
+/* ==========================================================================
+   Thanh cuộn mảnh bo tròn dạng viên thuốc nổi (Floating Pill Scrollbar)
+   ========================================================================== */
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Mặc định nền sáng (Admin, PT, Lễ tân, Auth & Hội viên chế độ Nền sáng) */
+::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.52);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(100, 116, 139, 0.75);
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: rgba(71, 85, 105, 0.88);
+}
+
+/* Nền tối Hội viên (cả thanh cuộn cửa sổ chính lẫn các bảng trượt / khung chat) */
+html:has(.sf-member-pwa:not(.sf-member-light))::-webkit-scrollbar-thumb,
+.sf-member-pwa:not(.sf-member-light)::-webkit-scrollbar-thumb,
+.sf-member-pwa:not(.sf-member-light) ::-webkit-scrollbar-thumb {
+  background-color: rgba(203, 213, 225, 0.28);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+html:has(.sf-member-pwa:not(.sf-member-light))::-webkit-scrollbar-thumb:hover,
+.sf-member-pwa:not(.sf-member-light)::-webkit-scrollbar-thumb:hover,
+.sf-member-pwa:not(.sf-member-light) ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(226, 232, 240, 0.45);
+}
+
+html:has(.sf-member-pwa:not(.sf-member-light))::-webkit-scrollbar-thumb:active,
+.sf-member-pwa:not(.sf-member-light)::-webkit-scrollbar-thumb:active,
+.sf-member-pwa:not(.sf-member-light) ::-webkit-scrollbar-thumb:active {
+  background-color: rgba(226, 232, 240, 0.62);
+}
+
+/* Dự phòng cho Firefox mà không ghi đè ::-webkit-scrollbar trên Chromium/Edge */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.52) transparent;
+  }
+
+  html:has(.sf-member-pwa:not(.sf-member-light)),
+  .sf-member-pwa:not(.sf-member-light),
+  .sf-member-pwa:not(.sf-member-light) * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(203, 213, 225, 0.28) transparent;
+  }
 }

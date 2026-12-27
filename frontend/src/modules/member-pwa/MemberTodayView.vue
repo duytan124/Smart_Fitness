@@ -264,13 +264,13 @@ onMounted(() => {
       <h2 class="text-xs font-bold tracking-[0.16em] text-white/70 uppercase">LỊCH TUẦN</h2>
 
       <div
-        class="grid grid-cols-7 gap-1 rounded-[1.6rem] border border-white/8 bg-[#14181e] p-2"
+        class="grid grid-cols-7 gap-1 rounded-[1.6rem] border border-white/8 bg-[#14181e] p-1.5"
       >
         <button
           v-for="day in weekSchedule"
           :key="day.isoDate"
           type="button"
-          class="flex min-h-24 cursor-pointer flex-col items-center justify-between rounded-[1.2rem] px-1 py-2.5 text-center transition"
+          class="flex min-h-23 cursor-pointer flex-col items-center justify-between rounded-[1.15rem] px-0.5 py-2 text-center transition"
           :class="
             day.weekdayIndex === activePreviewDay.weekdayIndex
               ? 'bg-[#c8f135] text-[#0b0e11] shadow-[0_0_20px_rgba(200,241,53,0.32)]'
@@ -288,15 +288,15 @@ onMounted(() => {
           >
             {{ day.shortDay }}
           </span>
-          <span class="truncate text-xs font-extrabold">{{ day.focusTitle }}</span>
+          <span class="w-full truncate px-0.5 text-xs font-extrabold">{{ day.focusTitle }}</span>
 
           <span
             v-if="day.isToday"
-            class="rounded-full px-1.5 py-0.5 text-[9px] font-black tracking-tight uppercase"
+            class="inline-flex h-4.5 items-center justify-center rounded-full px-1 text-[7.5px] leading-none font-extrabold tracking-tight whitespace-nowrap uppercase"
             :class="
               day.weekdayIndex === activePreviewDay.weekdayIndex
                 ? 'bg-[#0b0e11] text-[#c8f135]'
-                : 'bg-[#c8f135]/20 text-[#c8f135]'
+                : 'border border-[#c8f135]/40 bg-[#c8f135]/15 text-[#c8f135]'
             "
           >
             HÔM NAY
