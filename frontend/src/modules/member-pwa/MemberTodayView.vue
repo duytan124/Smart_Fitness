@@ -81,14 +81,17 @@ const previewDateHeading = computed(() => {
 const streakDays = computed(() => progress.value?.streak.currentStreak ?? 0)
 
 const isUnder18 = computed(() => Boolean(nutritionSummary.value?.target?.isUnder18))
+const hasAdultTarget = computed(
+  () => !isUnder18.value && (nutritionSummary.value?.target?.targetKcal ?? 0) > 0,
+)
 const kcalActual = computed(() => Math.round(nutritionSummary.value?.totals.totalKcal ?? 0))
-const kcalTarget = computed(() => Math.round(nutritionSummary.value?.target?.targetKcal ?? 2370))
+const kcalTarget = computed(() => Math.round(nutritionSummary.value?.target?.targetKcal ?? 0))
 const proteinActual = computed(() => Math.round(nutritionSummary.value?.totals.totalProteinG ?? 0))
-const proteinTarget = computed(() => Math.round(nutritionSummary.value?.target?.proteinG ?? 150))
+const proteinTarget = computed(() => Math.round(nutritionSummary.value?.target?.proteinG ?? 0))
 const carbActual = computed(() => Math.round(nutritionSummary.value?.totals.totalCarbG ?? 0))
-const carbTarget = computed(() => Math.round(nutritionSummary.value?.target?.carbG ?? 285))
+const carbTarget = computed(() => Math.round(nutritionSummary.value?.target?.carbG ?? 0))
 const fatActual = computed(() => Math.round(nutritionSummary.value?.totals.totalFatG ?? 0))
-const fatTarget = computed(() => Math.round(nutritionSummary.value?.target?.fatG ?? 70))
+const fatTarget = computed(() => Math.round(nutritionSummary.value?.target?.fatG ?? 0))
 
 const gateWarning = computed(() => {
   const gate = subOverview.value?.currentGateStatus
@@ -437,7 +440,7 @@ onMounted(() => {
       <div
         class="col-span-5 flex flex-col items-center justify-between rounded-[1.75rem] border border-white/8 bg-[#14181e] p-4"
       >
-        <template v-if="!isUnder18">
+        <template v-if="hasAdultTarget">
           <SegmentedRingGauge :value="kcalActual" :max="kcalTarget" :size="126" tone="lime">
             <span class="text-xl font-black text-white tabular-nums">
               {{ formatNumberVi(kcalActual) }}<span class="text-sm font-semibold text-white/60"> /</span>
@@ -447,8 +450,17 @@ onMounted(() => {
             </span>
           </SegmentedRingGauge>
         </template>
-        <div v-else class="py-5 text-center text-xs leading-relaxed text-white/70">
+        <div v-else-if="isUnder18" class="py-5 text-center text-xs leading-relaxed text-white/70">
           Chế độ an toàn &lt; 18 tuổi (không áp đặt mục tiêu Calo)
+        </div>
+        <div v-else class="space-y-2 py-3 text-center text-xs leading-relaxed text-white/70">
+          <p>Chưa đủ chỉ số (tuổi, giới tính, cao, nặng) để tính định mức Calo.</p>
+          <RouterLink
+            to="/member/account"
+            class="inline-flex min-h-8 items-center rounded-full border border-[#c8f135]/40 bg-[#c8f135]/12 px-3 text-[11px] font-bold text-[#c8f135]"
+          >
+            Cập nhật hồ sơ
+          </RouterLink>
         </div>
 
         <button
@@ -470,13 +482,13 @@ onMounted(() => {
           <div class="flex items-baseline justify-between text-xs">
             <span class="font-bold tracking-wider text-white/60 uppercase">ĐẠM</span>
             <span class="font-extrabold text-white tabular-nums">
-              {{ isUnder18 ? '—' : `${proteinActual} / ${proteinTarget}g` }}
+              {{ hasAdultTarget ? `${proteinActual} / ${proteinTarget}g` : isUnder18 ? 'Không áp đặt' : `${proteinActual}g` }}
             </span>
           </div>
           <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-white/8">
             <div
               class="h-full rounded-full bg-[#ff5c77] transition-all"
-              :style="{ width: isUnder18 ? '35%' : barPercent(proteinActual, proteinTarget) }"
+              :style="{ width: hasAdultTarget ? barPercent(proteinActual, proteinTarget) : '0%' }"
             />
           </div>
         </div>
@@ -485,13 +497,13 @@ onMounted(() => {
           <div class="flex items-baseline justify-between text-xs">
             <span class="font-bold tracking-wider text-white/60 uppercase">TINH BỘT</span>
             <span class="font-extrabold text-white tabular-nums">
-              {{ isUnder18 ? '—' : `${carbActual} / ${carbTarget}g` }}
+              {{ hasAdultTarget ? `${carbActual} / ${carbTarget}g` : isUnder18 ? 'Không áp đặt' : `${carbActual}g` }}
             </span>
           </div>
           <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-white/8">
             <div
               class="h-full rounded-full bg-[#ffc233] transition-all"
-              :style="{ width: isUnder18 ? '45%' : barPercent(carbActual, carbTarget) }"
+              :style="{ width: hasAdultTarget ? barPercent(carbActual, carbTarget) : '0%' }"
             />
           </div>
         </div>
@@ -500,13 +512,13 @@ onMounted(() => {
           <div class="flex items-baseline justify-between text-xs">
             <span class="font-bold tracking-wider text-white/60 uppercase">BÉO</span>
             <span class="font-extrabold text-white tabular-nums">
-              {{ isUnder18 ? '—' : `${fatActual} / ${fatTarget}g` }}
+              {{ hasAdultTarget ? `${fatActual} / ${fatTarget}g` : isUnder18 ? 'Không áp đặt' : `${fatActual}g` }}
             </span>
           </div>
           <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-white/8">
             <div
               class="h-full rounded-full bg-[#2bc4ff] transition-all"
-              :style="{ width: isUnder18 ? '25%' : barPercent(fatActual, fatTarget) }"
+              :style="{ width: hasAdultTarget ? barPercent(fatActual, fatTarget) : '0%' }"
             />
           </div>
         </div>

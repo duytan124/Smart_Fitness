@@ -46,7 +46,11 @@ function hasInjuryConflict(ex: ExerciseDto): boolean {
 }
 
 function isEquipmentBlocked(ex: ExerciseDto): boolean {
-  return ex.equipmentStatus === 'Maintenance' || ex.equipmentStatus === 'Broken'
+  return (
+    ex.equipmentStatus === 'Maintenance' ||
+    ex.equipmentStatus === 'Broken' ||
+    ex.equipmentStatus === 'Decommissioned'
+  )
 }
 
 const filteredExercises = computed(() => {

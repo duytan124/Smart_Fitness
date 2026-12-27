@@ -158,6 +158,9 @@ function statusBadgeClass(status: string): string {
     case 'Pending':
     case 'PtCompletedPendingMember':
       return 'border-amber-400/35 bg-amber-400/15 text-amber-200'
+    case 'PtNoShowPendingResolution':
+    case 'DisputedPendingResolution':
+      return 'border-orange-400/40 bg-orange-500/18 text-orange-200'
     case 'Rejected':
     case 'Cancelled':
     case 'LateCancelled':
@@ -165,6 +168,7 @@ function statusBadgeClass(status: string): string {
     case 'PtNoShow':
     case 'Disputed':
       return 'border-rose-400/35 bg-rose-500/16 text-rose-200'
+    case 'ExpiredApproval':
     default:
       return 'border-white/14 bg-white/[0.07] text-white/75'
   }

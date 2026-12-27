@@ -38,6 +38,7 @@ const authStore = useAuthStore()
 const {
   activePlan,
   catalog,
+  activeInjuryCodes,
   weekSchedule,
   todaySchedule,
   loadWeeklyBundle,
@@ -79,7 +80,16 @@ async function openSwapForItem(item: WeeklyDayExerciseItem): Promise<void> {
 
   if (!item.exerciseId || !navigator.onLine) {
     swapList.value = catalog.value
-      .filter((c) => c.primaryMuscle === item.primaryMuscle && c.id !== item.exerciseId)
+      .filter(
+        (c) =>
+          c.isActive &&
+          c.primaryMuscle === item.primaryMuscle &&
+          c.id !== item.exerciseId &&
+          c.equipmentStatus !== 'Broken' &&
+          c.equipmentStatus !== 'Maintenance' &&
+          c.equipmentStatus !== 'Decommissioned' &&
+          !c.contraindications.some((x) => activeInjuryCodes.value.has(x.code.trim().toUpperCase())),
+      )
       .slice(0, 6)
       .map((c) => ({
         id: c.id,
@@ -429,6 +439,7 @@ onMounted(() => {
       :plan-id="activePlan?.id ?? null"
       :catalog="catalog"
       @close="workoutDrawerDay = null"
+      @finished="authStore.user?.id && loadWeeklyBundle(authStore.user.id)"
       @swap="swapSingleExercise"
     />
 

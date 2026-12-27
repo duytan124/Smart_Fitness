@@ -18,9 +18,12 @@ import {
   type ExerciseDto,
 } from '@/services/exerciseApi'
 import { getLatestAiRoadmapApi, type AiRoadmapDto } from '@/services/nutritionApi'
+import { listMyInjuriesApi, type MemberInjuryDto } from '@/services/profileApi'
 import {
+  finishWorkoutSessionApi,
   getMemberActiveWorkoutPlanApi,
   getMemberProgressApi,
+  startWorkoutSessionApi,
   syncWorkoutSetsApi,
   type MemberProgressResponseDto,
   type WorkoutPlanDto,
@@ -67,6 +70,7 @@ interface CachedWeeklyBundle {
   aiRoadmap: AiRoadmapDto | null
   catalog: ExerciseDto[]
   progress: MemberProgressResponseDto | null
+  injuries?: MemberInjuryDto[]
 }
 
 const SHORT_DAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] as const
@@ -135,9 +139,31 @@ const sharedActivePlan = ref<WorkoutPlanDto | null>(null)
 const sharedAiRoadmap = ref<AiRoadmapDto | null>(null)
 const sharedCatalog = ref<ExerciseDto[]>([])
 const sharedProgress = ref<MemberProgressResponseDto | null>(null)
+const sharedInjuries = ref<MemberInjuryDto[]>([])
 const sharedSwaps = ref<Record<string, ExerciseDto>>({})
 const sharedDayThemeOverrides = ref<Record<number, number>>({})
 let syncListenersBound = false
+
+const sharedActiveInjuryCodes = computed(() => {
+  return new Set(
+    sharedInjuries.value
+      .filter((i) => i.isActive)
+      .map((i) => i.injuryCode.trim().toUpperCase()),
+  )
+})
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function resolveServerExerciseUuid(exerciseIdOrCode: string): string | null {
+  const trimmed = exerciseIdOrCode.trim()
+  if (UUID_REGEX.test(trimmed)) {
+    return trimmed
+  }
+  const byCode = sharedCatalog.value.find(
+    (e) => e.code.toUpperCase() === trimmed.toUpperCase() || e.id === trimmed,
+  )
+  return byCode && UUID_REGEX.test(byCode.id) ? byCode.id : null
+}
 
 export function mapDifficultyShortVi(difficulty: string): 'Dễ' | 'Vừa' | 'Khó' {
   if (difficulty === 'Beginner') return 'Dễ'
@@ -221,14 +247,32 @@ export async function syncPendingOfflineSetsNow(): Promise<{
     }
 
     for (const [sessionId, records] of bySession.entries()) {
-      // Bản ghi tập cục bộ offline (local-*) chỉ giữ trong IndexedDB đến khi gắn phiên server
-      if (sessionId.startsWith('local-')) {
+      const validRecords = records
+        .map((r) => ({
+          record: r,
+          resolvedExerciseId: resolveServerExerciseUuid(r.exerciseId),
+        }))
+        .filter((item): item is { record: OfflineWorkoutSetRecord; resolvedExerciseId: string } =>
+          Boolean(item.resolvedExerciseId),
+        )
+
+      if (validRecords.length === 0) {
         continue
       }
 
-      const payload: WorkoutSetSyncItemPayload[] = records.map((r) => ({
+      let targetSessionId = sessionId
+      const isLocalSession = sessionId.startsWith('local-')
+      if (isLocalSession) {
+        const createdSession = await startWorkoutSessionApi({
+          planId: sharedActivePlan.value?.id ?? null,
+          note: 'Đồng bộ buổi tập ngoại tuyến',
+        })
+        targetSessionId = createdSession.id
+      }
+
+      const payload: WorkoutSetSyncItemPayload[] = validRecords.map(({ record: r, resolvedExerciseId }) => ({
         clientUuid: r.clientUuid,
-        exerciseId: r.exerciseId,
+        exerciseId: resolvedExerciseId,
         substitutedFromExerciseId: r.substitutedFromExerciseId ?? null,
         setNo: r.setNumber,
         reps: r.reps,
@@ -239,7 +283,7 @@ export async function syncPendingOfflineSetsNow(): Promise<{
         forceOverwrite: false,
       }))
 
-      const res = await syncWorkoutSetsApi(sessionId, payload)
+      const res = await syncWorkoutSetsApi(targetSessionId, payload)
       for (const item of res.results) {
         if (
           item.status === 'Created' ||
@@ -252,6 +296,10 @@ export async function syncPendingOfflineSetsNow(): Promise<{
         } else if (item.status === 'Conflict') {
           conflicts += 1
         }
+      }
+
+      if (isLocalSession && (res.createdCount > 0 || res.updatedCount > 0 || res.duplicateSkippedCount > 0)) {
+        await finishWorkoutSessionApi(targetSessionId, 'Đồng bộ hoàn tất từ ngoại tuyến').catch(() => null)
       }
     }
   } catch {
@@ -419,14 +467,17 @@ export function useMemberWeeklyWorkout() {
         }
       }
 
-      const candidates = sharedCatalog.value.filter(
+      const injurySet = sharedActiveInjuryCodes.value
+      const safePool = sharedCatalog.value.filter(
         (ex) =>
           ex.isActive &&
           ex.equipmentStatus !== 'Broken' &&
           ex.equipmentStatus !== 'Maintenance' &&
-          split.filterMuscles.includes(ex.primaryMuscle),
+          ex.equipmentStatus !== 'Decommissioned' &&
+          !ex.contraindications.some((c) => injurySet.has(c.code.trim().toUpperCase())),
       )
-      const picked = (candidates.length >= 4 ? candidates : sharedCatalog.value).slice(0, 6)
+      const candidates = safePool.filter((ex) => split.filterMuscles.includes(ex.primaryMuscle))
+      const picked = (candidates.length >= 4 ? candidates : safePool).slice(0, 6)
       const mapped: WeeklyDayExerciseItem[] = picked.map((cat, idx) => {
         const itemKey = `${wd.weekdayIndex}:cat:${cat.id}:${idx}`
         const eff = sharedSwaps.value[itemKey] ?? cat
@@ -483,26 +534,30 @@ export function useMemberWeeklyWorkout() {
       sharedAiRoadmap.value = cached.aiRoadmap
       sharedCatalog.value = cached.catalog ?? []
       sharedProgress.value = cached.progress
+      sharedInjuries.value = cached.injuries ?? []
     }
 
     try {
-      const [planRes, roadmapRes, catalogRes, progressRes] = await Promise.all([
+      const [planRes, roadmapRes, catalogRes, progressRes, injuriesRes] = await Promise.all([
         getMemberActiveWorkoutPlanApi().catch(() => null),
         getLatestAiRoadmapApi().catch(() => null),
         listExercisesApi().catch(() => []),
         getMemberProgressApi(memberId).catch(() => null),
+        listMyInjuriesApi().catch(() => null),
       ])
 
       if (planRes) sharedActivePlan.value = planRes.activePlan
       if (roadmapRes !== null) sharedAiRoadmap.value = roadmapRes
       if (catalogRes.length > 0) sharedCatalog.value = catalogRes
       if (progressRes) sharedProgress.value = progressRes
+      if (injuriesRes) sharedInjuries.value = injuriesRes
 
       await saveWeeklyWorkoutCache<CachedWeeklyBundle>(cacheKey, {
         activePlan: sharedActivePlan.value,
         aiRoadmap: sharedAiRoadmap.value,
         catalog: sharedCatalog.value,
         progress: sharedProgress.value,
+        injuries: sharedInjuries.value,
       })
 
       void syncPendingOfflineSetsNow()
@@ -534,6 +589,7 @@ export function useMemberWeeklyWorkout() {
     aiRoadmap: sharedAiRoadmap,
     catalog: sharedCatalog,
     progress: sharedProgress,
+    activeInjuryCodes: sharedActiveInjuryCodes,
     weekSchedule,
     todaySchedule,
     loadWeeklyBundle,

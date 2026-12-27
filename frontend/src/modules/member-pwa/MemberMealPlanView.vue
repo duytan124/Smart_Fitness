@@ -185,14 +185,17 @@ const todaySubheader = computed(() => {
 })
 
 const isUnder18 = computed(() => Boolean(summary.value?.target?.isUnder18))
+const hasAdultTarget = computed(
+  () => !isUnder18.value && (summary.value?.target?.targetKcal ?? 0) > 0,
+)
 const kcalActual = computed(() => Math.round(summary.value?.totals.totalKcal ?? 0))
-const kcalTarget = computed(() => Math.round(summary.value?.target?.targetKcal ?? 2450))
+const kcalTarget = computed(() => Math.round(summary.value?.target?.targetKcal ?? 0))
 const proteinActual = computed(() => Math.round(summary.value?.totals.totalProteinG ?? 0))
-const proteinTarget = computed(() => Math.round(summary.value?.target?.proteinG ?? 140))
+const proteinTarget = computed(() => Math.round(summary.value?.target?.proteinG ?? 0))
 const carbActual = computed(() => Math.round(summary.value?.totals.totalCarbG ?? 0))
-const carbTarget = computed(() => Math.round(summary.value?.target?.carbG ?? 320))
+const carbTarget = computed(() => Math.round(summary.value?.target?.carbG ?? 0))
 const fatActual = computed(() => Math.round(summary.value?.totals.totalFatG ?? 0))
-const fatTarget = computed(() => Math.round(summary.value?.target?.fatG ?? 75))
+const fatTarget = computed(() => Math.round(summary.value?.target?.fatG ?? 0))
 
 const goalPillText = computed(() => {
   const g = summary.value?.target?.goalSnapshot
@@ -242,13 +245,13 @@ const pushUiState = computed<'not-installed' | 'permission-denied' | 'permission
     if (pushCapability.value.permission === 'denied') {
       return 'permission-denied'
     }
+    if (pushCapability.value.permission === 'granted') {
+      return 'ready'
+    }
     if (!standalone.value) {
       return 'not-installed'
     }
-    if (pushCapability.value.permission !== 'granted') {
-      return 'permission-default'
-    }
-    return 'ready'
+    return 'permission-default'
   },
 )
 
@@ -782,7 +785,7 @@ onMounted(async () => {
 
     <!-- Thẻ Tổng quan Calo & Macro (Image #5) -->
     <section class="rounded-[1.85rem] border border-white/8 bg-[#14181e] p-5">
-      <div v-if="!isUnder18" class="flex items-center gap-4">
+      <div v-if="hasAdultTarget" class="flex items-center gap-4">
         <SegmentedRingGauge :value="kcalActual" :max="kcalTarget" :size="126" tone="lime">
           <span class="text-xl font-black text-white tabular-nums">
             {{ formatNumberVi(kcalActual) }}<span class="text-sm font-semibold text-white/60"> /</span>
@@ -841,9 +844,27 @@ onMounted(async () => {
       </div>
 
       <!-- Chế độ hội viên < 18 tuổi (BR-06) -->
-      <div v-else class="rounded-2xl border border-[#c8f135]/25 bg-[#c8f135]/8 p-4 text-xs leading-relaxed text-white/85">
+      <div v-else-if="isUnder18" class="rounded-2xl border border-[#c8f135]/25 bg-[#c8f135]/8 p-4 text-xs leading-relaxed text-white/85">
         <strong class="text-[#c8f135]">Chế độ dinh dưỡng học đường (&lt; 18 tuổi):</strong> Không áp
         đặt con số Calo/Macro thâm hụt. Ưu tiên ăn đủ 4 nhóm chất và uống đủ nước theo hướng dẫn bên dưới.
+      </div>
+
+      <div v-else class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/25 bg-amber-400/8 p-4 text-xs leading-relaxed text-white/85">
+        <div class="space-y-1">
+          <p class="font-bold text-amber-200">Chưa thể tính mục tiêu Calo &amp; Macro cá nhân</p>
+          <p class="text-white/70">
+            {{
+              summary?.promptMessageVi ||
+              'Vui lòng cập nhật ngày sinh, giới tính, chiều cao và cân nặng để hệ thống tính chính xác theo công thức khoa học.'
+            }}
+          </p>
+        </div>
+        <RouterLink
+          to="/member/account"
+          class="inline-flex min-h-10 shrink-0 items-center rounded-full bg-[#c8f135] px-4 text-xs font-extrabold text-[#0b0e11]"
+        >
+          Cập nhật chỉ số
+        </RouterLink>
       </div>
 
       <div class="mt-4 flex items-center justify-between gap-2 pt-1">
@@ -1162,7 +1183,10 @@ onMounted(async () => {
                 <button
                   type="button"
                   class="min-h-11 cursor-pointer rounded-full bg-[#c8f135] px-4 text-xs font-extrabold text-[#0b0e11]"
-                  @click="requestContextualInstallPrompt('reminder-enabled')"
+                  @click="
+                    reminderSheetOpen = false;
+                    requestContextualInstallPrompt('reminder-enabled')
+                  "
                 >
                   Hướng dẫn cài lên Màn hình chính
                 </button>

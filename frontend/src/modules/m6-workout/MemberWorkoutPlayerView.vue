@@ -175,6 +175,7 @@ const pendingQueue = ref<OfflineWorkoutSetRecord[]>([])
 const syncedSetCache = ref<WorkoutSetDto[]>([])
 const syncingQueue = ref(false)
 const conflictEntries = ref<ConflictEntry[]>([])
+const conflictModalDismissed = ref(false)
 const resolvingConflictUuid = ref<string | null>(null)
 
 // Wake Lock state
@@ -313,7 +314,9 @@ const currentItem = computed<ActiveWorkoutDisplayItem | null>(() => {
 
 const pendingCount = computed(() => pendingQueue.value.length)
 
-const conflictModalOpen = computed(() => conflictEntries.value.length > 0)
+const conflictModalOpen = computed(
+  () => !conflictModalDismissed.value && conflictEntries.value.length > 0,
+)
 
 const mergedSessionLogs = computed(() => {
   const sessionId = activeSession.value?.id
@@ -1000,15 +1003,45 @@ async function syncPendingSets(showFeedback = true): Promise<void> {
       bySession.set(item.workoutSessionId, list)
     }
 
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    const resolveExerciseUuid = (idOrCode: string): string | null => {
+      const trimmed = idOrCode.trim()
+      if (uuidRegex.test(trimmed)) return trimmed
+      const found = exercisesCatalog.value.find(
+        (e) => e.code.toUpperCase() === trimmed.toUpperCase() || e.id === trimmed,
+      )
+      return found && uuidRegex.test(found.id) ? found.id : null
+    }
+
     for (const [sessionId, records] of bySession.entries()) {
-      const payloads = records.map((r) => toSyncPayload(r, false))
-      const response = await syncWorkoutSetsApi(sessionId, payloads)
+      const validPairs = records
+        .map((r) => ({ record: r, resolvedId: resolveExerciseUuid(r.exerciseId) }))
+        .filter((x): x is { record: OfflineWorkoutSetRecord; resolvedId: string } =>
+          Boolean(x.resolvedId),
+        )
+      if (validPairs.length === 0) continue
+
+      let targetSessionId = sessionId
+      const isLocalSession = sessionId.startsWith('local-')
+      if (isLocalSession) {
+        const createdSession = await startWorkoutSessionApi({
+          planId: activePlan.value?.id ?? null,
+          note: 'Đồng bộ buổi tập ngoại tuyến',
+        })
+        targetSessionId = createdSession.id
+      }
+
+      const payloads = validPairs.map(({ record: r, resolvedId }) => ({
+        ...toSyncPayload(r, false),
+        exerciseId: resolvedId,
+      }))
+      const response = await syncWorkoutSetsApi(targetSessionId, payloads)
 
       totalCreated += response.createdCount
       totalSkipped += response.duplicateSkippedCount
       totalUpdated += response.updatedCount
 
-      const localByUuid = new Map(records.map((r) => [r.clientUuid, r]))
+      const localByUuid = new Map(validPairs.map(({ record: r }) => [r.clientUuid, r]))
       for (const result of response.results) {
         if (result.status === 'Conflict') {
           const local = localByUuid.get(result.clientUuid)
@@ -1031,10 +1064,22 @@ async function syncPendingSets(showFeedback = true): Promise<void> {
           await markWorkoutSetSynced(result.clientUuid)
         }
       }
+
+      if (
+        isLocalSession &&
+        (response.createdCount > 0 || response.updatedCount > 0 || response.duplicateSkippedCount > 0)
+      ) {
+        await finishWorkoutSessionApi(targetSessionId, 'Đồng bộ hoàn tất từ ngoại tuyến').catch(
+          () => null,
+        )
+      }
     }
 
     await refreshPendingQueue()
     conflictEntries.value = newConflicts
+    if (newConflicts.length > 0) {
+      conflictModalDismissed.value = false
+    }
 
     if (newConflicts.length > 0) {
       feedbackError.value = `Phát hiện ${newConflicts.length} hiệp tập xung đột với máy chủ. Vui lòng chọn cách xử lý.`
@@ -1252,6 +1297,21 @@ onBeforeUnmount(() => {
         <Loader2 v-if="syncingQueue" class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
         <RefreshCw v-else class="h-3.5 w-3.5" aria-hidden="true" />
         <span>Đồng bộ</span>
+      </button>
+    </div>
+
+    <div
+      v-if="conflictEntries.length > 0 && conflictModalDismissed"
+      role="alert"
+      class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/40 bg-amber-400/15 px-4 py-3 text-xs text-amber-100"
+    >
+      <span>Có {{ conflictEntries.length }} hiệp tập xung đột cần chọn giữ bản máy chủ hoặc ghi đè.</span>
+      <button
+        type="button"
+        class="min-h-9 cursor-pointer rounded-full bg-amber-300 px-3.5 text-xs font-extrabold text-[#0b0e11]"
+        @click="conflictModalDismissed = false"
+      >
+        Xử lý ngay
       </button>
     </div>
 
@@ -2104,7 +2164,7 @@ onBeforeUnmount(() => {
       :open="conflictModalOpen"
       :title="`Xung đột dữ liệu hiệp tập (${conflictEntries.length})`"
       subtitle="Hệ thống không tự ghi đè — vui lòng chọn bản muốn giữ"
-      @close="() => {}"
+      @close="conflictModalDismissed = true"
     >
       <div class="space-y-3 pb-2">
         <div
