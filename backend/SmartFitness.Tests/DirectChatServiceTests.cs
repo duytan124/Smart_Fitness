@@ -713,4 +713,94 @@ public class DirectChatServiceTests
         Assert.Equal("Tin nhắn #1", page3.Items[0].Text);
         Assert.Equal("Tin nhắn #5", page3.Items[^1].Text);
     }
+
+    [Fact]
+    public async Task MultipleSubscriptionsWithSamePt_ShareUnifiedSessionAndMergedScrollHistory()
+    {
+        await using var db = CreateDbContext();
+        var fakeTime = new FakeTimeProvider(new DateTimeOffset(2026, 12, 25, 4, 23, 0, TimeSpan.Zero));
+        var seed = await SeedAsync(db, fakeTime.GetUtcNow());
+        var (chatService, _, _, _) = BuildServices(db, fakeTime);
+
+        var firstThread = await chatService.EnsureThreadForSubscriptionAsync(
+            seed.Member.Id,
+            UserRole.Member,
+            seed.PtSubscription.Id);
+
+        await chatService.SendMessageAsync(
+            seed.Member.Id,
+            UserRole.Member,
+            firstThread.Id,
+            "aloo a",
+            null);
+
+        // Gói PT cũ hết buổi và hội viên mua tiếp gói PT thứ 2 với CÙNG PT (Pt1)
+        seed.PtSubscription.UsedSessions = seed.PtSubscription.TotalSessions!.Value;
+        seed.PtSubscription.Status = SubscriptionRecordStatus.Depleted;
+
+        fakeTime.Advance(TimeSpan.FromDays(2));
+        var secondPtSub = new Subscription
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            Kind = SubscriptionKind.Pt,
+            PtPackageId = seed.PtSubscription.PtPackageId,
+            Status = SubscriptionRecordStatus.Active,
+            StartAt = fakeTime.GetUtcNow(),
+            EndAt = fakeTime.GetUtcNow().AddDays(90),
+            TotalSessions = 12,
+            UsedSessions = 0,
+            HeldSessions = 0,
+            AssignedPtId = seed.Pt1.Id,
+            SellerPtId = seed.Pt1.Id,
+            CommissionRateSnapshot = 12m,
+            CreatedAt = fakeTime.GetUtcNow(),
+            UpdatedAt = fakeTime.GetUtcNow()
+        };
+        db.Subscriptions.Add(secondPtSub);
+
+        // Giả lập trường hợp DB cũ đã từng sinh thêm 1 bản ghi DirectChatThread thứ 2 cho cùng (Member, Pt1)
+        var legacySecondThread = new DirectChatThread
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            PtId = seed.Pt1.Id,
+            SubscriptionId = secondPtSub.Id,
+            IsReadOnly = false,
+            ReadOnlyReason = null,
+            LastMessageAt = fakeTime.GetUtcNow(),
+            CreatedAt = fakeTime.GetUtcNow(),
+            UpdatedAt = fakeTime.GetUtcNow()
+        };
+        db.DirectChatThreads.Add(legacySecondThread);
+        await db.SaveChangesAsync();
+
+        await chatService.SendMessageAsync(
+            seed.Member.Id,
+            UserRole.Member,
+            legacySecondThread.Id,
+            "ssss",
+            null);
+
+        var memberThreads = await chatService.ListThreadsAsync(seed.Member.Id, UserRole.Member);
+        var unified = Assert.Single(memberThreads);
+        Assert.Equal(seed.Pt1.Id, unified.PtId);
+        Assert.False(unified.IsReadOnly);
+        Assert.Equal("ssss", unified.LastMessagePreview);
+
+        var ptThreads = await chatService.ListThreadsAsync(seed.Pt1.Id, UserRole.PT);
+        Assert.Single(ptThreads);
+
+        // Khi mở phiên chung và cuộn lên xem lịch sử, thấy đầy đủ cả tin nhắn cũ ("aloo a") lẫn mới ("ssss")
+        var mergedHistory = await chatService.GetMessagesAsync(
+            seed.Member.Id,
+            UserRole.Member,
+            unified.Id,
+            beforeId: null,
+            limit: 20);
+
+        Assert.Equal(2, mergedHistory.Items.Count);
+        Assert.Equal("aloo a", mergedHistory.Items[0].Text);
+        Assert.Equal("ssss", mergedHistory.Items[1].Text);
+    }
 }

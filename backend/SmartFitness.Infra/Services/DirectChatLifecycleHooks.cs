@@ -55,8 +55,14 @@ public sealed class DirectChatPtReassignmentHook(
             hvStatus,
             nowUtc);
 
-        var newThread = await dbContext.DirectChatThreads
-            .FirstOrDefaultAsync(t => t.SubscriptionId == subscriptionId && t.PtId == newPtId, ct);
+        var newSiblingThreads = await dbContext.DirectChatThreads
+            .Where(t => t.MemberId == memberId && t.PtId == newPtId)
+            .OrderByDescending(t => t.LastMessageAt ?? t.UpdatedAt)
+            .ThenByDescending(t => t.CreatedAt)
+            .ToListAsync(ct);
+
+        var newThread = newSiblingThreads.FirstOrDefault(t => t.SubscriptionId == subscriptionId)
+            ?? newSiblingThreads.FirstOrDefault();
 
         if (newThread is null)
         {
@@ -75,14 +81,25 @@ public sealed class DirectChatPtReassignmentHook(
             dbContext.DirectChatThreads.Add(newThread);
             hasChanges = true;
         }
-        else if (newThread.IsReadOnly != newReadOnly ||
-                 !string.Equals(newThread.ReadOnlyReason, newReason, StringComparison.Ordinal))
+        else
         {
-            newThread.IsReadOnly = newReadOnly;
-            newThread.ReadOnlyReason = newReason;
-            newThread.UpdatedAt = nowUtc;
-            hasChanges = true;
-            notifications.Add((newThread.Id, newThread.IsReadOnly, newThread.ReadOnlyReason));
+            if (newThread.SubscriptionId != subscriptionId &&
+                newSiblingThreads.All(t => t.SubscriptionId != subscriptionId))
+            {
+                newThread.SubscriptionId = subscriptionId;
+                newThread.UpdatedAt = nowUtc;
+                hasChanges = true;
+            }
+
+            if (newThread.IsReadOnly != newReadOnly ||
+                !string.Equals(newThread.ReadOnlyReason, newReason, StringComparison.Ordinal))
+            {
+                newThread.IsReadOnly = newReadOnly;
+                newThread.ReadOnlyReason = newReason;
+                newThread.UpdatedAt = nowUtc;
+                hasChanges = true;
+                notifications.Add((newThread.Id, newThread.IsReadOnly, newThread.ReadOnlyReason));
+            }
         }
 
         if (hasChanges)
