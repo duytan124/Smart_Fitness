@@ -803,4 +803,69 @@ public class DirectChatServiceTests
         Assert.Equal("aloo a", mergedHistory.Items[0].Text);
         Assert.Equal("ssss", mergedHistory.Items[1].Text);
     }
+
+    [Fact]
+    public async Task SwitchPt_WithAnotherActiveSubSamePt_KeepsReassignedThreadReadOnly()
+    {
+        await using var db = CreateDbContext();
+        var nowUtc = VietnamTime.NowUtc;
+        var seed = await SeedAsync(db, nowUtc);
+        var (chatService, actionService, _, _) = BuildServices(db);
+
+        // Tạo gói PT thứ 2 cùng PT1 trong khi gói PT đầu tiên với PT1 vẫn đang còn hiệu lực
+        var secondPtSub = new Subscription
+        {
+            Id = Guid.NewGuid(),
+            MemberId = seed.Member.Id,
+            Kind = SubscriptionKind.Pt,
+            PtPackageId = seed.PtSubscription.PtPackageId,
+            Status = SubscriptionRecordStatus.Active,
+            StartAt = nowUtc,
+            EndAt = nowUtc.AddDays(90),
+            TotalSessions = 12,
+            UsedSessions = 0,
+            HeldSessions = 0,
+            AssignedPtId = seed.Pt1.Id,
+            SellerPtId = seed.Pt1.Id,
+            CommissionRateSnapshot = 12m,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+        db.Subscriptions.Add(secondPtSub);
+        await db.SaveChangesAsync();
+
+        var switchedSubThread = await chatService.EnsureThreadForSubscriptionAsync(
+            seed.Member.Id,
+            UserRole.Member,
+            secondPtSub.Id);
+
+        await chatService.SendMessageAsync(
+            seed.Member.Id,
+            UserRole.Member,
+            switchedSubThread.Id,
+            "Tin nhắn trên gói sắp đổi PT",
+            null);
+
+        // Chuyển gói thứ 2 sang PT2 -> luồng của gói thứ 2 với PT1 phải khóa chỉ đọc dù gói thứ 1 với PT1 vẫn đang hoạt động
+        await actionService.SwitchPtAsync(
+            secondPtSub.Id,
+            seed.Staff.Id,
+            new SwitchPtRequest(seed.Pt2.Id, "Đổi PT cho gói thứ 2"));
+
+        var sendEx = await Assert.ThrowsAsync<DomainException>(() =>
+            chatService.SendMessageAsync(
+                seed.Member.Id,
+                UserRole.Member,
+                switchedSubThread.Id,
+                "Không được phép mở khóa lại luồng đã đổi PT",
+                null));
+        Assert.Equal(403, sendEx.StatusCode);
+        Assert.Equal("CHAT_READ_ONLY", sendEx.Code);
+
+        // Gọi ListThreadsAsync cũng không được mở khóa lại luồng đã đổi PT
+        await chatService.ListThreadsAsync(seed.Member.Id, UserRole.Member);
+        var reloaded = await db.DirectChatThreads.FindAsync(switchedSubThread.Id);
+        Assert.True(reloaded!.IsReadOnly);
+        Assert.Equal(DirectChatService.ReasonPtReassigned, reloaded.ReadOnlyReason);
+    }
 }

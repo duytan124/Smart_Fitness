@@ -102,8 +102,9 @@ public sealed class DirectChatService(
                 hvStatus,
                 nowUtc);
 
-            // Nếu gói cũ đã hết hạn/hết buổi nhưng hội viên đang có gói PT mới hoạt động với CÙNG PT này -> dùng chung phiên
-            if (targetReadOnly)
+            // Chỉ tự chuyển liên kết sang gói PT mới còn hiệu lực với CÙNG PT khi gói hiện tại đã hết hạn hoặc hết buổi.
+            // Tuyệt đối không tự mở khóa luồng đã bị đổi PT (ReasonPtReassigned) hoặc bị khóa do gói hội viên.
+            if (targetReadOnly && targetReason is ReasonPtDepleted or ReasonPtExpired)
             {
                 if (!activePtSubsCache.TryGetValue(thread.MemberId, out var memberActivePtSubs))
                 {
@@ -126,8 +127,15 @@ public sealed class DirectChatService(
 
                 if (replacementSub is not null)
                 {
-                    if (thread.SubscriptionId != replacementSub.Id &&
-                        !claimedPairs.Contains((replacementSub.Id, thread.PtId)))
+                    if (thread.SubscriptionId == replacementSub.Id)
+                    {
+                        (targetReadOnly, targetReason) = EvaluateReadOnlyState(
+                            replacementSub,
+                            thread.PtId,
+                            hvStatus,
+                            nowUtc);
+                    }
+                    else if (!claimedPairs.Contains((replacementSub.Id, thread.PtId)))
                     {
                         claimedPairs.Remove((thread.SubscriptionId, thread.PtId));
                         thread.SubscriptionId = replacementSub.Id;
@@ -135,13 +143,13 @@ public sealed class DirectChatService(
                         thread.UpdatedAt = nowUtc;
                         claimedPairs.Add((replacementSub.Id, thread.PtId));
                         hasChanges = true;
-                    }
 
-                    (targetReadOnly, targetReason) = EvaluateReadOnlyState(
-                        replacementSub,
-                        thread.PtId,
-                        hvStatus,
-                        nowUtc);
+                        (targetReadOnly, targetReason) = EvaluateReadOnlyState(
+                            replacementSub,
+                            thread.PtId,
+                            hvStatus,
+                            nowUtc);
+                    }
                 }
             }
 
@@ -304,6 +312,8 @@ public sealed class DirectChatService(
             .ToListAsync(ct);
 
         var thread = siblingThreads.FirstOrDefault(t => t.SubscriptionId == subscription.Id)
+            ?? siblingThreads.FirstOrDefault(t =>
+                !string.Equals(t.ReadOnlyReason, ReasonPtReassigned, StringComparison.Ordinal))
             ?? siblingThreads.FirstOrDefault();
 
         if (thread is null)
@@ -673,7 +683,7 @@ public sealed class DirectChatService(
             nowUtc);
 
         var reLinkedSub = false;
-        if (targetReadOnly)
+        if (targetReadOnly && targetReason is ReasonPtDepleted or ReasonPtExpired)
         {
             var activeSamePtSubs = await dbContext.Subscriptions
                 .Include(s => s.PtPackage)
@@ -691,26 +701,37 @@ public sealed class DirectChatService(
 
             if (activeCandidate is not null)
             {
-                var alreadyClaimed = await dbContext.DirectChatThreads
-                    .AnyAsync(t =>
-                        t.Id != thread.Id &&
-                        t.SubscriptionId == activeCandidate.Id &&
-                        t.PtId == thread.PtId,
-                        ct);
-
-                if (!alreadyClaimed && thread.SubscriptionId != activeCandidate.Id)
+                if (thread.SubscriptionId == activeCandidate.Id)
                 {
-                    thread.SubscriptionId = activeCandidate.Id;
-                    thread.Subscription = activeCandidate;
-                    thread.UpdatedAt = nowUtc;
-                    reLinkedSub = true;
+                    (targetReadOnly, targetReason) = EvaluateReadOnlyState(
+                        activeCandidate,
+                        thread.PtId,
+                        hvStatus,
+                        nowUtc);
                 }
+                else
+                {
+                    var alreadyClaimed = await dbContext.DirectChatThreads
+                        .AnyAsync(t =>
+                            t.Id != thread.Id &&
+                            t.SubscriptionId == activeCandidate.Id &&
+                            t.PtId == thread.PtId,
+                            ct);
 
-                (targetReadOnly, targetReason) = EvaluateReadOnlyState(
-                    activeCandidate,
-                    thread.PtId,
-                    hvStatus,
-                    nowUtc);
+                    if (!alreadyClaimed)
+                    {
+                        thread.SubscriptionId = activeCandidate.Id;
+                        thread.Subscription = activeCandidate;
+                        thread.UpdatedAt = nowUtc;
+                        reLinkedSub = true;
+
+                        (targetReadOnly, targetReason) = EvaluateReadOnlyState(
+                            activeCandidate,
+                            thread.PtId,
+                            hvStatus,
+                            nowUtc);
+                    }
+                }
             }
         }
 

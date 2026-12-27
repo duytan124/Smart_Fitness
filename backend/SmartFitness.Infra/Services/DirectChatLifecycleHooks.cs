@@ -62,6 +62,8 @@ public sealed class DirectChatPtReassignmentHook(
             .ToListAsync(ct);
 
         var newThread = newSiblingThreads.FirstOrDefault(t => t.SubscriptionId == subscriptionId)
+            ?? newSiblingThreads.FirstOrDefault(t =>
+                !string.Equals(t.ReadOnlyReason, DirectChatService.ReasonPtReassigned, StringComparison.Ordinal))
             ?? newSiblingThreads.FirstOrDefault();
 
         if (newThread is null)
