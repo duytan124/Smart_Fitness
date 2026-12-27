@@ -51,6 +51,7 @@ export interface WorkoutMemberOptionDto {
   id: string
   fullName: string
   hasActiveInjuryAlert: boolean
+  activeInjuryLabels?: string[]
 }
 
 export interface WorkoutPlanItemInput {

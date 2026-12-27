@@ -6,8 +6,9 @@ const MemberLayout = () => import('@/layouts/MemberLayout.vue')
 const PtLayout = () => import('@/layouts/PtLayout.vue')
 const StaffLayout = () => import('@/layouts/StaffLayout.vue')
 const InstallPwaView = () => import('@/modules/m0-shell/InstallPwaView.vue')
-const RoleDashboardPlaceholderView = () =>
-  import('@/modules/m0-shell/RoleDashboardPlaceholderView.vue')
+const PtOverviewView = () => import('@/modules/m0-shell/PtOverviewView.vue')
+const StaffOverviewView = () => import('@/modules/m0-shell/StaffOverviewView.vue')
+const PtMembersView = () => import('@/modules/m4-booking/PtMembersView.vue')
 const AdminMembersView = () => import('@/modules/m1-auth/AdminMembersView.vue')
 const ForgotPasswordView = () => import('@/modules/m1-auth/ForgotPasswordView.vue')
 const LoginView = () => import('@/modules/m1-auth/LoginView.vue')
@@ -202,7 +203,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: '',
         name: 'staff-overview',
-        component: RoleDashboardPlaceholderView,
+        component: StaffOverviewView,
         meta: {
           title: 'Quầy lễ tân',
           roleLabel: 'Lễ tân (Staff)',
@@ -264,7 +265,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: '',
         name: 'pt-overview',
-        component: RoleDashboardPlaceholderView,
+        component: PtOverviewView,
         meta: {
           title: 'Tổng quan PT',
           roleLabel: 'Huấn luyện viên (PT)',
@@ -285,7 +286,7 @@ const routes: RouteRecordRaw[] = [
       {
         path: 'members',
         name: 'pt-members',
-        component: RoleDashboardPlaceholderView,
+        component: PtMembersView,
         meta: {
           title: 'Hội viên',
           roleLabel: 'Huấn luyện viên (PT)',

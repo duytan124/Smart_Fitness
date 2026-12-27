@@ -214,7 +214,8 @@ def generate_roadmap_with_gemini(req: RoadmapRequest) -> dict[str, Any]:
     import httpx
 
     prompt = build_prompt(req)
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    headers = {"x-goog-api-key": api_key}
     body = {
         "contents": [
             {
@@ -230,7 +231,7 @@ def generate_roadmap_with_gemini(req: RoadmapRequest) -> dict[str, Any]:
 
     try:
         with httpx.Client(timeout=GEMINI_TIMEOUT_SECONDS) as client:
-            response = client.post(url, json=body)
+            response = client.post(url, json=body, headers=headers)
     except Exception as exc:
         if isinstance(exc, (httpx.TimeoutException, httpx.RequestError)):
             raise RoadmapUpstreamError(

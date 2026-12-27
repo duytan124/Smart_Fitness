@@ -47,8 +47,8 @@ def _install_fake_httpx_client(monkeypatch, handler):
         def __exit__(self, exc_type, exc, tb):
             return False
 
-        def post(self, url, json=None):
-            return handler(url, json, self.timeout)
+        def post(self, url, json=None, headers=None):
+            return handler(url, json, headers, self.timeout)
 
     monkeypatch.setattr(httpx, "Client", _FakeClient)
 
@@ -57,7 +57,7 @@ def test_chat_medical_refusal_skips_llm(monkeypatch):
     monkeypatch.delenv("INTERNAL_API_KEY", raising=False)
     called = {"count": 0}
 
-    def fail_if_called(url, body, timeout):
+    def fail_if_called(url, body, headers, timeout):
         called["count"] += 1
         raise AssertionError("Không được gọi Gemini khi câu hỏi yêu cầu chẩn đoán/kê đơn!")
 
@@ -82,7 +82,7 @@ def test_chat_medical_refusal_skips_llm(monkeypatch):
 def test_chat_retrieval_never_invents_missing_doc(monkeypatch):
     monkeypatch.delenv("INTERNAL_API_KEY", raising=False)
 
-    def fail_if_called(url, body, timeout):
+    def fail_if_called(url, body, headers, timeout):
         raise AssertionError("Không được gọi Gemini khi không có tài liệu phù hợp.")
 
     _install_fake_httpx_client(monkeypatch, fail_if_called)
@@ -124,8 +124,10 @@ def test_chat_gemini_200_and_429_propagation(monkeypatch):
     monkeypatch.delenv("INTERNAL_API_KEY", raising=False)
     captured = {}
 
-    def ok_handler(url, body, timeout):
+    def ok_handler(url, body, headers, timeout):
         captured["url"] = url
+        captured["headers"] = headers
+        captured["body"] = body
         captured["timeout"] = timeout
         return _FakeResponse(
             200,
@@ -146,7 +148,7 @@ def test_chat_gemini_200_and_429_propagation(monkeypatch):
     ok_res = client.post(
         "/ai/chat",
         json={
-            "question": "Giờ mở cửa phòng tập?",
+            "question": "Giờ mở cửa phòng tập? Liên hệ 0901234567 hoặc user@test.vn",
             "allowed_docs": _public_docs(),
             "gemini_api_key": "fake-key-ok",
             "gemini_model": "gemini-2.5-flash",
@@ -155,6 +157,13 @@ def test_chat_gemini_200_and_429_propagation(monkeypatch):
     assert ok_res.status_code == 200
     assert captured["timeout"] == 15.0
     assert "gemini-2.5-flash:generateContent" in captured["url"]
+    assert "?key=" not in captured["url"]
+    assert captured["headers"] == {"x-goog-api-key": "fake-key-ok"}
+    sent_prompt = captured["body"]["contents"][0]["parts"][0]["text"]
+    assert "0901234567" not in sent_prompt
+    assert "user@test.vn" not in sent_prompt
+    assert "[PHONE_REDACTED]" in sent_prompt
+    assert "[EMAIL_REDACTED]" in sent_prompt
     ok_data = ok_res.json()
     assert ok_data["is_fallback"] is False
     assert ok_data["is_medical_refusal"] is False
@@ -162,7 +171,7 @@ def test_chat_gemini_200_and_429_propagation(monkeypatch):
 
     _install_fake_httpx_client(
         monkeypatch,
-        lambda url, body, timeout: _FakeResponse(429, {"error": "quota"}),
+        lambda url, body, headers, timeout: _FakeResponse(429, {"error": "quota"}),
     )
     rl_res = client.post(
         "/ai/chat",

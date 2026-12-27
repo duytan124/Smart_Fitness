@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from '@/components/ui'
 import { formatDateTimeVi } from '@/platform/format'
 import { ApiError } from '@/services/api'
@@ -73,6 +74,7 @@ function createEmptyRow(dayIndex = 1, orderIndex = 1): EditableItemRow {
   }
 }
 
+const route = useRoute()
 const loadingInit = ref(false)
 const saving = ref(false)
 const extracting = ref(false)
@@ -171,7 +173,11 @@ async function loadInitialData(): Promise<void> {
     exercises.value = exerciseList
     plans.value = planList
     quota.value = quotaInfo
-    if (!selectedMemberId.value && memberList.length > 0) {
+    const queryMemberId =
+      typeof route.query.memberId === 'string' ? route.query.memberId : ''
+    if (queryMemberId && memberList.some((m) => m.id === queryMemberId)) {
+      selectedMemberId.value = queryMemberId
+    } else if (!selectedMemberId.value && memberList.length > 0) {
       selectedMemberId.value = memberList[0].id
     }
   } catch (error) {
@@ -575,7 +581,13 @@ onMounted(() => {
             <option value="">-- Chọn hội viên --</option>
             <option v-for="member in members" :key="member.id" :value="member.id">
               {{ member.fullName }}
-              {{ member.hasActiveInjuryAlert ? ' (⚠ Có chấn thương đang hoạt động)' : '' }}
+              {{
+                member.hasActiveInjuryAlert
+                  ? member.activeInjuryLabels?.length
+                    ? ` (⚠ ${member.activeInjuryLabels.join(', ')})`
+                    : ' (⚠ Có chấn thương đang hoạt động)'
+                  : ''
+              }}
             </option>
           </select>
           <p v-if="!loadingInit && members.length === 0" class="text-xs text-slate-500">
@@ -597,10 +609,13 @@ onMounted(() => {
       <!-- Injury Warning Banner (BR-25) -->
       <div v-if="selectedMember?.hasActiveInjuryAlert" class="mt-4">
         <UiAlert variant="destructive" title="Cảnh báo chấn thương đang hoạt động (BR-25)">
-          <div class="flex items-center gap-2">
-            <AlertTriangle class="h-4 w-4 shrink-0" aria-hidden="true" />
+          <div class="flex items-start gap-2">
+            <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>
               Hội viên <strong>{{ selectedMember.fullName }}</strong> đang có cảnh báo chấn thương
+              <template v-if="selectedMember.activeInjuryLabels?.length">
+                (<strong>{{ selectedMember.activeInjuryLabels.join(', ') }}</strong>)
+              </template>
               trong hồ sơ sức khỏe. Vui lòng kiểm tra kỹ bài tập chống chỉ định trước khi xuất bản.
             </span>
           </div>
@@ -1029,7 +1044,11 @@ onMounted(() => {
               </UiBadge>
               <UiBadge v-if="plan.isActive" variant="default">Đang áp dụng</UiBadge>
               <UiBadge v-if="plan.hasActiveInjuryAlert" variant="destructive">
-                Cảnh báo chấn thương
+                {{
+                  plan.activeInjuryLabels?.length
+                    ? `Chấn thương: ${plan.activeInjuryLabels.join(', ')}`
+                    : 'Cảnh báo chấn thương'
+                }}
               </UiBadge>
             </div>
             <p class="text-xs text-slate-600">

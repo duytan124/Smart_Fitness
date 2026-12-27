@@ -34,7 +34,8 @@ public sealed record WorkoutQuotaDto(
 public sealed record WorkoutMemberOptionDto(
     Guid Id,
     string FullName,
-    bool HasActiveInjuryAlert);
+    bool HasActiveInjuryAlert,
+    IReadOnlyList<string>? ActiveInjuryLabels = null);
 
 public sealed record WorkoutPlanItemInput(
     int DayIndex,

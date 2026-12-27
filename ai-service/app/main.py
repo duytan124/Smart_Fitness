@@ -6,7 +6,10 @@ import hmac
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, Header
+
+load_dotenv()
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -66,7 +69,16 @@ class ExtractResponse(BaseModel):
 
 def _verify_internal_key(x_internal_key: str | None) -> JSONResponse | None:
     expected = os.getenv("INTERNAL_API_KEY", "").strip()
+    is_prod = os.getenv("APP_ENV", "").strip().lower() == "production"
     if not expected or expected == "CHANGE_ME":
+        if is_prod:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "code": "INTERNAL_KEY_NOT_CONFIGURED",
+                    "message": "Dịch vụ AI chưa cấu hình khóa xác thực nội bộ.",
+                },
+            )
         return None
     if not x_internal_key or not hmac.compare_digest(x_internal_key, expected):
         return JSONResponse(

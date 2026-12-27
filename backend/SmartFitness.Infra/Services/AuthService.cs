@@ -181,7 +181,8 @@ public sealed class AuthService(
                 401);
         }
 
-        if (user.IsLocked)
+        var (isLockedOrInactive, lockedMessage) = await CheckUserLockedOrInactiveAsync(user, ct);
+        if (isLockedOrInactive)
         {
             await userLockCache.SetUserLockedAsync(user.Id, true, ct);
 
@@ -193,12 +194,12 @@ public sealed class AuthService(
                 entityId: user.Id.ToString(),
                 metadata: new
                 {
-                    reason = user.LockedReason
+                    reason = user.LockedReason ?? lockedMessage
                 },
                 ipAddress: ipAddress,
                 ct: ct);
 
-            throw new DomainException("ACCOUNT_LOCKED", BuildLockedMessage(user.LockedReason), 403);
+            throw new DomainException("ACCOUNT_LOCKED", lockedMessage, 403);
         }
 
         var nowUtc = VietnamTime.NowUtc;
@@ -243,79 +244,113 @@ public sealed class AuthService(
         }
 
         var tokenHash = jwtTokenService.HashToken(request.RefreshToken.Trim());
-        var storedToken = await dbContext.RefreshTokens
-            .Include(t => t.User)
-            .FirstOrDefaultAsync(t => t.TokenHash == tokenHash, ct);
+        var isRelational = dbContext.Database.IsRelational();
+        await using var transaction = isRelational
+            ? await dbContext.Database.BeginTransactionAsync(ct)
+            : null;
 
-        if (storedToken is null || storedToken.User is null)
+        try
         {
-            throw new DomainException(
-                "INVALID_REFRESH_TOKEN",
-                "Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.",
-                401);
-        }
-
-        var nowUtc = VietnamTime.NowUtc;
-
-        if (storedToken.RevokedAt is not null)
-        {
-            var familyTokens = await dbContext.RefreshTokens
-                .Where(t => t.FamilyId == storedToken.FamilyId && t.RevokedAt == null)
-                .ToListAsync(ct);
-
-            foreach (var activeToken in familyTokens)
+            if (isRelational)
             {
-                activeToken.RevokedAt = nowUtc;
+                await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT 1 FROM refresh_tokens WHERE token_hash = {tokenHash} FOR UPDATE",
+                    ct);
             }
+
+            var storedToken = await dbContext.RefreshTokens
+                .Include(t => t.User)
+                .FirstOrDefaultAsync(t => t.TokenHash == tokenHash, ct);
+
+            if (storedToken is null || storedToken.User is null)
+            {
+                throw new DomainException(
+                    "INVALID_REFRESH_TOKEN",
+                    "Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.",
+                    401);
+            }
+
+            var nowUtc = VietnamTime.NowUtc;
+
+            if (storedToken.RevokedAt is not null)
+            {
+                var familyTokens = await dbContext.RefreshTokens
+                    .Where(t => t.FamilyId == storedToken.FamilyId && t.RevokedAt == null)
+                    .ToListAsync(ct);
+
+                foreach (var activeToken in familyTokens)
+                {
+                    activeToken.RevokedAt = nowUtc;
+                }
+
+                await dbContext.SaveChangesAsync(ct);
+
+                await eventLogService.LogAsync(
+                    actorId: storedToken.UserId,
+                    actorRole: storedToken.User.Role.ToString(),
+                    action: "AUTH_REFRESH_TOKEN_REUSE_DETECTED",
+                    entity: "RefreshToken",
+                    entityId: storedToken.FamilyId.ToString(),
+                    metadata: new
+                    {
+                        familyId = storedToken.FamilyId,
+                        revokedCount = familyTokens.Count
+                    },
+                    ipAddress: ipAddress,
+                    ct: ct);
+
+                if (transaction is not null)
+                {
+                    await transaction.CommitAsync(ct);
+                }
+
+                throw new DomainException(
+                    "REFRESH_TOKEN_REUSED",
+                    "Phát hiện phiên đăng nhập bất thường. Vui lòng đăng nhập lại để đảm bảo an toàn.",
+                    401);
+            }
+
+            if (storedToken.ExpiresAt <= nowUtc)
+            {
+                throw new DomainException(
+                    "REFRESH_TOKEN_EXPIRED",
+                    "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
+                    401);
+            }
+
+            var (isLockedOrInactive, lockedMessage) = await CheckUserLockedOrInactiveAsync(storedToken.User, ct);
+            if (isLockedOrInactive)
+            {
+                await userLockCache.SetUserLockedAsync(storedToken.UserId, true, ct);
+                throw new DomainException("ACCOUNT_LOCKED", lockedMessage, 403);
+            }
+
+            var (newTokenEntity, newRawRefreshToken) = CreateRefreshTokenEntity(
+                storedToken.UserId,
+                storedToken.FamilyId,
+                nowUtc);
+
+            storedToken.RevokedAt = nowUtc;
+            storedToken.ReplacedByTokenId = newTokenEntity.Id;
+            dbContext.RefreshTokens.Add(newTokenEntity);
 
             await dbContext.SaveChangesAsync(ct);
 
-            await eventLogService.LogAsync(
-                actorId: storedToken.UserId,
-                actorRole: storedToken.User.Role.ToString(),
-                action: "AUTH_REFRESH_TOKEN_REUSE_DETECTED",
-                entity: "RefreshToken",
-                entityId: storedToken.FamilyId.ToString(),
-                metadata: new
-                {
-                    familyId = storedToken.FamilyId,
-                    revokedCount = familyTokens.Count
-                },
-                ipAddress: ipAddress,
-                ct: ct);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(ct);
+            }
 
-            throw new DomainException(
-                "REFRESH_TOKEN_REUSED",
-                "Phát hiện phiên đăng nhập bất thường. Vui lòng đăng nhập lại để đảm bảo an toàn.",
-                401);
+            return BuildAuthResponse(storedToken.User, newRawRefreshToken, newTokenEntity.ExpiresAt);
         }
-
-        if (storedToken.ExpiresAt <= nowUtc)
+        catch
         {
-            throw new DomainException(
-                "REFRESH_TOKEN_EXPIRED",
-                "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.",
-                401);
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(ct);
+            }
+            throw;
         }
-
-        if (storedToken.User.IsLocked)
-        {
-            await userLockCache.SetUserLockedAsync(storedToken.UserId, true, ct);
-            throw new DomainException("ACCOUNT_LOCKED", BuildLockedMessage(storedToken.User.LockedReason), 403);
-        }
-
-        var (newTokenEntity, newRawRefreshToken) = CreateRefreshTokenEntity(
-            storedToken.UserId,
-            storedToken.FamilyId,
-            nowUtc);
-
-        storedToken.RevokedAt = nowUtc;
-        storedToken.ReplacedByTokenId = newTokenEntity.Id;
-        dbContext.RefreshTokens.Add(newTokenEntity);
-
-        await dbContext.SaveChangesAsync(ct);
-
-        return BuildAuthResponse(storedToken.User, newRawRefreshToken, newTokenEntity.ExpiresAt);
     }
 
     public async Task LogoutAsync(
@@ -373,43 +408,53 @@ public sealed class AuthService(
         }
 
         var user = await FindUserByIdentifierAsync(request.Identifier, ct);
-        if (user is not null)
+        if (user is not null && !string.IsNullOrWhiteSpace(user.Email) && IsValidEmailFormat(user.Email))
         {
+            var (isLockedOrInactive, _) = await CheckUserLockedOrInactiveAsync(user, ct);
             var nowUtc = VietnamTime.NowUtc;
-            var otp = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+            var recentOtpSent = !isLockedOrInactive && await dbContext.PasswordResetOtps
+                .AsNoTracking()
+                .AnyAsync(o =>
+                    o.UserId == user.Id &&
+                    o.UsedAt == null &&
+                    o.CreatedAt > nowUtc.AddSeconds(-60), ct);
 
-            var otpRecord = new PasswordResetOtp
+            if (!isLockedOrInactive && !recentOtpSent)
             {
-                Id = Guid.NewGuid(),
-                UserId = user.Id,
-                OtpHash = jwtTokenService.HashToken(otp),
-                ExpiresAt = nowUtc.AddMinutes(OtpExpiryMinutes),
-                AttemptCount = 0,
-                CreatedAt = nowUtc
-            };
+                var otp = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
 
-            dbContext.PasswordResetOtps.Add(otpRecord);
-            await dbContext.SaveChangesAsync(ct);
-
-            var recipient = user.Email ?? user.Phone ?? request.Identifier.Trim();
-            await emailSender.SendAsync(
-                to: recipient,
-                subject: "Smart Fitness - Mã OTP đặt lại mật khẩu",
-                body: $"Xin chào {user.FullName},\n\nMã OTP đặt lại mật khẩu của bạn là: {otp}\nMã có hiệu lực trong {OtpExpiryMinutes} phút. Vui lòng không chia sẻ mã này cho bất kỳ ai.",
-                ct: ct);
-
-            await eventLogService.LogAsync(
-                actorId: user.Id,
-                actorRole: user.Role.ToString(),
-                action: "AUTH_FORGOT_PASSWORD_REQUESTED",
-                entity: "User",
-                entityId: user.Id.ToString(),
-                metadata: new
+                var otpRecord = new PasswordResetOtp
                 {
-                    channel = user.Email is not null ? "email" : "phone"
-                },
-                ipAddress: ipAddress,
-                ct: ct);
+                    Id = Guid.NewGuid(),
+                    UserId = user.Id,
+                    OtpHash = jwtTokenService.HashToken(otp),
+                    ExpiresAt = nowUtc.AddMinutes(OtpExpiryMinutes),
+                    AttemptCount = 0,
+                    CreatedAt = nowUtc
+                };
+
+                dbContext.PasswordResetOtps.Add(otpRecord);
+                await dbContext.SaveChangesAsync(ct);
+
+                await emailSender.SendAsync(
+                    to: user.Email,
+                    subject: "Smart Fitness - Mã OTP đặt lại mật khẩu",
+                    body: $"Xin chào {user.FullName},\n\nMã OTP đặt lại mật khẩu của bạn là: {otp}\nMã có hiệu lực trong {OtpExpiryMinutes} phút. Vui lòng không chia sẻ mã này cho bất kỳ ai.",
+                    ct: ct);
+
+                await eventLogService.LogAsync(
+                    actorId: user.Id,
+                    actorRole: user.Role.ToString(),
+                    action: "AUTH_FORGOT_PASSWORD_REQUESTED",
+                    entity: "User",
+                    entityId: user.Id.ToString(),
+                    metadata: new
+                    {
+                        channel = "email"
+                    },
+                    ipAddress: ipAddress,
+                    ct: ct);
+            }
         }
 
         return new MessageResponse(ForgotPasswordResponseMessage);
@@ -452,6 +497,13 @@ public sealed class AuthService(
                 "OTP_INVALID_OR_EXPIRED",
                 "Mã OTP không hợp lệ hoặc đã hết hạn.",
                 400);
+        }
+
+        var (isLockedOrInactive, lockedMessage) = await CheckUserLockedOrInactiveAsync(user, ct);
+        if (isLockedOrInactive)
+        {
+            await userLockCache.SetUserLockedAsync(user.Id, true, ct);
+            throw new DomainException("ACCOUNT_LOCKED", lockedMessage, 403);
         }
 
         var nowUtc = VietnamTime.NowUtc;
@@ -642,6 +694,30 @@ public sealed class AuthService(
         var domain = email[(atIndex + 1)..];
         var dotIndex = domain.IndexOf('.');
         return dotIndex > 0 && dotIndex < domain.Length - 1;
+    }
+
+    private async Task<(bool IsLockedOrInactive, string Message)> CheckUserLockedOrInactiveAsync(
+        User user,
+        CancellationToken ct)
+    {
+        if (user.IsLocked)
+        {
+            return (true, BuildLockedMessage(user.LockedReason));
+        }
+
+        if (user.Role == UserRole.Staff &&
+            await dbContext.StaffProfiles.AsNoTracking().AnyAsync(s => s.UserId == user.Id && !s.IsActive, ct))
+        {
+            return (true, "Tài khoản nhân viên đã tạm ngưng hoạt động. Vui lòng liên hệ quản trị viên.");
+        }
+
+        if (user.Role == UserRole.PT &&
+            await dbContext.PtProfiles.AsNoTracking().AnyAsync(p => p.UserId == user.Id && !p.IsActive, ct))
+        {
+            return (true, "Tài khoản huấn luyện viên đã tạm ngưng hoạt động. Vui lòng liên hệ quản trị viên.");
+        }
+
+        return (false, string.Empty);
     }
 
     private static string BuildLockedMessage(string? reason)

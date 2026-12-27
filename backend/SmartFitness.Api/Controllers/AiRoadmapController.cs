@@ -61,6 +61,7 @@ public sealed class AiRoadmapController(IAiRoadmapService aiRoadmapService) : Co
     /// <summary>
     /// Xem lộ trình AI gần nhất của một hội viên (chỉ cho phép chính hội viên, PT hoặc Admin).
     /// </summary>
+    [RequireActiveMembership]
     [HttpGet("members/{memberId:guid}/ai/roadmap/latest")]
     public async Task<ActionResult<AiRoadmapDto>> GetMemberLatestRoadmap(
         Guid memberId,

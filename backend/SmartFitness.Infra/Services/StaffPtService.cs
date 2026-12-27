@@ -13,7 +13,8 @@ namespace SmartFitness.Infra.Services;
 
 public sealed class StaffPtService(
     SmartFitnessDbContext dbContext,
-    IEventLogService eventLogService) : IStaffPtService
+    IEventLogService eventLogService,
+    IUserLockCache? userLockCache = null) : IStaffPtService
 {
     private const int BcryptWorkFactor = 11;
     private const int MinPasswordLength = 8;
@@ -164,13 +165,33 @@ public sealed class StaffPtService(
             profile.HiredAt = request.HiredAt.Value;
         }
 
+        var wasActive = profile.IsActive;
         if (request.IsActive.HasValue)
         {
             profile.IsActive = request.IsActive.Value;
         }
 
+        var revokedRefreshTokenCount = 0;
+        if (request.IsActive == false && (wasActive || profile.User.IsLocked == false))
+        {
+            var activeTokens = await dbContext.RefreshTokens
+                .Where(t => t.UserId == userId && t.RevokedAt == null)
+                .ToListAsync(ct);
+            foreach (var token in activeTokens)
+            {
+                token.RevokedAt = nowUtc;
+            }
+            revokedRefreshTokenCount = activeTokens.Count;
+        }
+
         profile.UpdatedAt = nowUtc;
         await dbContext.SaveChangesAsync(ct);
+
+        if (userLockCache is not null && request.IsActive.HasValue)
+        {
+            var effectivelyLocked = profile.User.IsLocked || !profile.IsActive;
+            await userLockCache.SetUserLockedAsync(userId, effectivelyLocked, ct);
+        }
 
         await eventLogService.LogAsync(
             actorId: actorId,
@@ -182,7 +203,8 @@ public sealed class StaffPtService(
             {
                 employeeCode = profile.EmployeeCode,
                 hiredAt = profile.HiredAt.ToString("yyyy-MM-dd"),
-                isActive = profile.IsActive
+                isActive = profile.IsActive,
+                revokedRefreshTokenCount
             },
             ipAddress: ipAddress,
             ct: ct);
@@ -390,8 +412,27 @@ public sealed class StaffPtService(
             profile.IsActive = request.IsActive.Value;
         }
 
+        var revokedRefreshTokenCount = 0;
+        if (request.IsActive == false)
+        {
+            var activeTokens = await dbContext.RefreshTokens
+                .Where(t => t.UserId == userId && t.RevokedAt == null)
+                .ToListAsync(ct);
+            foreach (var token in activeTokens)
+            {
+                token.RevokedAt = nowUtc;
+            }
+            revokedRefreshTokenCount = activeTokens.Count;
+        }
+
         profile.UpdatedAt = nowUtc;
         await dbContext.SaveChangesAsync(ct);
+
+        if (userLockCache is not null && request.IsActive.HasValue)
+        {
+            var effectivelyLocked = profile.User.IsLocked || !profile.IsActive;
+            await userLockCache.SetUserLockedAsync(userId, effectivelyLocked, ct);
+        }
 
         await eventLogService.LogAsync(
             actorId: actorId,
@@ -405,7 +446,8 @@ public sealed class StaffPtService(
                 baseSalaryVnd = profile.BaseSalaryVnd,
                 sessionRateVnd = profile.SessionRateVnd,
                 commissionPercent = profile.CommissionPercent,
-                isActive = profile.IsActive
+                isActive = profile.IsActive,
+                revokedRefreshTokenCount
             },
             ipAddress: ipAddress,
             ct: ct);
@@ -639,8 +681,16 @@ public sealed class StaffPtService(
     private static string? NormalizeEmail(string? email) =>
         string.IsNullOrWhiteSpace(email) ? null : email.Trim().ToLowerInvariant();
 
-    private static string? NormalizePhone(string? phone) =>
-        string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
+    private static string? NormalizePhone(string? phone)
+    {
+        if (string.IsNullOrWhiteSpace(phone))
+        {
+            return null;
+        }
+
+        var stripped = new string(phone.Where(c => !char.IsWhiteSpace(c)).ToArray());
+        return string.IsNullOrWhiteSpace(stripped) ? null : stripped;
+    }
 
     private static bool IsValidEmailFormat(string email)
     {

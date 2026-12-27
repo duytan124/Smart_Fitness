@@ -288,7 +288,8 @@ public class DirectChatServiceTests
             db,
             eventLogs,
             freezeHooks,
-            reassignmentHooks);
+            reassignmentHooks,
+            chatRealtimeNotifier: notifier);
 
         return (chatService, actionService, notifier, storage);
     }

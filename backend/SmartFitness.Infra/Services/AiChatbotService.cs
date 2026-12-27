@@ -71,6 +71,15 @@ public sealed partial class AiChatbotService(
     [GeneratedRegex(@"^[A-Z0-9][A-Z0-9_\-]{1,63}$")]
     private static partial Regex DocCodeRegex();
 
+    [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", RegexOptions.CultureInvariant)]
+    private static partial Regex PiiEmailRegex();
+
+    [GeneratedRegex(@"(?<!\d)(?:\+84|84|0)(?:[\s.\-]?\d){8,10}(?!\d)", RegexOptions.CultureInvariant)]
+    private static partial Regex PiiPhoneRegex();
+
+    [GeneratedRegex(@"(?<!\d)\d{9,12}(?!\d)", RegexOptions.CultureInvariant)]
+    private static partial Regex PiiNationalIdRegex();
+
     private sealed record CachedChatAnswer(
         string Answer,
         IReadOnlyList<string> MatchedDocTitles,
@@ -394,6 +403,19 @@ public sealed partial class AiChatbotService(
         return WhitespaceRegex().Replace(builder.ToString(), " ").Trim();
     }
 
+    public static string RedactPii(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return text;
+        }
+
+        var redacted = PiiEmailRegex().Replace(text, "[EMAIL_REDACTED]");
+        redacted = PiiPhoneRegex().Replace(redacted, "[PHONE_REDACTED]");
+        redacted = PiiNationalIdRegex().Replace(redacted, "[ID_REDACTED]");
+        return redacted;
+    }
+
     private static string BuildCacheNormalizedKey(string normalizedQuestion)
     {
         var tokens = TokenRegex()
@@ -507,7 +529,7 @@ public sealed partial class AiChatbotService(
             }
 
             var proxyRequest = new AiChatProxyRequest(
-                Question: question,
+                Question: RedactPii(question),
                 AllowedDocs: wireDocs,
                 GeminiApiKey: acquiredKey?.DecryptedApiKey,
                 GeminiModel: geminiModel);

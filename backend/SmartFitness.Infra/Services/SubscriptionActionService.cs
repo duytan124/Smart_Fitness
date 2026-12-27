@@ -272,39 +272,42 @@ public sealed class SubscriptionActionService(
             subscription.UpdatedAt = nowUtc;
 
             var unlockedChatThreads = new List<DirectChatThread>();
-            var hasOtherFrozenHv = await dbContext.Subscriptions
-                .AsNoTracking()
-                .AnyAsync(s =>
-                    s.MemberId == subscription.MemberId &&
-                    s.Kind == SubscriptionKind.Hv &&
-                    s.Id != subscription.Id &&
-                    s.Status == SubscriptionRecordStatus.Frozen, ct);
-
-            if (!hasOtherFrozenHv && subscription.EndAt > nowUtc)
+            if (chatRealtimeNotifier is not null)
             {
-                var frozenThreads = await dbContext.DirectChatThreads
-                    .Include(t => t.Subscription)
-                    .Where(t =>
-                        t.MemberId == subscription.MemberId &&
-                        t.IsReadOnly &&
-                        t.ReadOnlyReason == DirectChatService.ReasonMembershipFrozen)
-                    .ToListAsync(ct);
+                var hasOtherFrozenHv = await dbContext.Subscriptions
+                    .AsNoTracking()
+                    .AnyAsync(s =>
+                        s.MemberId == subscription.MemberId &&
+                        s.Kind == SubscriptionKind.Hv &&
+                        s.Id != subscription.Id &&
+                        s.Status == SubscriptionRecordStatus.Frozen, ct);
 
-                foreach (var thread in frozenThreads)
+                if (!hasOtherFrozenHv && subscription.EndAt > nowUtc)
                 {
-                    var ptSub = thread.Subscription;
-                    var ptStillUsable = ptSub is not null &&
-                        ptSub.Status == SubscriptionRecordStatus.Active &&
-                        ptSub.EndAt > nowUtc &&
-                        ptSub.AssignedPtId == thread.PtId &&
-                        (!ptSub.TotalSessions.HasValue || ptSub.UsedSessions < ptSub.TotalSessions.Value);
+                    var frozenThreads = await dbContext.DirectChatThreads
+                        .Include(t => t.Subscription)
+                        .Where(t =>
+                            t.MemberId == subscription.MemberId &&
+                            t.IsReadOnly &&
+                            t.ReadOnlyReason == DirectChatService.ReasonMembershipFrozen)
+                        .ToListAsync(ct);
 
-                    if (ptStillUsable)
+                    foreach (var thread in frozenThreads)
                     {
-                        thread.IsReadOnly = false;
-                        thread.ReadOnlyReason = null;
-                        thread.UpdatedAt = nowUtc;
-                        unlockedChatThreads.Add(thread);
+                        var ptSub = thread.Subscription;
+                        var ptStillUsable = ptSub is not null &&
+                            ptSub.Status == SubscriptionRecordStatus.Active &&
+                            ptSub.EndAt > nowUtc &&
+                            ptSub.AssignedPtId == thread.PtId &&
+                            (!ptSub.TotalSessions.HasValue || ptSub.UsedSessions < ptSub.TotalSessions.Value);
+
+                        if (ptStillUsable)
+                        {
+                            thread.IsReadOnly = false;
+                            thread.ReadOnlyReason = null;
+                            thread.UpdatedAt = nowUtc;
+                            unlockedChatThreads.Add(thread);
+                        }
                     }
                 }
             }

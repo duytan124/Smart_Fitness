@@ -31,6 +31,7 @@ import { TOAST_KINDS, useAppStore } from '@/stores/app'
 import {
   mapDifficultyShortVi,
   syncPendingOfflineSetsNow,
+  useMemberWeeklyWorkout,
   type WeeklyDayExerciseItem,
   type WeeklyDaySchedule,
 } from '../useMemberWeeklyWorkout'
@@ -52,6 +53,7 @@ const emit = defineEmits<{
 }>()
 
 const appStore = useAppStore()
+const { activeInjuryCodes } = useMemberWeeklyWorkout()
 
 const sessionId = ref<string>('')
 const startingSession = ref(false)
@@ -279,7 +281,16 @@ async function openSafeSwap(): Promise<void> {
 
   if (!ex.exerciseId || !navigator.onLine) {
     const localSafe = props.catalog
-      .filter((c) => c.primaryMuscle === ex.primaryMuscle && c.id !== ex.exerciseId)
+      .filter(
+        (c) =>
+          c.isActive &&
+          c.primaryMuscle === ex.primaryMuscle &&
+          c.id !== ex.exerciseId &&
+          c.equipmentStatus !== 'Broken' &&
+          c.equipmentStatus !== 'Maintenance' &&
+          c.equipmentStatus !== 'Decommissioned' &&
+          !c.contraindications.some((x) => activeInjuryCodes.value.has(x.code.trim().toUpperCase())),
+      )
       .slice(0, 6)
     swapAlternatives.value = localSafe.map((c) => ({
       id: c.id,

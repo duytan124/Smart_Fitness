@@ -6,6 +6,7 @@ using SmartFitness.Core.Entities;
 using SmartFitness.Core.Enums;
 using SmartFitness.Core.Interfaces;
 using SmartFitness.Core.Rules;
+using SmartFitness.Infra.External;
 using SmartFitness.Infra.Persistence;
 
 namespace SmartFitness.Infra.Services;
@@ -294,11 +295,16 @@ public sealed class DirectChatService(
             .ToListAsync(ct);
 
         var hasMore = rows.Count > clampedLimit;
-        var items = rows
+        var selectedRows = rows
             .Take(clampedLimit)
             .Reverse()
-            .Select(m => MapMessageDto(m, thread))
             .ToList();
+
+        var items = new List<DirectChatMessageDto>(selectedRows.Count);
+        foreach (var row in selectedRows)
+        {
+            items.Add(await MapMessageDtoAsync(row, thread, ct));
+        }
 
         var nextBeforeId = hasMore ? items.FirstOrDefault()?.Id : null;
         var previewMap = await LoadLastMessagePreviewsAsync([thread.Id], ct);
@@ -358,7 +364,7 @@ public sealed class DirectChatService(
         thread.UpdatedAt = nowUtc;
         await dbContext.SaveChangesAsync(ct);
 
-        var dto = MapMessageDto(message, thread, senderId, role);
+        var dto = await MapMessageDtoAsync(message, thread, senderId, role, ct);
 
         await realtimeNotifier.NotifyMessageAsync(thread.Id, dto, ct);
 
@@ -461,15 +467,13 @@ public sealed class DirectChatService(
         buffer.Position = 0;
         var storedKey = await fileStorage.UploadAsync(objectKey, buffer, validated.ContentType, ct);
 
-        var resolvedUrl = await fileStorage.GetUrlAsync(storedKey, TimeSpan.FromDays(7), ct);
-        var finalImageUrl = !string.IsNullOrWhiteSpace(resolvedUrl) && resolvedUrl.Length <= MaxImageUrlLength
-            ? resolvedUrl
-            : storedKey.Length <= MaxImageUrlLength
-                ? storedKey
-                : throw new DomainException(
-                    "INVALID_IMAGE_URL",
-                    "Đường dẫn lưu trữ hình ảnh vượt quá giới hạn cho phép.",
-                    500);
+        if (string.IsNullOrWhiteSpace(storedKey) || storedKey.Length > MaxImageUrlLength)
+        {
+            throw new DomainException(
+                "INVALID_IMAGE_URL",
+                "Đường dẫn lưu trữ hình ảnh vượt quá giới hạn cho phép.",
+                500);
+        }
 
         var nowUtc = UtcNow;
         var message = new DirectChatMessage
@@ -477,7 +481,8 @@ public sealed class DirectChatService(
             ThreadId = thread.Id,
             SenderId = senderId,
             Text = trimmedCaption,
-            ImageUrl = finalImageUrl,
+            // Lưu objectKey sạch để mỗi lần đọc tin nhắn đều tái ký URL tạm thời mới.
+            ImageUrl = storedKey,
             CreatedAt = nowUtc
         };
 
@@ -486,7 +491,7 @@ public sealed class DirectChatService(
         thread.UpdatedAt = nowUtc;
         await dbContext.SaveChangesAsync(ct);
 
-        var dto = MapMessageDto(message, thread, senderId, role);
+        var dto = await MapMessageDtoAsync(message, thread, senderId, role, ct);
 
         await realtimeNotifier.NotifyMessageAsync(thread.Id, dto, ct);
 
@@ -669,11 +674,7 @@ public sealed class DirectChatService(
                 400);
         }
 
-        var isSafeRelative = trimmed.StartsWith('/') && !trimmed.StartsWith("//");
-        var isSafeAbsolute = Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
-            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
-
-        if (!isSafeRelative && !isSafeAbsolute)
+        if (!StorageUrlResolver.IsSafeChatImageInput(trimmed))
         {
             throw new DomainException(
                 "INVALID_IMAGE_URL",
@@ -681,7 +682,7 @@ public sealed class DirectChatService(
                 400);
         }
 
-        return trimmed;
+        return StorageUrlResolver.TryExtractManagedObjectKey(trimmed) ?? trimmed;
     }
 
     private async Task<Dictionary<Guid, string>> LoadLastMessagePreviewsAsync(
@@ -739,7 +740,10 @@ public sealed class DirectChatService(
         CreatedAt: thread.CreatedAt,
         UpdatedAt: thread.UpdatedAt);
 
-    private static DirectChatMessageDto MapMessageDto(DirectChatMessage message, DirectChatThread thread)
+    private async Task<DirectChatMessageDto> MapMessageDtoAsync(
+        DirectChatMessage message,
+        DirectChatThread thread,
+        CancellationToken ct)
     {
         var senderName = message.Sender?.FullName
             ?? (message.SenderId == thread.MemberId
@@ -751,6 +755,12 @@ public sealed class DirectChatService(
         var senderRole = message.Sender?.Role.ToString()
             ?? (message.SenderId == thread.PtId ? nameof(UserRole.PT) : nameof(UserRole.Member));
 
+        var resolvedImageUrl = await StorageUrlResolver.ResolveMediaUrlAsync(
+            fileStorage,
+            message.ImageUrl,
+            TimeSpan.FromHours(12),
+            ct);
+
         return new DirectChatMessageDto(
             Id: message.Id,
             ThreadId: message.ThreadId,
@@ -758,19 +768,26 @@ public sealed class DirectChatService(
             SenderName: senderName,
             SenderRole: senderRole,
             Text: message.Text,
-            ImageUrl: message.ImageUrl,
+            ImageUrl: resolvedImageUrl,
             CreatedAt: message.CreatedAt);
     }
 
-    private static DirectChatMessageDto MapMessageDto(
+    private async Task<DirectChatMessageDto> MapMessageDtoAsync(
         DirectChatMessage message,
         DirectChatThread thread,
         Guid senderId,
-        UserRole senderRole)
+        UserRole senderRole,
+        CancellationToken ct)
     {
         var senderName = senderId == thread.MemberId
             ? thread.Member?.FullName ?? "Hội viên"
             : thread.Pt?.FullName ?? "Huấn luyện viên";
+
+        var resolvedImageUrl = await StorageUrlResolver.ResolveMediaUrlAsync(
+            fileStorage,
+            message.ImageUrl,
+            TimeSpan.FromHours(12),
+            ct);
 
         return new DirectChatMessageDto(
             Id: message.Id,
@@ -779,7 +796,7 @@ public sealed class DirectChatService(
             SenderName: senderName,
             SenderRole: senderRole.ToString(),
             Text: message.Text,
-            ImageUrl: message.ImageUrl,
+            ImageUrl: resolvedImageUrl,
             CreatedAt: message.CreatedAt);
     }
 }

@@ -34,6 +34,7 @@ const isLoadingQr = ref(false)
 const qrErrorMessage = ref('')
 const blockedCode = ref<'MEMBERSHIP_INACTIVE' | 'ACCOUNT_LOCKED' | null>(null)
 const remainingSeconds = ref(0)
+const qrLocalDeadlineMs = ref(0)
 const copiedShortCode = ref(false)
 
 const historyItems = ref<CheckinLogDto[]>([])
@@ -93,6 +94,7 @@ async function loadQrToken(): Promise<void> {
 
     qrData.value = response
     qrImageDataUrl.value = dataUrl
+    qrLocalDeadlineMs.value = Date.now() + Math.max(1, response.ttlSeconds) * 1000
     blockedCode.value = null
     updateRemainingSeconds()
   } catch (error: unknown) {
@@ -154,18 +156,12 @@ async function loadHistory(): Promise<void> {
 }
 
 function updateRemainingSeconds(): void {
-  if (!qrData.value) {
+  if (!qrData.value || qrLocalDeadlineMs.value <= 0) {
     remainingSeconds.value = 0
     return
   }
 
-  const expiresAtMs = Date.parse(qrData.value.expiresAt)
-  if (Number.isNaN(expiresAtMs)) {
-    remainingSeconds.value = 0
-    return
-  }
-
-  const diffSeconds = Math.max(0, Math.ceil((expiresAtMs - Date.now()) / 1000))
+  const diffSeconds = Math.max(0, Math.ceil((qrLocalDeadlineMs.value - Date.now()) / 1000))
   remainingSeconds.value = diffSeconds
 
   if (

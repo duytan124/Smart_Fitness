@@ -14,7 +14,7 @@ import {
   Wallet,
   X,
 } from 'lucide-vue-next'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiBadge from '@/components/ui/UiBadge.vue'
 import UiButton from '@/components/ui/UiButton.vue'
@@ -48,6 +48,7 @@ import {
   type PtViolationDto,
   type PtViolationListResponse,
 } from '@/services/payrollApi'
+import { listPtsApi, type PtSummaryDto } from '@/services/profileApi'
 
 type AdminPayrollTab = 'payroll' | 'disputes' | 'violations'
 
@@ -65,6 +66,7 @@ const errorMessage = ref('')
 const successMessage = ref('')
 
 const payrollPeriods = ref<PayrollPeriodDto[]>([])
+const ptDirectory = ref<PtSummaryDto[]>([])
 const expandedPeriodIds = ref<string[]>([])
 const disputedBookings = ref<PtBookingDto[]>([])
 const violationsData = ref<PtViolationListResponse>({
@@ -116,8 +118,13 @@ const lockedCount = computed(() =>
 
 const availablePtOptions = computed(() => {
   const seen = new Map<string, string>()
+  for (const pt of ptDirectory.value) {
+    seen.set(pt.userId, pt.fullName || pt.email || pt.userId)
+  }
   for (const period of payrollPeriods.value) {
-    seen.set(period.ptId, period.ptName || period.ptEmail || period.ptId)
+    if (!seen.has(period.ptId)) {
+      seen.set(period.ptId, period.ptName || period.ptEmail || period.ptId)
+    }
   }
   for (const summary of violationsData.value.summaries) {
     if (!seen.has(summary.ptId)) {
@@ -125,6 +132,12 @@ const availablePtOptions = computed(() => {
     }
   }
   return Array.from(seen.entries()).map(([id, name]) => ({ id, name }))
+})
+
+watch(resolveOutcome, (next) => {
+  if (next === 'CompleteSession') {
+    resolveRecordViolation.value = false
+  }
 })
 
 function extractError(error: unknown, fallback: string): string {
@@ -395,7 +408,16 @@ async function switchTab(tab: AdminPayrollTab): Promise<void> {
 }
 
 onMounted(async () => {
-  await Promise.all([loadPayroll(), loadDisputes(), loadViolations()])
+  await Promise.all([
+    loadPayroll(),
+    loadDisputes(),
+    loadViolations(),
+    listPtsApi({ isActive: true, page: 1, pageSize: 100 })
+      .then((res) => {
+        ptDirectory.value = res.items
+      })
+      .catch(() => null),
+  ])
 })
 </script>
 
@@ -1088,11 +1110,15 @@ onMounted(async () => {
             </label>
           </div>
 
-          <label class="flex cursor-pointer items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3">
+          <label
+            class="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3"
+            :class="resolveOutcome === 'CompleteSession' ? 'cursor-not-allowed opacity-55' : 'cursor-pointer'"
+          >
             <input
               v-model="resolveRecordViolation"
               type="checkbox"
-              class="h-4 w-4 rounded text-amber-600"
+              :disabled="resolveOutcome === 'CompleteSession'"
+              class="h-4 w-4 rounded text-amber-600 disabled:opacity-50"
             />
             <span class="text-sm font-medium text-amber-900">
               Ghi nhận vi phạm PT vắng mặt (+2,0 điểm vào sổ vi phạm)

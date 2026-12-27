@@ -9,12 +9,15 @@ import {
   Download,
   Eye,
   FileSpreadsheet,
+  KeyRound,
   Loader2,
   Play,
+  Plus,
   ReceiptText,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   TrendingUp,
   Wallet,
   X,
@@ -27,6 +30,12 @@ import UiButton from '@/components/ui/UiButton.vue'
 import UiCard from '@/components/ui/UiCard.vue'
 import UiInput from '@/components/ui/UiInput.vue'
 import { formatDateTimeVi, formatDateVi, formatVnd } from '@/platform/format'
+import {
+  addAiKeyApi,
+  deleteAiKeyApi,
+  listAiKeysApi,
+  type AiApiKeyDto,
+} from '@/services/aiKeyPoolApi'
 import { ApiError } from '@/services/api'
 import {
   REPORT_EXPORT_FORMATS,
@@ -82,6 +91,16 @@ const customRetentionMessage = ref('')
 const modalApproving = ref(false)
 const modalFeedback = ref('')
 const modalRateLimited = ref(false)
+
+// AI Key Pool (Gemini) management
+const aiKeys = ref<AiApiKeyDto[]>([])
+const loadingAiKeys = ref(false)
+const addingAiKey = ref(false)
+const deletingAiKeyId = ref<string | null>(null)
+const aiKeyLabel = ref('')
+const aiKeySecret = ref('')
+const aiKeyError = ref('')
+const aiKeySuccess = ref('')
 
 const maxPeakCheckinCount = computed(() => {
   const counts = kpi.value?.peakHours.map((h) => h.checkinCount) ?? []
@@ -159,9 +178,73 @@ async function loadMlGate(): Promise<void> {
   }
 }
 
+async function loadAiKeys(): Promise<void> {
+  loadingAiKeys.value = true
+  aiKeyError.value = ''
+  try {
+    aiKeys.value = await listAiKeysApi()
+  } catch (err) {
+    aiKeyError.value = getFriendlyError(err, 'Không thể tải danh sách khóa AI Key Pool.')
+  } finally {
+    loadingAiKeys.value = false
+  }
+}
+
+async function handleAddAiKey(): Promise<void> {
+  aiKeyError.value = ''
+  aiKeySuccess.value = ''
+  const label = aiKeyLabel.value.trim()
+  const secret = aiKeySecret.value.trim()
+  if (!label) {
+    aiKeyError.value = 'Vui lòng nhập tên gợi nhớ cho khóa API.'
+    return
+  }
+  if (secret.length < 10) {
+    aiKeyError.value = 'Khóa Gemini API không hợp lệ (quá ngắn).'
+    return
+  }
+  addingAiKey.value = true
+  try {
+    const created = await addAiKeyApi({
+      provider: 'gemini',
+      label,
+      apiKey: secret,
+    })
+    aiKeys.value = [created, ...aiKeys.value]
+    aiKeyLabel.value = ''
+    aiKeySecret.value = ''
+    aiKeySuccess.value = `Đã mã hóa AES-256-GCM và thêm khóa "${created.label}" (${created.keyHint}).`
+  } catch (err) {
+    aiKeyError.value = getFriendlyError(err, 'Không thể thêm khóa API vào Key Pool.')
+  } finally {
+    addingAiKey.value = false
+  }
+}
+
+async function handleDeleteAiKey(item: AiApiKeyDto): Promise<void> {
+  aiKeyError.value = ''
+  aiKeySuccess.value = ''
+  deletingAiKeyId.value = item.id
+  try {
+    await deleteAiKeyApi(item.id)
+    aiKeys.value = aiKeys.value.filter((k) => k.id !== item.id)
+    aiKeySuccess.value = `Đã xóa khóa "${item.label}" (${item.keyHint}) khỏi Pool.`
+  } catch (err) {
+    aiKeyError.value = getFriendlyError(err, 'Không thể xóa khóa API.')
+  } finally {
+    deletingAiKeyId.value = null
+  }
+}
+
+function getAiKeyStatusVariant(status: string): 'success' | 'warning' | 'destructive' {
+  if (status === 'Active') return 'success'
+  if (status === 'CoolingDown') return 'warning'
+  return 'destructive'
+}
+
 async function refreshAll(): Promise<void> {
   clearBanners()
-  await Promise.all([loadKpi(), loadChurnRisks(), loadMlGate()])
+  await Promise.all([loadKpi(), loadChurnRisks(), loadMlGate(), loadAiKeys()])
 }
 
 async function handleExport(format: ReportExportFormat): Promise<void> {
@@ -563,6 +646,128 @@ onMounted(() => {
         </div>
       </UiCard>
     </section>
+
+    <!-- Quản lý AI Key Pool (Gemini AES-256-GCM) -->
+    <UiCard>
+      <template #header>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <KeyRound class="h-5 w-5 text-emerald-700" aria-hidden="true" />
+            <div>
+              <h2 class="text-base font-semibold text-slate-900">
+                Quản lý AI Key Pool (Gemini Failover)
+              </h2>
+              <p class="text-xs text-slate-500">
+                Khóa API được mã hóa AES-256-GCM trên CSDL và tự động luân chuyển khi gặp 429/503.
+              </p>
+            </div>
+          </div>
+          <UiButton variant="outline" size="sm" :disabled="loadingAiKeys" @click="loadAiKeys">
+            <Loader2 v-if="loadingAiKeys" class="h-4 w-4 animate-spin" aria-hidden="true" />
+            <RefreshCw v-else class="h-4 w-4" aria-hidden="true" />
+            <span>Làm mới</span>
+          </UiButton>
+        </div>
+      </template>
+
+      <div class="space-y-4">
+        <UiAlert v-if="aiKeyError" variant="destructive">
+          {{ aiKeyError }}
+        </UiAlert>
+        <UiAlert v-if="aiKeySuccess" variant="success">
+          {{ aiKeySuccess }}
+        </UiAlert>
+
+        <form class="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end" @submit.prevent="handleAddAiKey">
+          <div class="sm:col-span-4">
+            <label for="ai-key-label" class="mb-1 block text-xs font-medium text-slate-700">
+              Tên gợi nhớ
+            </label>
+            <UiInput
+              id="ai-key-label"
+              v-model="aiKeyLabel"
+              placeholder="VD: Gemini Key Chính #1"
+              maxlength="100"
+            />
+          </div>
+          <div class="sm:col-span-5">
+            <label for="ai-key-secret" class="mb-1 block text-xs font-medium text-slate-700">
+              Gemini API Key (bắt đầu bằng AIza...)
+            </label>
+            <UiInput
+              id="ai-key-secret"
+              v-model="aiKeySecret"
+              type="password"
+              autocomplete="off"
+              placeholder="Nhập khóa API Gemini mới..."
+            />
+          </div>
+          <div class="sm:col-span-3">
+            <UiButton type="submit" class="w-full" :disabled="addingAiKey">
+              <Loader2 v-if="addingAiKey" class="h-4 w-4 animate-spin" aria-hidden="true" />
+              <Plus v-else class="h-4 w-4" aria-hidden="true" />
+              <span>Thêm khóa API</span>
+            </UiButton>
+          </div>
+        </form>
+
+        <div v-if="loadingAiKeys" class="flex items-center gap-2 py-4 text-sm text-slate-500">
+          <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+          <span>Đang tải danh sách khóa AI...</span>
+        </div>
+
+        <div v-else-if="aiKeys.length === 0" class="rounded-xl border border-dashed border-slate-200 py-6 text-center text-sm text-slate-500">
+          Chưa có khóa Gemini nào trong Pool. Thêm ít nhất 1 khóa để bật gợi ý lộ trình &amp; hỏi đáp AI.
+        </div>
+
+        <div v-else class="overflow-x-auto">
+          <table class="w-full min-w-[680px] text-left text-sm">
+            <thead>
+              <tr class="border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-600">
+                <th class="px-3 py-2 font-semibold">Tên khóa</th>
+                <th class="px-3 py-2 font-semibold">Mã ẩn</th>
+                <th class="px-3 py-2 font-semibold">Trạng thái</th>
+                <th class="px-3 py-2 text-center font-semibold">Lỗi 429/503</th>
+                <th class="px-3 py-2 font-semibold">Dùng gần nhất</th>
+                <th class="px-3 py-2 text-right font-semibold">Xóa</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              <tr v-for="item in aiKeys" :key="item.id" class="hover:bg-slate-50/70">
+                <td class="px-3 py-2.5 font-medium text-slate-900">
+                  {{ item.label }}
+                  <span class="ml-1 text-xs uppercase text-slate-400">{{ item.provider }}</span>
+                </td>
+                <td class="px-3 py-2.5 font-mono text-xs text-slate-700">{{ item.keyHint }}</td>
+                <td class="px-3 py-2.5">
+                  <UiBadge :variant="getAiKeyStatusVariant(item.status)">
+                    {{ item.statusLabel }}
+                  </UiBadge>
+                </td>
+                <td class="px-3 py-2.5 text-center tabular-nums text-slate-700">
+                  {{ item.failureCount }}
+                </td>
+                <td class="px-3 py-2.5 text-xs text-slate-500">
+                  {{ item.lastUsedAt ? formatDateTimeVi(item.lastUsedAt) : 'Chưa dùng' }}
+                </td>
+                <td class="px-3 py-2.5 text-right">
+                  <UiButton
+                    variant="ghost"
+                    size="sm"
+                    class="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                    :disabled="deletingAiKeyId === item.id"
+                    @click="handleDeleteAiKey(item)"
+                  >
+                    <Loader2 v-if="deletingAiKeyId === item.id" class="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <Trash2 v-else class="h-4 w-4" aria-hidden="true" />
+                  </UiButton>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </UiCard>
 
     <!-- Danh sách nguy cơ bỏ tập (Rule-based) -->
     <UiCard>

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using SmartFitness.Api.Middlewares;
 using SmartFitness.Core.Common;
 using SmartFitness.Core.DTOs.Notifications;
 using SmartFitness.Core.DTOs.Pwa;
@@ -27,6 +28,7 @@ public sealed class MemberPwaController(IMemberPwaService memberPwaService) : Co
         return Ok(result);
     }
 
+    [RequireActiveMembership]
     [HttpPost("member/pwa/water/add")]
     public async Task<ActionResult<DailyWaterSummaryDto>> AddWater(
         [FromBody] AddWaterIntakeRequest request,
@@ -37,6 +39,7 @@ public sealed class MemberPwaController(IMemberPwaService memberPwaService) : Co
         return Ok(result);
     }
 
+    [RequireActiveMembership]
     [HttpPost("member/pwa/water/undo")]
     public async Task<ActionResult<DailyWaterSummaryDto>> UndoWater(
         [FromBody] UndoWaterIntakeRequest? request = null,
@@ -66,6 +69,7 @@ public sealed class MemberPwaController(IMemberPwaService memberPwaService) : Co
         return Ok(result);
     }
 
+    [RequireActiveMembership]
     [HttpPost("member/pwa/water-reminder/test")]
     public async Task<ActionResult<NotificationDto>> DispatchWaterReminderNow(
         CancellationToken ct = default)
@@ -75,6 +79,7 @@ public sealed class MemberPwaController(IMemberPwaService memberPwaService) : Co
         return Ok(result);
     }
 
+    [RequireActiveMembership]
     [HttpPost("member/pwa/meal-photo")]
     [RequestSizeLimit(6 * 1024 * 1024)]
     public async Task<ActionResult<MealPhotoUploadResultDto>> UploadMealPhoto(
@@ -114,6 +119,7 @@ public sealed class MemberPwaController(IMemberPwaService memberPwaService) : Co
         return Ok(result);
     }
 
+    [RequireActiveMembership]
     [HttpGet("integrations/strava/authorize-url")]
     public ActionResult<StravaAuthorizeUrlDto> GetStravaAuthorizeUrl(
         [FromQuery] string redirectUri)
@@ -123,6 +129,7 @@ public sealed class MemberPwaController(IMemberPwaService memberPwaService) : Co
         return Ok(result);
     }
 
+    [RequireActiveMembership]
     [HttpPost("integrations/strava/exchange")]
     public async Task<ActionResult<StravaStatusDto>> ExchangeStravaCode(
         [FromBody] StravaExchangeRequest request,

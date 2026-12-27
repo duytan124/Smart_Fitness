@@ -12,6 +12,16 @@ GEMINI_TIMEOUT_SECONDS = 15.0
 TOP_K_DOCS = 3
 
 _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_PII_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+_PII_PHONE_RE = re.compile(r"(?<!\d)(?:\+84|84|0)(?:[\s.\-]?\d){8,10}(?!\d)")
+_PII_ID_RE = re.compile(r"(?<!\d)\d{9,12}(?!\d)")
+
+
+def redact_pii(text: str) -> str:
+    redacted = _PII_EMAIL_RE.sub("[EMAIL_REDACTED]", text)
+    redacted = _PII_PHONE_RE.sub("[PHONE_REDACTED]", redacted)
+    redacted = _PII_ID_RE.sub("[ID_REDACTED]", redacted)
+    return redacted
 
 _MEDICAL_REFUSAL_RE = re.compile(
     r"\b(?:"
@@ -210,6 +220,7 @@ def build_rag_prompt(question: str, top_docs: list[RagDoc]) -> str:
             f"[Tài liệu {idx}] {doc.title}\nNội dung: {doc.content_chunk.strip()}"
         )
     context_text = "\n\n".join(context_blocks)
+    safe_question = redact_pii(question.strip())
     return (
         "Bạn là trợ lý hỏi đáp AI của phòng tập Smart Fitness.\n"
         "QUY TẮC BẮT BUỘC:\n"
@@ -218,7 +229,7 @@ def build_rag_prompt(question: str, top_docs: list[RagDoc]) -> str:
         "3. Không chẩn đoán bệnh, không kê đơn thuốc hay tư vấn liều lượng thuốc.\n"
         "4. Trả lời bằng tiếng Việt tự nhiên, ngắn gọn, rõ ràng (không kèm markdown thừa).\n\n"
         f"TÀI LIỆU ĐƯỢC PHÉP SỬ DỤNG:\n{context_text}\n\n"
-        f"CÂU HỎI: {question.strip()}"
+        f"CÂU HỎI: {safe_question}"
     )
 
 
@@ -283,7 +294,8 @@ def answer_chat_rag(req: ChatRagRequest) -> dict[str, Any]:
     import httpx
 
     prompt = build_rag_prompt(question, top_docs)
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    headers = {"x-goog-api-key": api_key}
     body = {
         "contents": [
             {
@@ -299,7 +311,7 @@ def answer_chat_rag(req: ChatRagRequest) -> dict[str, Any]:
 
     try:
         with httpx.Client(timeout=GEMINI_TIMEOUT_SECONDS) as client:
-            response = client.post(url, json=body)
+            response = client.post(url, json=body, headers=headers)
     except Exception:
         return {
             "answer": synthesize_fallback_answer(top_docs),

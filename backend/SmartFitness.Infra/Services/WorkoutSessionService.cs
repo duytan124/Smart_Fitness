@@ -598,6 +598,11 @@ public sealed class WorkoutSessionService(
                 403);
         }
 
+        if (role == UserRole.PT)
+        {
+            await MemberAccessGuard.EnsurePtCanAccessMemberAsync(dbContext, requesterId, memberId, ct);
+        }
+
         var member = await dbContext.Users
             .AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == memberId && u.Role == UserRole.Member, ct);

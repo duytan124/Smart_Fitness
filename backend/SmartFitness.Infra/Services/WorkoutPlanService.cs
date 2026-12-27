@@ -225,7 +225,10 @@ public sealed class WorkoutPlanService(
 
             var bookedIds = await dbContext.PtBookings
                 .AsNoTracking()
-                .Where(b => b.PtId == actorId)
+                .Where(b =>
+                    b.PtId == actorId &&
+                    b.Status != PtBookingStatus.Cancelled &&
+                    b.Status != PtBookingStatus.ExpiredApproval)
                 .Select(b => b.MemberId)
                 .ToListAsync(ct);
 
@@ -254,16 +257,20 @@ public sealed class WorkoutPlanService(
         }
 
         var memberIds = members.Select(m => m.Id).ToList();
-        var alertMap = await dbContext.MemberProfiles
-            .AsNoTracking()
-            .Where(mp => memberIds.Contains(mp.UserId))
-            .ToDictionaryAsync(mp => mp.UserId, mp => mp.HasActiveInjuryAlert, ct);
+        var injuryMap = await LoadInjuryInfoAsync(memberIds, ct);
 
         return members
-            .Select(m => new WorkoutMemberOptionDto(
-                m.Id,
-                m.FullName,
-                alertMap.TryGetValue(m.Id, out var hasAlert) && hasAlert))
+            .Select(m =>
+            {
+                var (hasAlert, labels) = injuryMap.TryGetValue(m.Id, out var info)
+                    ? info
+                    : (false, []);
+                return new WorkoutMemberOptionDto(
+                    m.Id,
+                    m.FullName,
+                    hasAlert,
+                    labels);
+            })
             .ToList();
     }
 
