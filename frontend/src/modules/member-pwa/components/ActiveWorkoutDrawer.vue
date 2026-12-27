@@ -99,6 +99,15 @@ const currentLoggedSets = computed(() => {
   return loggedSetsByItem.value[key] ?? []
 })
 
+watch(currentExercise, (ex) => {
+  if (!ex) return
+  const parsedReps = Number.parseInt(ex.reps, 10)
+  repsInput.value = Number.isFinite(parsedReps) && parsedReps > 0 ? String(parsedReps) : '10'
+  if (typeof ex.weightKg === 'number' && ex.weightKg > 0) {
+    weightInput.value = String(ex.weightKg)
+  }
+})
+
 const totalCompletedSets = computed(() =>
   Object.values(loggedSetsByItem.value).reduce((sum, arr) => sum + arr.length, 0),
 )
@@ -200,6 +209,9 @@ async function bootstrapSession(): Promise<void> {
   if (firstEx) {
     const parsedReps = Number.parseInt(firstEx.reps, 10)
     repsInput.value = Number.isFinite(parsedReps) && parsedReps > 0 ? String(parsedReps) : '10'
+    if (typeof firstEx.weightKg === 'number' && firstEx.weightKg > 0) {
+      weightInput.value = String(firstEx.weightKg)
+    }
   }
 
   try {
