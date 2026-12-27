@@ -70,8 +70,8 @@ def _install_fake_httpx_client(monkeypatch, handler):
         def __exit__(self, exc_type, exc, tb):
             return False
 
-        def post(self, url, json=None):
-            return handler(url, json, self.timeout)
+        def post(self, url, json=None, headers=None):
+            return handler(url, json, headers, self.timeout)
 
     monkeypatch.setattr(httpx, "Client", _FakeClient)
 
@@ -107,10 +107,11 @@ def test_roadmap_valid_gemini_json_returns_200(monkeypatch):
         ],
     }
 
-    def fake_post(url, body, timeout):
+    def fake_post(url, body, headers, timeout):
         captured["url"] = url
         captured["timeout"] = timeout
         captured["body"] = body
+        captured["headers"] = headers
         return _FakeResponse(
             200,
             {"candidates": [{"content": {"parts": [{"text": json.dumps(gemini_json)}]}}]},
@@ -122,6 +123,8 @@ def test_roadmap_valid_gemini_json_returns_200(monkeypatch):
     assert response.status_code == 200
     assert captured["timeout"] == 15.0
     assert "gemini-2.5-flash:generateContent" in captured["url"]
+    assert "?key=" not in captured["url"]
+    assert captured["headers"] == {"x-goog-api-key": "fake-gemini-key-1234"}
     data = response.json()
     assert data["summary"] == "Lộ trình 3 buổi/tuần tham khảo."
     assert len(data["workout_days"]) == 1
@@ -131,7 +134,7 @@ def test_roadmap_valid_gemini_json_returns_200(monkeypatch):
 
 def test_roadmap_propagates_429(monkeypatch):
     monkeypatch.delenv("INTERNAL_API_KEY", raising=False)
-    _install_fake_httpx_client(monkeypatch, lambda url, body, timeout: _FakeResponse(429, {"error": "quota"}))
+    _install_fake_httpx_client(monkeypatch, lambda url, body, headers, timeout: _FakeResponse(429, {"error": "quota"}))
 
     response = client.post("/ai/roadmap", json=_sample_payload())
     assert response.status_code == 429
@@ -139,7 +142,7 @@ def test_roadmap_propagates_429(monkeypatch):
 
 def test_roadmap_propagates_503(monkeypatch):
     monkeypatch.delenv("INTERNAL_API_KEY", raising=False)
-    _install_fake_httpx_client(monkeypatch, lambda url, body, timeout: _FakeResponse(503, {"error": "overloaded"}))
+    _install_fake_httpx_client(monkeypatch, lambda url, body, headers, timeout: _FakeResponse(503, {"error": "overloaded"}))
 
     response = client.post("/ai/roadmap", json=_sample_payload())
     assert response.status_code == 503
@@ -165,7 +168,7 @@ def test_roadmap_invalid_gemini_json_returns_502(monkeypatch):
     monkeypatch.delenv("INTERNAL_API_KEY", raising=False)
     _install_fake_httpx_client(
         monkeypatch,
-        lambda url, body, timeout: _FakeResponse(
+        lambda url, body, headers, timeout: _FakeResponse(
             200,
             {"candidates": [{"content": {"parts": [{"text": "not-json"}]}}]},
         ),
