@@ -14,7 +14,20 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Bypass title check for develop -> main promotion PR
+        if: >-
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.head_ref == 'develop' &&
+          github.base_ref == 'main'
+        run: |
+          echo "Bỏ qua kiểm tra tiêu đề Conventional Commit cho PR gộp nhánh develop -> main (cùng kho lưu trữ)."
+          echo "Hãy dùng 'Create a merge commit' khi gộp develop -> main để giữ nguyên lịch sử commit."
+
       - name: Check PR title
+        if: >-
+          !(github.event.pull_request.head.repo.full_name == github.repository &&
+            github.head_ref == 'develop' &&
+            github.base_ref == 'main')
         uses: amannn/action-semantic-pull-request@v5
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
