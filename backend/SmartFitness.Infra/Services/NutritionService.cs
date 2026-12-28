@@ -225,7 +225,7 @@ public sealed class NutritionService(
         {
             throw new DomainException(
                 "INVALID_MEAL_TYPE",
-                "Loại bữa ăn không hợp lệ (Breakfast, Lunch, Dinner hoặc Snack).",
+                "Loại bữa ăn không hợp lệ (Breakfast, MorningSnack, Lunch, Snack, Dinner hoặc EveningSnack).",
                 400);
         }
 
@@ -267,7 +267,7 @@ public sealed class NutritionService(
                 404);
         }
 
-        if (mealType == MealType.Snack && !food.IsSnackAllowed)
+        if (mealType.IsSnack() && !food.IsSnackAllowed)
         {
             throw new DomainException(
                 "SNACK_FOOD_NOT_ALLOWED",
@@ -303,6 +303,101 @@ public sealed class NutritionService(
             actorId: memberId,
             actorRole: UserRole.Member.ToString(),
             action: "nutrition.intake.logged",
+            entity: "daily_intake_logs",
+            entityId: entry.Id.ToString(),
+            metadata: new
+            {
+                logDate = entry.LogDate.ToString("yyyy-MM-dd"),
+                mealType = entry.MealType.ToString(),
+                entry.FoodItemId,
+                entry.Servings,
+                entry.Kcal
+            },
+            ipAddress: ipAddress,
+            ct: ct);
+
+        return MapIntakeDto(entry, food);
+    }
+
+    public async Task<DailyIntakeLogDto> UpdateIntakeAsync(
+        Guid memberId,
+        Guid logId,
+        UpdateIntakeRequest request,
+        string? ipAddress,
+        CancellationToken ct = default)
+    {
+        var entry = await dbContext.DailyIntakeLogs
+            .FirstOrDefaultAsync(l => l.Id == logId, ct);
+
+        if (entry is null)
+        {
+            throw new DomainException(
+                "INTAKE_LOG_NOT_FOUND",
+                "Không tìm thấy bản ghi bữa ăn cần cập nhật.",
+                404);
+        }
+
+        if (entry.MemberId != memberId)
+        {
+            throw new DomainException(
+                "FORBIDDEN",
+                "Bạn không có quyền chỉnh sửa bản ghi bữa ăn của hội viên khác.",
+                403);
+        }
+
+        var targetFoodId = request.FoodItemId ?? entry.FoodItemId;
+        var targetServings = request.Servings ?? entry.Servings;
+
+        if (targetFoodId == Guid.Empty)
+        {
+            throw new DomainException(
+                "INVALID_FOOD_ITEM",
+                "Vui lòng chọn món ăn hợp lệ từ danh mục thực phẩm.",
+                400);
+        }
+
+        if (targetServings <= 0m || targetServings > MaxServings)
+        {
+            throw new DomainException(
+                "INVALID_SERVINGS",
+                "Số khẩu phần phải lớn hơn 0 và không vượt quá 20.",
+                400);
+        }
+
+        var food = await dbContext.FoodItems
+            .AsNoTracking()
+            .FirstOrDefaultAsync(f => f.Id == targetFoodId && f.IsActive, ct);
+
+        if (food is null)
+        {
+            throw new DomainException(
+                "FOOD_ITEM_NOT_FOUND",
+                "Không tìm thấy thực phẩm trong danh mục đang hoạt động.",
+                404);
+        }
+
+        if (entry.MealType.IsSnack() && !food.IsSnackAllowed)
+        {
+            throw new DomainException(
+                "SNACK_FOOD_NOT_ALLOWED",
+                "Bữa phụ chỉ được chọn từ danh sách món phụ sẵn có.",
+                400);
+        }
+
+        var servings = Math.Round(targetServings, 2, MidpointRounding.AwayFromZero);
+        entry.FoodItemId = food.Id;
+        entry.Servings = servings;
+        entry.Kcal = Math.Round(food.Calories * servings, 1, MidpointRounding.AwayFromZero);
+        entry.ProteinG = Math.Round(food.ProteinG * servings, 1, MidpointRounding.AwayFromZero);
+        entry.CarbG = Math.Round(food.CarbG * servings, 1, MidpointRounding.AwayFromZero);
+        entry.FatG = Math.Round(food.FatG * servings, 1, MidpointRounding.AwayFromZero);
+
+        await dbContext.SaveChangesAsync(ct);
+
+        await eventLogService.LogAsync(
+            actorId: memberId,
+            actorRole: UserRole.Member.ToString(),
+            action: "nutrition.intake.updated",
             entity: "daily_intake_logs",
             entityId: entry.Id.ToString(),
             metadata: new

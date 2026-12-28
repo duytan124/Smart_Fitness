@@ -75,6 +75,27 @@ public sealed class NutritionController(INutritionService nutritionService) : Co
     }
 
     /// <summary>
+    /// Cập nhật món ăn hoặc khẩu phần của một bản ghi bữa ăn thuộc sở hữu của chính hội viên.
+    /// </summary>
+    [Authorize(Policy = "MemberOnly")]
+    [RequireActiveMembership]
+    [HttpPatch("nutrition/intake/{id:guid}")]
+    public async Task<ActionResult<DailyIntakeLogDto>> UpdateIntake(
+        Guid id,
+        [FromBody] UpdateIntakeRequest request,
+        CancellationToken ct = default)
+    {
+        var memberId = GetCurrentActorId();
+        var updated = await nutritionService.UpdateIntakeAsync(
+            memberId,
+            id,
+            request,
+            GetIpAddress(),
+            ct);
+        return Ok(updated);
+    }
+
+    /// <summary>
     /// Xóa một bản ghi bữa ăn thuộc sở hữu của chính hội viên.
     /// </summary>
     [Authorize(Policy = "MemberOnly")]

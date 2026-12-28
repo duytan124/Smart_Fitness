@@ -24,6 +24,13 @@ public interface INutritionService
         string? ipAddress,
         CancellationToken ct = default);
 
+    Task<DailyIntakeLogDto> UpdateIntakeAsync(
+        Guid memberId,
+        Guid logId,
+        UpdateIntakeRequest request,
+        string? ipAddress,
+        CancellationToken ct = default);
+
     Task DeleteIntakeAsync(
         Guid memberId,
         Guid logId,
