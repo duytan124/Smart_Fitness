@@ -1,21 +1,40 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from './api'
 
-export const MEAL_TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snack'] as const
+export const MEAL_TYPES = [
+  'Breakfast',
+  'MorningSnack',
+  'Lunch',
+  'Snack',
+  'Dinner',
+  'EveningSnack',
+] as const
 
 export type MealType = (typeof MEAL_TYPES)[number]
 
+export const SNACK_MEAL_TYPES = ['MorningSnack', 'Snack', 'EveningSnack'] as const
+
+export type SnackMealType = (typeof SNACK_MEAL_TYPES)[number]
+
+export function isSnackMealType(value: string): boolean {
+  return value === 'Snack' || value === 'MorningSnack' || value === 'EveningSnack'
+}
+
 export const MEAL_TYPE_LABELS = {
   Breakfast: 'Bữa sáng',
+  MorningSnack: 'Phụ sáng',
   Lunch: 'Bữa trưa',
+  Snack: 'Phụ chiều',
   Dinner: 'Bữa tối',
-  Snack: 'Bữa phụ',
+  EveningSnack: 'Phụ tối',
 } as const satisfies Record<MealType, string>
 
 export const MEAL_TYPE_OPTIONS = [
   { value: 'Breakfast', label: 'Bữa sáng' },
+  { value: 'MorningSnack', label: 'Phụ sáng' },
   { value: 'Lunch', label: 'Bữa trưa' },
+  { value: 'Snack', label: 'Phụ chiều' },
   { value: 'Dinner', label: 'Bữa tối' },
-  { value: 'Snack', label: 'Bữa phụ' },
+  { value: 'EveningSnack', label: 'Phụ tối' },
 ] as const
 
 export interface NutritionSourceDto {
@@ -100,6 +119,11 @@ export interface LogIntakePayload {
   servings: number
 }
 
+export interface UpdateIntakePayload {
+  foodItemId?: string
+  servings?: number
+}
+
 const vietnamDateInputFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Ho_Chi_Minh',
   year: 'numeric',
@@ -146,6 +170,16 @@ export function logIntakeApi(payload: LogIntakePayload): Promise<DailyIntakeLogD
     mealType: payload.mealType,
     foodItemId: payload.foodItemId,
     servings: payload.servings,
+  })
+}
+
+export function updateIntakeApi(
+  id: string,
+  payload: UpdateIntakePayload,
+): Promise<DailyIntakeLogDto> {
+  return apiPatch<DailyIntakeLogDto>(`/api/v1/nutrition/intake/${encodeURIComponent(id)}`, {
+    ...(payload.foodItemId ? { foodItemId: payload.foodItemId } : {}),
+    ...(typeof payload.servings === 'number' ? { servings: payload.servings } : {}),
   })
 }
 
