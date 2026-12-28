@@ -32,6 +32,7 @@ import { TOAST_KINDS, useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import MemberBottomSheet from './components/MemberBottomSheet.vue'
 import MemberNotificationButton from './components/MemberNotificationButton.vue'
+import MemberTimerModal from './components/MemberTimerModal.vue'
 import MuscleFigureSvg from './components/MuscleFigureSvg.vue'
 import { useMemberWeeklyWorkout } from './useMemberWeeklyWorkout'
 
@@ -48,16 +49,6 @@ const activeToolSheet = ref<
 
 // Stretch state
 const stretchZone = ref<'Shoulders' | 'LowerBack' | 'Legs'>('Shoulders')
-
-// Real-clock Timer / Tabata state (no vibration reliance)
-const timerMode = ref<'stopwatch' | 'tabata'>('tabata')
-const timerRunning = ref(false)
-const timerFlash = ref(false)
-const timerDisplaySec = ref(20)
-const tabataPhase = ref<'work' | 'rest'>('work')
-const tabataRound = ref(1)
-let timerAnchorMs = 0
-let timerTicker: ReturnType<typeof setInterval> | null = null
 
 // Tempo 3-1-1 state
 const tempoRunning = ref(false)
@@ -131,63 +122,11 @@ function submitLibrarySearch(): void {
 }
 
 function stopTimers(): void {
-  if (timerTicker) {
-    clearInterval(timerTicker)
-    timerTicker = null
-  }
-  timerRunning.value = false
   if (tempoTicker) {
     clearInterval(tempoTicker)
     tempoTicker = null
   }
   tempoRunning.value = false
-}
-
-async function toggleToolTimer(): Promise<void> {
-  if (timerRunning.value) {
-    stopTimers()
-    return
-  }
-  await unlockAudioContext()
-  timerFlash.value = false
-  timerRunning.value = true
-
-  if (timerMode.value === 'stopwatch') {
-    timerAnchorMs = Date.now()
-    timerDisplaySec.value = 0
-    timerTicker = setInterval(() => {
-      timerDisplaySec.value = Math.floor((Date.now() - timerAnchorMs) / 1000)
-    }, 250)
-    return
-  }
-
-  tabataPhase.value = 'work'
-  tabataRound.value = 1
-  timerAnchorMs = Date.now() + 20_000
-  timerDisplaySec.value = 20
-
-  timerTicker = setInterval(() => {
-    const remain = Math.max(0, Math.ceil((timerAnchorMs - Date.now()) / 1000))
-    timerDisplaySec.value = remain
-    if (remain === 0) {
-      timerFlash.value = true
-      void playRestTimerBeep({ frequencyHz: 940, durationMs: 180, count: 2, volume: 0.3 })
-      setTimeout(() => {
-        timerFlash.value = false
-      }, 600)
-
-      if (tabataPhase.value === 'work') {
-        tabataPhase.value = 'rest'
-        timerAnchorMs = Date.now() + 10_000
-      } else if (tabataRound.value < 8) {
-        tabataRound.value += 1
-        tabataPhase.value = 'work'
-        timerAnchorMs = Date.now() + 20_000
-      } else {
-        stopTimers()
-      }
-    }
-  }, 200)
 }
 
 async function toggleTempoMetronome(): Promise<void> {
@@ -434,7 +373,7 @@ onBeforeUnmount(() => {
         </div>
         <div>
           <h3 class="text-lg font-extrabold text-white">Timer</h3>
-          <p class="mt-0.5 text-xs text-white/55">Bấm giờ · Interval · Tabata</p>
+          <p class="mt-0.5 text-xs text-white/55">Bấm giờ · Đếm ngược · Interval</p>
         </div>
       </button>
 
@@ -628,81 +567,11 @@ onBeforeUnmount(() => {
       </div>
     </MemberBottomSheet>
 
-    <!-- Sheet 2: Timer / Tabata mốc thời gian thực -->
-    <MemberBottomSheet
+    <!-- Màn hình Timer chuyên biệt (Bấm giờ · Đếm ngược · Interval) -->
+    <MemberTimerModal
       :open="activeToolSheet === 'timer'"
-      title="Timer · Interval · Tabata"
-      subtitle="Tính theo mốc thời gian thực — báo bằng âm thanh và đổi màu"
-      @close="
-        stopTimers();
-        activeToolSheet = null
-      "
-    >
-      <div class="space-y-4 pb-2">
-        <div class="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            class="min-h-12 cursor-pointer rounded-2xl border text-xs font-bold"
-            :class="
-              timerMode === 'tabata'
-                ? 'border-[#c8f135] bg-[#c8f135] text-[#0b0e11]'
-                : 'border-white/12 bg-white/[0.04] text-white'
-            "
-            @click="
-              stopTimers();
-              timerMode = 'tabata';
-              timerDisplaySec = 20
-            "
-          >
-            Tabata (20s Tập / 10s Nghỉ × 8)
-          </button>
-          <button
-            type="button"
-            class="min-h-12 cursor-pointer rounded-2xl border text-xs font-bold"
-            :class="
-              timerMode === 'stopwatch'
-                ? 'border-[#c8f135] bg-[#c8f135] text-[#0b0e11]'
-                : 'border-white/12 bg-white/[0.04] text-white'
-            "
-            @click="
-              stopTimers();
-              timerMode = 'stopwatch';
-              timerDisplaySec = 0
-            "
-          >
-            Bấm giờ xuôi
-          </button>
-        </div>
-
-        <div
-          class="rounded-3xl border p-6 text-center transition-colors"
-          :class="
-            timerFlash
-              ? 'border-[#c8f135] bg-[#c8f135] text-[#0b0e11]'
-              : tabataPhase === 'rest' && timerMode === 'tabata' && timerRunning
-                ? 'border-[#2bc4ff]/50 bg-[#0f222d] text-white'
-                : 'border-white/10 bg-white/[0.04] text-white'
-          "
-        >
-          <p v-if="timerMode === 'tabata'" class="text-xs font-bold tracking-wider uppercase opacity-75">
-            Hiệp {{ tabataRound }}/8 · {{ tabataPhase === 'work' ? 'PHÁT LỰC' : 'NGHỈ' }}
-          </p>
-          <p class="mt-1 text-5xl font-black tabular-nums">
-            {{ String(Math.floor(timerDisplaySec / 60)).padStart(2, '0') }}:{{
-              String(timerDisplaySec % 60).padStart(2, '0')
-            }}
-          </p>
-        </div>
-
-        <button
-          type="button"
-          class="flex min-h-13 w-full cursor-pointer items-center justify-center rounded-full bg-[#c8f135] text-base font-extrabold text-[#0b0e11]"
-          @click="toggleToolTimer"
-        >
-          {{ timerRunning ? 'Dừng đồng hồ' : 'Bắt đầu' }}
-        </button>
-      </div>
-    </MemberBottomSheet>
+      @close="activeToolSheet = null"
+    />
 
     <!-- Sheet 3: Đếm Tempo 3-1-1 -->
     <MemberBottomSheet
