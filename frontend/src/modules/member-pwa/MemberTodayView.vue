@@ -537,6 +537,9 @@ onMounted(() => {
       <div>
         <p class="text-xs font-bold tracking-[0.14em] text-white/55 uppercase">CHUỖI TẬP</p>
         <p class="mt-0.5 text-3xl font-black text-white tabular-nums">{{ streakDays }} ngày</p>
+        <p class="mt-0.5 text-[11px] text-white/50">
+          Hoàn thành đủ bài &amp; hiệp đề ra hôm nay (hoặc check-in QR) để tính +1 ngày
+        </p>
       </div>
     </section>
 

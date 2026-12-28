@@ -38,6 +38,10 @@ public sealed record LogIntakeRequest(
     Guid FoodItemId,
     decimal Servings);
 
+public sealed record UpdateIntakeRequest(
+    Guid? FoodItemId = null,
+    decimal? Servings = null);
+
 public sealed record DailyIntakeLogDto(
     Guid Id,
     Guid MemberId,

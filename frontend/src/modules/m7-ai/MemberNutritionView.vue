@@ -41,6 +41,7 @@ import {
   getDailySummaryApi,
   getLatestAiRoadmapApi,
   getTodayVietnamDateIso,
+  isSnackMealType,
   listAiChatMessagesApi,
   logIntakeApi,
   MEAL_TYPE_OPTIONS,
@@ -163,7 +164,7 @@ const hasMacroTargets = computed<boolean>(
     target.value.targetKcal !== null,
 )
 
-const isSnackMeal = computed<boolean>(() => mealType.value === 'Snack')
+const isSnackMeal = computed<boolean>(() => isSnackMealType(mealType.value))
 
 const selectedFood = computed<FoodItemDto | null>(
   () => foodOptions.value.find((item) => item.id === selectedFoodId.value) ?? null,
@@ -288,7 +289,7 @@ async function loadFoods(): Promise<void> {
   foodLoadError.value = ''
   try {
     const items = await listFoodItemsApi({
-      snackOnly: mealType.value === 'Snack',
+      snackOnly: isSnackMealType(mealType.value),
       search: foodSearch.value.trim() || undefined,
     })
     foodOptions.value = items
@@ -1138,7 +1139,7 @@ onBeforeUnmount(() => {
                     <span
                       class="rounded-full border px-2 py-0.5 text-[10px] font-bold"
                       :class="
-                        log.mealType === 'Snack'
+                        isSnackMealType(log.mealType)
                           ? 'border-amber-400/35 bg-amber-400/14 text-amber-200'
                           : 'border-white/12 bg-white/[0.06] text-white/75'
                       "
@@ -1465,7 +1466,7 @@ onBeforeUnmount(() => {
                 <span
                   class="rounded-full border px-2 py-0.5 text-[10px] font-bold"
                   :class="
-                    meal.mealType === 'Snack'
+                    isSnackMealType(meal.mealType)
                       ? 'border-amber-400/35 bg-amber-400/14 text-amber-200'
                       : 'border-white/12 bg-white/[0.06] text-white/75'
                   "

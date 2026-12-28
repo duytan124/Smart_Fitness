@@ -10,6 +10,9 @@ public class WorkoutSession
     public DateTimeOffset? FinishedAt { get; set; }
     public DateOnly VietnamDate { get; set; }
     public string? Note { get; set; }
+    public string PlannedExercisesJson { get; set; } = "[]";
+    public int PlannedExerciseCount { get; set; }
+    public bool IsDailyPlanCompleted { get; set; }
 
     public User? Member { get; set; }
     public WorkoutPlan? Plan { get; set; }

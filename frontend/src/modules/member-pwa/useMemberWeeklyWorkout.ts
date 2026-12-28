@@ -26,6 +26,7 @@ import {
   startWorkoutSessionApi,
   syncWorkoutSetsApi,
   type MemberProgressResponseDto,
+  type PlannedExerciseTargetPayload,
   type WorkoutPlanDto,
   type WorkoutSetSyncItemPayload,
 } from '@/services/workoutApi'
@@ -182,6 +183,34 @@ const SPLIT_DEFAULTS: Array<{
 ]
 
 const CUSTOM_DAYS_STORAGE_PREFIX = 'sf_member_custom_schedule_v1:'
+const LOCAL_SESSION_META_PREFIX = 'sf_local_workout_meta_v1:'
+
+export interface LocalWorkoutSessionMeta {
+  dayIndex: number
+  plannedExercises: PlannedExerciseTargetPayload[]
+}
+
+export function saveLocalSessionMeta(sessionId: string, meta: LocalWorkoutSessionMeta): void {
+  if (typeof localStorage === 'undefined' || !sessionId.startsWith('local-')) return
+  try {
+    localStorage.setItem(`${LOCAL_SESSION_META_PREFIX}${sessionId}`, JSON.stringify(meta))
+  } catch {
+    // Bỏ qua nếu bộ nhớ cục bộ đầy.
+  }
+}
+
+function takeLocalSessionMeta(sessionId: string): LocalWorkoutSessionMeta | null {
+  if (typeof localStorage === 'undefined') return null
+  try {
+    const key = `${LOCAL_SESSION_META_PREFIX}${sessionId}`
+    const raw = localStorage.getItem(key)
+    if (!raw) return null
+    localStorage.removeItem(key)
+    return JSON.parse(raw) as LocalWorkoutSessionMeta
+  } catch {
+    return null
+  }
+}
 
 const sharedMemberId = ref<string>('')
 const sharedLoading = ref(false)
@@ -206,7 +235,7 @@ const sharedActiveInjuryCodes = computed(() => {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-function resolveServerExerciseUuid(exerciseIdOrCode: string): string | null {
+export function resolveServerExerciseUuid(exerciseIdOrCode: string): string | null {
   const trimmed = exerciseIdOrCode.trim()
   if (UUID_REGEX.test(trimmed)) {
     return trimmed
@@ -680,9 +709,15 @@ export async function syncPendingOfflineSetsNow(): Promise<{
 
       let targetSessionId = sessionId
       const isLocalSession = sessionId.startsWith('local-')
+      const localMeta = isLocalSession ? takeLocalSessionMeta(sessionId) : null
       if (isLocalSession) {
         const createdSession = await startWorkoutSessionApi({
           planId: sharedActivePlan.value?.id ?? null,
+          dayIndex: localMeta?.dayIndex ?? null,
+          plannedExercises:
+            localMeta?.plannedExercises && localMeta.plannedExercises.length > 0
+              ? localMeta.plannedExercises
+              : null,
           note: 'Đồng bộ buổi tập ngoại tuyến',
         })
         targetSessionId = createdSession.id
@@ -763,7 +798,7 @@ export function useMemberWeeklyWorkout() {
   const completedIsoDates = computed(() => {
     const set = new Set<string>()
     for (const s of sharedProgress.value?.recentSessions ?? []) {
-      if (s.vietnamDate) {
+      if (s.vietnamDate && s.finishedAt && s.isDailyPlanCompleted) {
         set.add(s.vietnamDate)
       }
     }
@@ -1226,6 +1261,8 @@ export function useMemberWeeklyWorkout() {
     appendExerciseToDay,
     rotateWholeDayWorkout,
     enqueueWorkoutSet,
+    resolveServerExerciseUuid,
+    saveLocalSessionMeta,
     syncPendingOfflineSetsNow,
   }
 }

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {
+  ArrowLeft,
+  ArrowLeftRight,
   Bell,
   BellOff,
   Camera,
@@ -7,10 +9,13 @@ import {
   ChevronRight,
   Info,
   Loader2,
+  Minus,
   MoreHorizontal,
+  Plus,
   RotateCcw,
   ShieldAlert,
   Smartphone,
+  Trash2,
 } from 'lucide-vue-next'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
@@ -44,28 +49,77 @@ import {
 import {
   deleteIntakeApi,
   getDailySummaryApi,
+  getTodayVietnamDateIso,
+  isSnackMealType,
   logIntakeApi,
+  updateIntakeApi,
   updateTodayDayTypeApi,
-  type DailyIntakeLogDto,
   type DailyNutritionSummaryDto,
   type MealType,
+  type SnackMealType,
 } from '@/services/nutritionApi'
 import { TOAST_KINDS, useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 import MemberBottomSheet from './components/MemberBottomSheet.vue'
 import MemberNotificationButton from './components/MemberNotificationButton.vue'
 import SegmentedRingGauge from './components/SegmentedRingGauge.vue'
 
+interface PlannedMealEntry {
+  uid: string
+  foodId: string
+  foodCode: string
+  servings: number
+}
+
+interface StoredDailyMealPlan {
+  activeSnacks: SnackMealType[]
+  drafts: Partial<Record<MealType, PlannedMealEntry[]>>
+}
+
+interface MealSlotItem {
+  key: string
+  logId: string | null
+  draftUid: string | null
+  foodId: string
+  foodCode: string
+  foodName: string
+  servingUnit: string
+  imageUrl: string | null
+  servings: number
+  kcal: number
+  proteinG: number
+  carbG: number
+  fatG: number
+}
+
 interface MealCardSlot {
   mealType: MealType
   headerVi: string
+  sheetHeaderVi: string
+  chipLabelVi: string
   fallbackEmoji: string
+  isSnack: boolean
+  isEaten: boolean
+  items: MealSlotItem[]
   imageUrl: string | null
   servingLabel: string
-  logged: DailyIntakeLogDto | null
-  suggestedFood: FoodItemDto | null
   displayName: string
   displayKcal: number
+  totalProteinG: number
+  totalCarbG: number
+  totalFatG: number
 }
+
+type DetailPickerMode =
+  | null
+  | { type: 'add' }
+  | {
+      type: 'replace'
+      itemKey: string
+      logId: string | null
+      draftUid: string | null
+      servings: number
+    }
 
 const OFFLINE_VIETNAMESE_FOOD_DEFAULTS: ReadonlyArray<FoodItemDto> = [
   {
@@ -132,11 +186,16 @@ const OFFLINE_VIETNAMESE_FOOD_DEFAULTS: ReadonlyArray<FoodItemDto> = [
 
 const route = useRoute()
 const appStore = useAppStore()
+const authStore = useAuthStore()
 
 const summary = ref<DailyNutritionSummaryDto | null>(null)
 const water = ref<DailyWaterSummaryDto | null>(null)
 const foods = ref<FoodItemDto[]>([])
 const loading = ref(false)
+
+// Quản lý tối đa 3 bữa phụ (Phụ sáng, Phụ chiều, Phụ tối) & danh sách món dự kiến theo ngày
+const activeSnackSlots = ref<SnackMealType[]>(['Snack'])
+const plannedDrafts = ref<Partial<Record<MealType, PlannedMealEntry[]>>>({})
 
 // Bottom sheets
 const waterSheetOpen = ref(false)
@@ -144,6 +203,10 @@ const reminderSheetOpen = ref(false)
 const sourcesSheetOpen = ref(false)
 const menuSheetOpen = ref(false)
 const swapMealSlot = ref<MealType | null>(null)
+const detailMealSlot = ref<MealType | null>(null)
+const detailPickerMode = ref<DetailPickerMode>(null)
+const detailPickerSearch = ref('')
+const detailPickerServings = ref('1')
 const mealPhotoSheetOpen = ref(false)
 
 // Camera capture="environment" + client compression state
@@ -255,18 +318,145 @@ const pushUiState = computed<'not-installed' | 'permission-denied' | 'permission
   },
 )
 
+const ALL_MEAL_DEFS: ReadonlyArray<{
+  mealType: MealType
+  headerVi: string
+  sheetHeaderVi: string
+  chipLabelVi: string
+  fallbackEmoji: string
+  isSnack: boolean
+}> = [
+  {
+    mealType: 'Breakfast',
+    headerVi: 'SÁNG',
+    sheetHeaderVi: 'BỮA SÁNG',
+    chipLabelVi: 'Bữa sáng',
+    fallbackEmoji: '🍜',
+    isSnack: false,
+  },
+  {
+    mealType: 'MorningSnack',
+    headerVi: 'PHỤ SÁNG',
+    sheetHeaderVi: 'PHỤ SÁNG',
+    chipLabelVi: 'Phụ sáng',
+    fallbackEmoji: '🥣',
+    isSnack: true,
+  },
+  {
+    mealType: 'Lunch',
+    headerVi: 'TRƯA',
+    sheetHeaderVi: 'BỮA TRƯA',
+    chipLabelVi: 'Bữa trưa',
+    fallbackEmoji: '🍛',
+    isSnack: false,
+  },
+  {
+    mealType: 'Snack',
+    headerVi: 'PHỤ CHIỀU',
+    sheetHeaderVi: 'PHỤ CHIỀU',
+    chipLabelVi: 'Phụ chiều',
+    fallbackEmoji: '🍠',
+    isSnack: true,
+  },
+  {
+    mealType: 'Dinner',
+    headerVi: 'TỐI',
+    sheetHeaderVi: 'BỮA TỐI',
+    chipLabelVi: 'Bữa tối',
+    fallbackEmoji: '🐟',
+    isSnack: false,
+  },
+  {
+    mealType: 'EveningSnack',
+    headerVi: 'PHỤ TỐI',
+    sheetHeaderVi: 'PHỤ TỐI',
+    chipLabelVi: 'Phụ tối',
+    fallbackEmoji: '🥛',
+    isSnack: true,
+  },
+]
+
+const MAX_SNACK_SLOTS = 3
+
 const mealSlotTagMap: Record<MealType, string> = {
   Breakfast: 'breakfast',
+  MorningSnack: 'snack',
   Lunch: 'lunch',
   Snack: 'snack',
   Dinner: 'dinner',
+  EveningSnack: 'snack',
 }
 
 const preferredDefaultCodeBySlot: Record<MealType, string> = {
   Breakfast: 'FOOD-PHO-BO-TAI',
+  MorningSnack: 'FOOD-EC-SUA-CHUA-GRANOLA',
   Lunch: 'FOOD-COM-TRANG',
   Snack: 'FOOD-KHOAI-LANG-LUOC',
   Dinner: 'FOOD-CA-HOI-AP-CHAO',
+  EveningSnack: 'FOOD-SN-PHOMAI-COTTAGE-DAU',
+}
+
+function getMealPlanStorageKey(): string {
+  const uid = authStore.user?.id || 'guest'
+  const dateIso = summary.value?.date || getTodayVietnamDateIso()
+  return `sf:member-meal-plan:v2:${uid}:${dateIso}`
+}
+
+function makeDraftUid(): string {
+  return `draft-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+}
+
+function isValidSnackMealType(v: unknown): v is SnackMealType {
+  return v === 'MorningSnack' || v === 'Snack' || v === 'EveningSnack'
+}
+
+function loadStoredMealPlan(): void {
+  if (typeof window === 'undefined') return
+  try {
+    const raw = window.localStorage.getItem(getMealPlanStorageKey())
+    if (!raw) return
+    const parsed = JSON.parse(raw) as Partial<StoredDailyMealPlan>
+    if (Array.isArray(parsed.activeSnacks)) {
+      const unique = Array.from(new Set(parsed.activeSnacks.filter(isValidSnackMealType))).slice(
+        0,
+        MAX_SNACK_SLOTS,
+      )
+      activeSnackSlots.value = unique
+    }
+    if (parsed.drafts && typeof parsed.drafts === 'object') {
+      plannedDrafts.value = parsed.drafts
+    }
+  } catch {
+    // Bỏ qua nếu bộ nhớ cục bộ không đọc được
+  }
+}
+
+function persistStoredMealPlan(): void {
+  if (typeof window === 'undefined') return
+  try {
+    const payload: StoredDailyMealPlan = {
+      activeSnacks: activeSnackSlots.value.slice(0, MAX_SNACK_SLOTS),
+      drafts: plannedDrafts.value,
+    }
+    window.localStorage.setItem(getMealPlanStorageKey(), JSON.stringify(payload))
+  } catch {
+    // Bỏ qua lỗi quota localStorage
+  }
+}
+
+function syncActiveSnacksFromLogs(): void {
+  const logs = summary.value?.intakeLogs ?? []
+  const next = new Set<SnackMealType>(activeSnackSlots.value)
+  for (const log of logs) {
+    if (isValidSnackMealType(log.mealType) && next.size < MAX_SNACK_SLOTS) {
+      next.add(log.mealType)
+    }
+  }
+  const ordered = (['MorningSnack', 'Snack', 'EveningSnack'] as const).filter((s) => next.has(s))
+  if (ordered.join(',') !== activeSnackSlots.value.join(',')) {
+    activeSnackSlots.value = ordered
+    persistStoredMealPlan()
+  }
 }
 
 function getFoodPhoto(code: string | null | undefined, rawUrl?: string | null): string | null {
@@ -280,6 +470,44 @@ function markFoodImageBroken(url: string | null): void {
   brokenFoodImages.value = { ...brokenFoodImages.value, [url]: true }
 }
 
+function roundMacro(val: number): number {
+  return Math.round(val * 10) / 10
+}
+
+function formatServingsVi(servings: number): string {
+  return new Intl.NumberFormat('vi-VN', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(servings)
+}
+
+function resolveCatalogFood(
+  catalog: ReadonlyArray<FoodItemDto>,
+  foodById: Map<string, FoodItemDto>,
+  foodByCode: Map<string, FoodItemDto>,
+  foodId: string,
+  foodCode: string,
+): FoodItemDto | null {
+  return (
+    foodById.get(foodId) ??
+    (foodCode ? foodByCode.get(foodCode.toUpperCase()) : undefined) ??
+    catalog[0] ??
+    null
+  )
+}
+
+const availableSnackSlotsToAdd = computed(() =>
+  ALL_MEAL_DEFS.filter(
+    (def) => def.isSnack && !activeSnackSlots.value.includes(def.mealType as SnackMealType),
+  ),
+)
+
+const activeMealDefs = computed(() =>
+  ALL_MEAL_DEFS.filter(
+    (def) => !def.isSnack || activeSnackSlots.value.includes(def.mealType as SnackMealType),
+  ),
+)
+
 const mealSlots = computed<MealCardSlot[]>(() => {
   const logs = summary.value?.intakeLogs ?? []
   const catalog = foods.value.length > 0 ? foods.value : OFFLINE_VIETNAMESE_FOOD_DEFAULTS
@@ -288,98 +516,192 @@ const mealSlots = computed<MealCardSlot[]>(() => {
   const usedSuggestedCodes = new Set<string>()
 
   for (const log of logs) {
-    if (log.foodCode) {
-      usedSuggestedCodes.add(log.foodCode.toUpperCase())
+    if (log.foodCode) usedSuggestedCodes.add(log.foodCode.toUpperCase())
+  }
+  for (const entries of Object.values(plannedDrafts.value)) {
+    for (const entry of entries ?? []) {
+      if (entry.foodCode) usedSuggestedCodes.add(entry.foodCode.toUpperCase())
     }
   }
 
-  const defs: Array<{ mealType: MealType; headerVi: string; fallbackEmoji: string }> = [
-    { mealType: 'Breakfast', headerVi: 'SÁNG', fallbackEmoji: '🍜' },
-    { mealType: 'Lunch', headerVi: 'TRƯA', fallbackEmoji: '🍛' },
-    { mealType: 'Snack', headerVi: 'PHỤ CHIỀU', fallbackEmoji: '🍠' },
-    { mealType: 'Dinner', headerVi: 'TỐI', fallbackEmoji: '🐟' },
-  ]
+  return activeMealDefs.value.map((d) => {
+    const slotLogs = logs
+      .filter((l) => l.mealType === d.mealType)
+      .slice()
+      .sort((a, b) => a.loggedAt.localeCompare(b.loggedAt))
 
-  return defs.map((d) => {
-    const slotLogs = logs.filter((l) => l.mealType === d.mealType)
-    const primaryLog = slotLogs[0] ?? null
-    const expectedTag = mealSlotTagMap[d.mealType]
+    if (slotLogs.length > 0) {
+      const items: MealSlotItem[] = slotLogs.map((log) => {
+        const matched =
+          foodById.get(log.foodItemId) ??
+          (log.foodCode ? foodByCode.get(log.foodCode.toUpperCase()) : undefined)
+        const code = log.foodCode || matched?.code || ''
+        return {
+          key: `log-${log.id}`,
+          logId: log.id,
+          draftUid: null,
+          foodId: log.foodItemId,
+          foodCode: code,
+          foodName: log.foodName,
+          servingUnit: log.servingUnit,
+          imageUrl: getFoodPhoto(code, log.foodImageUrl ?? matched?.imageUrl),
+          servings: log.servings,
+          kcal: roundMacro(log.kcal),
+          proteinG: roundMacro(log.proteinG),
+          carbG: roundMacro(log.carbG),
+          fatG: roundMacro(log.fatG),
+        }
+      })
 
-    const taggedPool = catalog.filter((f) => {
-      if (d.mealType === 'Snack' && !f.isSnackAllowed) return false
-      return f.mealTags.some((t) => t.toLowerCase() === expectedTag)
-    })
-    const pool =
-      taggedPool.length > 0
-        ? taggedPool
-        : d.mealType === 'Snack'
-          ? catalog.filter((f) => f.isSnackAllowed)
-          : catalog
-
-    const preferredCode = preferredDefaultCodeBySlot[d.mealType]
-    const preferredCandidate = pool.find(
-      (f) =>
-        f.code.toUpperCase() === preferredCode &&
-        !usedSuggestedCodes.has(f.code.toUpperCase()),
-    )
-    const fallbackFood =
-      preferredCandidate ??
-      pool.find((f) => !usedSuggestedCodes.has(f.code.toUpperCase())) ??
-      pool[0] ??
-      catalog[0] ??
-      null
-
-    if (fallbackFood) {
-      usedSuggestedCodes.add(fallbackFood.code.toUpperCase())
-    }
-
-    if (primaryLog) {
-      const totalSlotKcal = Math.round(slotLogs.reduce((s, item) => s + item.kcal, 0))
-      const extraCount = slotLogs.length > 1 ? ` (+${slotLogs.length - 1})` : ''
-      const matchedCatalogFood =
-        foodById.get(primaryLog.foodItemId) ??
-        (primaryLog.foodCode ? foodByCode.get(primaryLog.foodCode.toUpperCase()) : undefined)
+      const totalKcal = Math.round(items.reduce((s, x) => s + x.kcal, 0))
+      const totalProteinG = Math.round(items.reduce((s, x) => s + x.proteinG, 0))
+      const totalCarbG = Math.round(items.reduce((s, x) => s + x.carbG, 0))
+      const totalFatG = Math.round(items.reduce((s, x) => s + x.fatG, 0))
+      const first = items[0]
 
       return {
         ...d,
-        imageUrl: getFoodPhoto(
-          primaryLog.foodCode || matchedCatalogFood?.code,
-          primaryLog.foodImageUrl ?? matchedCatalogFood?.imageUrl,
-        ),
-        servingLabel: `${primaryLog.servings} × ${primaryLog.servingUnit}`,
-        logged: primaryLog,
-        suggestedFood: matchedCatalogFood ?? fallbackFood,
-        displayName: `${primaryLog.foodName}${extraCount}`,
-        displayKcal: totalSlotKcal,
+        isEaten: true,
+        items,
+        imageUrl: first?.imageUrl ?? null,
+        displayName: items.map((x) => x.foodName).join(' + '),
+        servingLabel:
+          items.length === 1 && first
+            ? `${formatServingsVi(first.servings)} × ${first.servingUnit}`
+            : `${items.length} món đã ăn`,
+        displayKcal: totalKcal,
+        totalProteinG,
+        totalCarbG,
+        totalFatG,
       }
     }
 
+    // Chưa đánh dấu "Đã ăn": dùng bản nháp người dùng đã tùy chỉnh hoặc 1 món gợi ý mặc định
+    const storedDraft = plannedDrafts.value[d.mealType]
+    let draftEntries: PlannedMealEntry[]
+
+    if (storedDraft !== undefined) {
+      draftEntries = storedDraft
+    } else {
+      const expectedTag = mealSlotTagMap[d.mealType]
+      const taggedPool = catalog.filter((f) => {
+        if (d.isSnack && !f.isSnackAllowed) return false
+        return f.mealTags.some((t) => t.toLowerCase() === expectedTag)
+      })
+      const pool =
+        taggedPool.length > 0
+          ? taggedPool
+          : d.isSnack
+            ? catalog.filter((f) => f.isSnackAllowed)
+            : catalog
+
+      const preferredCode = preferredDefaultCodeBySlot[d.mealType]
+      const preferredCandidate = pool.find(
+        (f) =>
+          f.code.toUpperCase() === preferredCode && !usedSuggestedCodes.has(f.code.toUpperCase()),
+      )
+      const fallbackFood =
+        preferredCandidate ??
+        pool.find((f) => !usedSuggestedCodes.has(f.code.toUpperCase())) ??
+        pool[0] ??
+        catalog[0] ??
+        null
+
+      if (fallbackFood) {
+        usedSuggestedCodes.add(fallbackFood.code.toUpperCase())
+        draftEntries = [
+          {
+            uid: `default-${d.mealType}`,
+            foodId: fallbackFood.id,
+            foodCode: fallbackFood.code,
+            servings: 1,
+          },
+        ]
+      } else {
+        draftEntries = []
+      }
+    }
+
+    const items: MealSlotItem[] = draftEntries
+      .map<MealSlotItem | null>((entry) => {
+        const food = resolveCatalogFood(catalog, foodById, foodByCode, entry.foodId, entry.foodCode)
+        if (!food) return null
+        const servings = Math.round(Math.min(10, Math.max(0.25, entry.servings || 1)) * 100) / 100
+        return {
+          key: `draft-${entry.uid}`,
+          logId: null,
+          draftUid: entry.uid,
+          foodId: food.id,
+          foodCode: food.code,
+          foodName: food.name,
+          servingUnit: food.servingUnit,
+          imageUrl: getFoodPhoto(food.code, food.imageUrl),
+          servings,
+          kcal: roundMacro(food.calories * servings),
+          proteinG: roundMacro(food.proteinG * servings),
+          carbG: roundMacro(food.carbG * servings),
+          fatG: roundMacro(food.fatG * servings),
+        }
+      })
+      .filter((x): x is MealSlotItem => x !== null)
+
+    const totalKcal = Math.round(items.reduce((s, x) => s + x.kcal, 0))
+    const totalProteinG = Math.round(items.reduce((s, x) => s + x.proteinG, 0))
+    const totalCarbG = Math.round(items.reduce((s, x) => s + x.carbG, 0))
+    const totalFatG = Math.round(items.reduce((s, x) => s + x.fatG, 0))
+    const first = items[0]
+
     return {
       ...d,
-      imageUrl: getFoodPhoto(fallbackFood?.code, fallbackFood?.imageUrl),
-      servingLabel: fallbackFood?.servingUnit ?? '1 khẩu phần',
-      logged: null,
-      suggestedFood: fallbackFood,
-      displayName: fallbackFood?.name ?? 'Chọn món Việt phù hợp',
-      displayKcal: Math.round(fallbackFood?.calories ?? 430),
+      isEaten: false,
+      items,
+      imageUrl: first?.imageUrl ?? null,
+      displayName:
+        items.length > 0 ? items.map((x) => x.foodName).join(' + ') : 'Chưa có món — chạm để thêm',
+      servingLabel:
+        items.length === 0
+          ? 'Bấm để chọn món cho bữa này'
+          : items.length === 1 && first
+            ? `${formatServingsVi(first.servings)} × ${first.servingUnit}`
+            : `${items.length} món trong bữa`,
+      displayKcal: totalKcal,
+      totalProteinG,
+      totalCarbG,
+      totalFatG,
     }
   })
 })
 
-const filteredSwapFoods = computed(() => {
-  const slot = swapMealSlot.value
-  const q = foodSearchQuery.value.trim().toLowerCase()
+const activeDetailMeal = computed<MealCardSlot | null>(() => {
+  if (!detailMealSlot.value) return null
+  return mealSlots.value.find((s) => s.mealType === detailMealSlot.value) ?? null
+})
+
+const detailMacroBarWidths = computed(() => {
+  const meal = activeDetailMeal.value
+  if (!meal) return { protein: '0%', carb: '0%', fat: '0%' }
+  const pKcal = meal.totalProteinG * 4
+  const cKcal = meal.totalCarbG * 4
+  const fKcal = meal.totalFatG * 9
+  const total = pKcal + cKcal + fKcal
+  if (total <= 0) return { protein: '0%', carb: '0%', fat: '0%' }
+  return {
+    protein: `${(pKcal / total) * 100}%`,
+    carb: `${(cKcal / total) * 100}%`,
+    fat: `${(fKcal / total) * 100}%`,
+  }
+})
+
+function filterFoodsForSlot(slot: MealType | null, query: string): FoodItemDto[] {
+  const q = query.trim().toLowerCase()
   const expectedTag = slot ? mealSlotTagMap[slot] : ''
+  const snackOnly = slot ? isSnackMealType(slot) : false
   const catalog = foods.value.length > 0 ? foods.value : [...OFFLINE_VIETNAMESE_FOOD_DEFAULTS]
 
   return catalog
     .filter((f) => {
-      if (slot === 'Snack' && !f.isSnackAllowed) return false
-      if (
-        q &&
-        !f.name.toLowerCase().includes(q) &&
-        !f.servingUnit.toLowerCase().includes(q)
-      ) {
+      if (snackOnly && !f.isSnackAllowed) return false
+      if (q && !f.name.toLowerCase().includes(q) && !f.servingUnit.toLowerCase().includes(q)) {
         return false
       }
       return true
@@ -394,7 +716,15 @@ const filteredSwapFoods = computed(() => {
       if (aMatches !== bMatches) return aMatches ? -1 : 1
       return a.name.localeCompare(b.name, 'vi')
     })
-})
+}
+
+const filteredSwapFoods = computed(() =>
+  filterFoodsForSlot(swapMealSlot.value, foodSearchQuery.value),
+)
+
+const filteredDetailPickerFoods = computed(() =>
+  filterFoodsForSlot(detailMealSlot.value, detailPickerSearch.value),
+)
 
 function barPercent(actual: number, target: number): string {
   if (target <= 0) return '0%'
@@ -428,6 +758,8 @@ async function loadData(): Promise<void> {
         photoSelectedFoodId.value = foodsRes[0].id
       }
     }
+    loadStoredMealPlan()
+    syncActiveSnacksFromLogs()
   } finally {
     loading.value = false
   }
@@ -501,17 +833,156 @@ async function handleUndoWater(): Promise<void> {
   }
 }
 
-async function toggleMealCheck(slot: MealCardSlot): Promise<void> {
+function ensureDraftListForSlot(slot: MealCardSlot): PlannedMealEntry[] {
+  const existing = plannedDrafts.value[slot.mealType]
+  if (existing !== undefined) {
+    return existing.map((e) => ({ ...e }))
+  }
+  return slot.items.map((item) => ({
+    uid: item.draftUid ?? makeDraftUid(),
+    foodId: item.foodId,
+    foodCode: item.foodCode,
+    servings: item.servings,
+  }))
+}
+
+function saveDraftListForSlot(mealType: MealType, entries: PlannedMealEntry[]): void {
+  plannedDrafts.value = {
+    ...plannedDrafts.value,
+    [mealType]: entries,
+  }
+  persistStoredMealPlan()
+}
+
+function resolveRealServerFoodId(foodId: string, foodCode: string): string {
+  if (!foodId.startsWith('offline-')) return foodId
+  const match = foods.value.find((f) => f.code.toUpperCase() === foodCode.toUpperCase())
+  return match?.id ?? foodId
+}
+
+function addSnackSlot(snackType: SnackMealType): void {
+  if (activeSnackSlots.value.includes(snackType)) return
+  if (activeSnackSlots.value.length >= MAX_SNACK_SLOTS) {
+    appStore.pushToast({
+      kind: TOAST_KINDS.Warning,
+      message: 'Mỗi ngày chỉ hỗ trợ tối đa 3 bữa phụ (Phụ sáng, Phụ chiều, Phụ tối).',
+    })
+    return
+  }
+  const next = new Set<SnackMealType>([...activeSnackSlots.value, snackType])
+  activeSnackSlots.value = (['MorningSnack', 'Snack', 'EveningSnack'] as const).filter((s) =>
+    next.has(s),
+  )
+  persistStoredMealPlan()
+}
+
+async function removeSnackSlot(slot: MealCardSlot): Promise<void> {
+  if (!slot.isSnack) return
   busyMealType.value = slot.mealType
   try {
-    if (slot.logged) {
-      await deleteIntakeApi(slot.logged.id)
-    } else if (slot.suggestedFood) {
-      await logIntakeApi({
-        mealType: slot.mealType,
-        foodItemId: slot.suggestedFood.id,
-        servings: 1,
-      })
+    const serverLogs = (summary.value?.intakeLogs ?? []).filter((l) => l.mealType === slot.mealType)
+    for (const log of serverLogs) {
+      await deleteIntakeApi(log.id)
+    }
+    if (serverLogs.length > 0) {
+      summary.value = await getDailySummaryApi()
+    }
+    activeSnackSlots.value = activeSnackSlots.value.filter((s) => s !== slot.mealType)
+    const nextDrafts = { ...plannedDrafts.value }
+    delete nextDrafts[slot.mealType]
+    plannedDrafts.value = nextDrafts
+    persistStoredMealPlan()
+    if (detailMealSlot.value === slot.mealType) {
+      closeMealDetail()
+    }
+    appStore.pushToast({
+      kind: TOAST_KINDS.Success,
+      message: `Đã xoá bữa ${slot.chipLabelVi}.`,
+    })
+  } catch {
+    appStore.pushToast({
+      kind: TOAST_KINDS.Warning,
+      message: 'Không thể xoá bữa phụ lúc này. Vui lòng thử lại.',
+    })
+  } finally {
+    busyMealType.value = null
+  }
+}
+
+function openMealDetail(slot: MealCardSlot): void {
+  detailPickerMode.value = null
+  detailPickerSearch.value = ''
+  detailPickerServings.value = '1'
+  detailMealSlot.value = slot.mealType
+}
+
+function closeMealDetail(): void {
+  detailPickerMode.value = null
+  detailMealSlot.value = null
+}
+
+function openQuickSwap(slot: MealCardSlot): void {
+  foodSearchQuery.value = ''
+  swapServings.value = String(slot.items[0]?.servings ?? 1)
+  swapMealSlot.value = slot.mealType
+}
+
+function openDetailAddFood(): void {
+  detailPickerSearch.value = ''
+  detailPickerServings.value = '1'
+  detailPickerMode.value = { type: 'add' }
+}
+
+function openDetailReplaceFood(item: MealSlotItem): void {
+  detailPickerSearch.value = ''
+  detailPickerServings.value = String(item.servings)
+  detailPickerMode.value = {
+    type: 'replace',
+    itemKey: item.key,
+    logId: item.logId,
+    draftUid: item.draftUid,
+    servings: item.servings,
+  }
+}
+
+async function toggleMealCheck(slot: MealCardSlot): Promise<void> {
+  if (!slot.isEaten && slot.items.length === 0) {
+    openMealDetail(slot)
+    openDetailAddFood()
+    appStore.pushToast({
+      kind: TOAST_KINDS.Warning,
+      message: 'Hãy thêm ít nhất 1 món vào bữa trước khi đánh dấu đã ăn.',
+    })
+    return
+  }
+
+  busyMealType.value = slot.mealType
+  try {
+    if (slot.isEaten) {
+      // Lưu lại danh sách món hiện tại vào bản nháp để không bị mất khi bỏ tích Đã ăn
+      saveDraftListForSlot(
+        slot.mealType,
+        slot.items.map((item) => ({
+          uid: makeDraftUid(),
+          foodId: item.foodId,
+          foodCode: item.foodCode,
+          servings: item.servings,
+        })),
+      )
+      const serverLogs = (summary.value?.intakeLogs ?? []).filter(
+        (l) => l.mealType === slot.mealType,
+      )
+      for (const log of serverLogs) {
+        await deleteIntakeApi(log.id)
+      }
+    } else {
+      for (const item of slot.items) {
+        await logIntakeApi({
+          mealType: slot.mealType,
+          foodItemId: resolveRealServerFoodId(item.foodId, item.foodCode),
+          servings: item.servings,
+        })
+      }
     }
     summary.value = await getDailySummaryApi()
   } catch {
@@ -524,19 +995,188 @@ async function toggleMealCheck(slot: MealCardSlot): Promise<void> {
   }
 }
 
+async function adjustItemServings(
+  slot: MealCardSlot,
+  item: MealSlotItem,
+  delta: number,
+): Promise<void> {
+  const nextServings = Math.round(Math.min(10, Math.max(0.25, item.servings + delta)) * 100) / 100
+  if (nextServings === item.servings) return
+
+  if (item.logId) {
+    busyMealType.value = slot.mealType
+    try {
+      await updateIntakeApi(item.logId, { servings: nextServings })
+      summary.value = await getDailySummaryApi()
+    } catch {
+      appStore.pushToast({
+        kind: TOAST_KINDS.Warning,
+        message: 'Không thể cập nhật khẩu phần lúc này.',
+      })
+    } finally {
+      busyMealType.value = null
+    }
+    return
+  }
+
+  const nextDrafts = ensureDraftListForSlot(slot).map((entry) =>
+    entry.uid === item.draftUid ? { ...entry, servings: nextServings } : entry,
+  )
+  saveDraftListForSlot(slot.mealType, nextDrafts)
+}
+
+async function removeMealItem(slot: MealCardSlot, item: MealSlotItem): Promise<void> {
+  if (item.logId) {
+    busyMealType.value = slot.mealType
+    try {
+      const remainingCount = slot.items.filter((x) => x.logId !== item.logId).length
+      await deleteIntakeApi(item.logId)
+      if (remainingCount === 0) {
+        saveDraftListForSlot(slot.mealType, [])
+      }
+      summary.value = await getDailySummaryApi()
+    } catch {
+      appStore.pushToast({
+        kind: TOAST_KINDS.Warning,
+        message: 'Không thể xoá món ăn lúc này.',
+      })
+    } finally {
+      busyMealType.value = null
+    }
+    return
+  }
+
+  const nextDrafts = ensureDraftListForSlot(slot).filter((entry) => entry.uid !== item.draftUid)
+  saveDraftListForSlot(slot.mealType, nextDrafts)
+}
+
+async function pickFoodInDetailSheet(food: FoodItemDto): Promise<void> {
+  const slot = activeDetailMeal.value
+  const mode = detailPickerMode.value
+  if (!slot || !mode) return
+
+  const servings =
+    Math.round(Math.min(10, Math.max(0.25, Number.parseFloat(detailPickerServings.value) || 1)) * 100) /
+    100
+
+  if (mode.type === 'add') {
+    if (slot.isEaten) {
+      busyMealType.value = slot.mealType
+      try {
+        // Bỏ trạng thái "Đã ăn": chuyển toàn bộ món cũ + món vừa thêm về bản nháp để người dùng chủ động tick lại
+        const nextDrafts: PlannedMealEntry[] = [
+          ...slot.items.map((item) => ({
+            uid: makeDraftUid(),
+            foodId: item.foodId,
+            foodCode: item.foodCode,
+            servings: item.servings,
+          })),
+          {
+            uid: makeDraftUid(),
+            foodId: food.id,
+            foodCode: food.code,
+            servings,
+          },
+        ]
+        saveDraftListForSlot(slot.mealType, nextDrafts)
+
+        const serverLogs = (summary.value?.intakeLogs ?? []).filter(
+          (l) => l.mealType === slot.mealType,
+        )
+        for (const log of serverLogs) {
+          await deleteIntakeApi(log.id)
+        }
+        summary.value = await getDailySummaryApi()
+        detailPickerMode.value = null
+      } catch {
+        appStore.pushToast({
+          kind: TOAST_KINDS.Warning,
+          message: 'Không thể thêm món ăn vào bữa lúc này.',
+        })
+      } finally {
+        busyMealType.value = null
+      }
+      return
+    }
+
+    const nextDrafts = [
+      ...ensureDraftListForSlot(slot),
+      {
+        uid: makeDraftUid(),
+        foodId: food.id,
+        foodCode: food.code,
+        servings,
+      },
+    ]
+    saveDraftListForSlot(slot.mealType, nextDrafts)
+    detailPickerMode.value = null
+    return
+  }
+
+  // mode.type === 'replace'
+  if (mode.logId) {
+    busyMealType.value = slot.mealType
+    try {
+      await updateIntakeApi(mode.logId, {
+        foodItemId: resolveRealServerFoodId(food.id, food.code),
+        servings,
+      })
+      summary.value = await getDailySummaryApi()
+      detailPickerMode.value = null
+    } catch {
+      appStore.pushToast({
+        kind: TOAST_KINDS.Warning,
+        message: 'Không thể đổi món ăn lúc này.',
+      })
+    } finally {
+      busyMealType.value = null
+    }
+    return
+  }
+
+  const nextDrafts = ensureDraftListForSlot(slot).map((entry) =>
+    entry.uid === mode.draftUid
+      ? {
+          ...entry,
+          foodId: food.id,
+          foodCode: food.code,
+          servings,
+        }
+      : entry,
+  )
+  saveDraftListForSlot(slot.mealType, nextDrafts)
+  detailPickerMode.value = null
+}
+
 async function selectFoodForSlot(food: FoodItemDto): Promise<void> {
-  const slot = swapMealSlot.value
-  if (!slot) return
-  const servings = Math.min(10, Math.max(0.5, Number.parseFloat(swapServings.value) || 1))
-  busyMealType.value = slot
+  const slotType = swapMealSlot.value
+  if (!slotType) return
+  const slot = mealSlots.value.find((s) => s.mealType === slotType)
+  const servings =
+    Math.round(Math.min(10, Math.max(0.25, Number.parseFloat(swapServings.value) || 1)) * 100) / 100
+
+  if (slot && !slot.isEaten) {
+    saveDraftListForSlot(slotType, [
+      {
+        uid: makeDraftUid(),
+        foodId: food.id,
+        foodCode: food.code,
+        servings,
+      },
+    ])
+    swapMealSlot.value = null
+    return
+  }
+
+  busyMealType.value = slotType
   try {
-    const existing = (summary.value?.intakeLogs ?? []).filter((l) => l.mealType === slot)
+    const existing = (summary.value?.intakeLogs ?? []).filter((l) => l.mealType === slotType)
     for (const oldLog of existing) {
       await deleteIntakeApi(oldLog.id)
     }
     await logIntakeApi({
-      mealType: slot,
-      foodItemId: food.id,
+      mealType: slotType,
+      foodItemId: resolveRealServerFoodId(food.id, food.code),
       servings,
     })
     summary.value = await getDailySummaryApi()
@@ -972,22 +1612,27 @@ onMounted(async () => {
       </div>
     </section>
 
-    <!-- Các bữa ăn (4 bữa — Image #5) -->
+    <!-- Các bữa ăn (3 bữa chính + tối đa 3 bữa phụ) -->
     <section class="space-y-3">
       <div class="flex items-baseline justify-between">
         <h2 class="text-xl font-extrabold text-white">Các bữa ăn</h2>
-        <span class="text-xs text-white/55">4 bữa</span>
+        <span class="text-xs font-medium text-white/55 tabular-nums">{{ mealSlots.length }} bữa</span>
       </div>
 
       <div class="space-y-3">
         <div
           v-for="slot in mealSlots"
           :key="slot.mealType"
-          class="flex items-center justify-between gap-3 rounded-[1.7rem] border border-white/8 bg-[#14181e] p-4"
+          role="button"
+          tabindex="0"
+          class="flex cursor-pointer items-center justify-between gap-3 rounded-[1.7rem] border border-white/8 bg-[#14181e] p-4 transition hover:border-[#c8f135]/35"
+          @click="openMealDetail(slot)"
+          @keydown.enter.prevent="openMealDetail(slot)"
+          @keydown.space.prevent="openMealDetail(slot)"
         >
           <div class="flex min-w-0 items-center gap-3.5">
             <div
-              class="flex h-15 w-15 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-white/10 bg-white/[0.05] text-2xl"
+              class="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/[0.05] text-2xl"
             >
               <img
                 v-if="slot.imageUrl"
@@ -1008,15 +1653,15 @@ onMounted(async () => {
                 </span>
                 <button
                   type="button"
-                  class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border transition"
+                  class="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full border transition"
                   :class="
-                    slot.logged
+                    slot.isEaten
                       ? 'border-[#c8f135] bg-[#c8f135]/18 text-[#c8f135]'
                       : 'border-white/30 text-transparent hover:border-white/60'
                   "
                   :aria-label="`Đánh dấu đã ăn bữa ${slot.headerVi}`"
                   :disabled="busyMealType === slot.mealType"
-                  @click="toggleMealCheck(slot)"
+                  @click.stop="toggleMealCheck(slot)"
                 >
                   <Check class="h-3.5 w-3.5" />
                 </button>
@@ -1038,17 +1683,45 @@ onMounted(async () => {
 
             <button
               type="button"
-              class="min-h-11 min-w-14 cursor-pointer rounded-full border border-white/16 bg-white/[0.05] px-3.5 text-xs font-bold text-white transition hover:border-[#c8f135]/50"
-              @click="
-                foodSearchQuery = '';
-                swapServings = '1';
-                swapMealSlot = slot.mealType
-              "
+              class="min-h-10 min-w-14 cursor-pointer rounded-full border border-white/16 bg-white/[0.05] px-3.5 text-xs font-bold text-white transition hover:border-[#c8f135]/50"
+              @click.stop="openQuickSwap(slot)"
             >
               Đổi
             </button>
           </div>
         </div>
+
+        <!-- Khung nét đứt thêm bữa phụ (quy tắc tối đa 3 bữa phụ: Phụ sáng, Phụ chiều, Phụ tối) -->
+        <div
+          v-if="availableSnackSlotsToAdd.length > 0"
+          class="rounded-[1.7rem] border border-dashed border-[#c8f135]/40 bg-white/[0.02] px-4 py-5 text-center"
+        >
+          <p class="text-sm font-extrabold text-white">
+            + Thêm bữa phụ (tối đa {{ MAX_SNACK_SLOTS }})
+          </p>
+          <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <button
+              v-for="snack in availableSnackSlotsToAdd"
+              :key="snack.mealType"
+              type="button"
+              class="min-h-10 cursor-pointer rounded-full border border-white/14 bg-white/[0.05] px-4 py-1.5 text-xs font-bold text-white/85 transition hover:border-[#c8f135]/55 hover:bg-[#c8f135]/12 hover:text-white"
+              @click="addSnackSlot(snack.mealType as SnackMealType)"
+            >
+              {{ snack.chipLabelVi }}
+            </button>
+          </div>
+        </div>
+
+        <p
+          v-else
+          class="rounded-2xl border border-white/8 bg-white/[0.02] px-4 py-2.5 text-center text-xs text-white/55"
+        >
+          Đã thêm đủ {{ MAX_SNACK_SLOTS }}/{{ MAX_SNACK_SLOTS }} bữa phụ hôm nay · Chạm vào bữa phụ bất kỳ để tuỳ chỉnh hoặc xoá bớt.
+        </p>
+
+        <p class="pt-1 text-center text-[11px] text-white/45">
+          Số liệu dinh dưỡng chỉ là ước tính, không thay thế tư vấn y tế.
+        </p>
       </div>
     </section>
 
@@ -1348,9 +2021,11 @@ onMounted(async () => {
                 class="min-h-12 w-full rounded-2xl border border-white/12 bg-[#11151c] px-3 text-base font-semibold text-white"
               >
                 <option value="Breakfast">Bữa sáng</option>
+                <option value="MorningSnack">Phụ sáng</option>
                 <option value="Lunch">Bữa trưa</option>
                 <option value="Snack">Phụ chiều</option>
                 <option value="Dinner">Bữa tối</option>
+                <option value="EveningSnack">Phụ tối</option>
               </select>
             </label>
 
@@ -1362,7 +2037,7 @@ onMounted(async () => {
               >
                 <option value="">Chỉ lưu ảnh</option>
                 <option
-                  v-for="f in foods.filter((x) => photoMealType !== 'Snack' || x.isSnackAllowed)"
+                  v-for="f in foods.filter((x) => !isSnackMealType(photoMealType) || x.isSnackAllowed)"
                   :key="f.id"
                   :value="f.id"
                 >
@@ -1384,11 +2059,316 @@ onMounted(async () => {
       </div>
     </MemberBottomSheet>
 
-    <!-- Bảng trượt Đổi món ăn cho từng bữa -->
+    <!-- Bảng trượt CHI TIẾT BỮA ĂN (tổng Calo, thanh Macro 3 màu, tăng/giảm khẩu phần, Đổi món, Xoá, + Thêm món vào bữa) -->
+    <MemberBottomSheet :open="activeDetailMeal !== null" @close="closeMealDetail">
+      <div v-if="activeDetailMeal" class="space-y-4 pb-2">
+        <!-- Chế độ 1: Tổng quan bữa ăn -->
+        <template v-if="detailPickerMode === null">
+          <!-- Header: Tên bữa + Tổng kcal + Nút Đã ăn -->
+          <div class="flex items-start justify-between gap-3 pt-1">
+            <div>
+              <p class="text-xs font-bold tracking-[0.14em] text-white/55 uppercase">
+                {{ activeDetailMeal.sheetHeaderVi }}
+              </p>
+              <p class="mt-0.5 text-3xl font-black tracking-tight text-white tabular-nums">
+                {{ formatNumberVi(activeDetailMeal.displayKcal) }} kcal
+              </p>
+            </div>
+
+            <button
+              type="button"
+              class="flex cursor-pointer flex-col items-center gap-1 disabled:opacity-50"
+              :disabled="busyMealType === activeDetailMeal.mealType"
+              :aria-label="`Đánh dấu đã ăn ${activeDetailMeal.sheetHeaderVi}`"
+              @click="toggleMealCheck(activeDetailMeal)"
+            >
+              <span
+                class="flex h-9 w-9 items-center justify-center rounded-full border-2 transition"
+                :class="
+                  activeDetailMeal.isEaten
+                    ? 'border-[#c8f135] bg-[#c8f135] text-[#0b0e11]'
+                    : 'border-white/50 text-transparent hover:border-[#c8f135]'
+                "
+              >
+                <Check class="h-4.5 w-4.5 stroke-[2.75]" />
+              </span>
+              <span
+                class="text-xs font-bold"
+                :class="activeDetailMeal.isEaten ? 'text-[#c8f135]' : 'text-white/70'"
+              >
+                Đã ăn
+              </span>
+            </button>
+          </div>
+
+          <!-- Thanh phân bổ Macro 3 màu + tóm tắt Đạm · Tinh bột · Béo -->
+          <div class="space-y-2">
+            <div class="flex h-2 w-full overflow-hidden rounded-full bg-white/10">
+              <div
+                class="h-full bg-[#ff4d7d] transition-all duration-300"
+                :style="{ width: detailMacroBarWidths.protein }"
+              />
+              <div
+                class="h-full bg-[#f5b942] transition-all duration-300"
+                :style="{ width: detailMacroBarWidths.carb }"
+              />
+              <div
+                class="h-full bg-[#2bc4ff] transition-all duration-300"
+                :style="{ width: detailMacroBarWidths.fat }"
+              />
+            </div>
+            <p class="text-sm font-medium text-white/75 tabular-nums">
+              Đạm {{ activeDetailMeal.totalProteinG }}g · Tinh bột
+              {{ activeDetailMeal.totalCarbG }}g · Béo {{ activeDetailMeal.totalFatG }}g
+            </p>
+          </div>
+
+          <!-- Danh sách món ăn trong bữa -->
+          <div v-if="activeDetailMeal.items.length > 0" class="max-h-72 space-y-3 overflow-y-auto pr-0.5">
+            <div
+              v-for="item in activeDetailMeal.items"
+              :key="item.key"
+              class="overflow-hidden rounded-[1.35rem] border border-white/10 bg-white/[0.04]"
+            >
+              <div class="flex items-center justify-between gap-3 p-3.5">
+                <div class="flex min-w-0 items-center gap-3">
+                  <div
+                    class="flex h-13 w-13 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/[0.05] text-xl"
+                  >
+                    <img
+                      v-if="item.imageUrl"
+                      :src="item.imageUrl"
+                      :alt="item.foodName"
+                      loading="lazy"
+                      decoding="async"
+                      class="h-full w-full object-cover"
+                      @error="markFoodImageBroken(item.imageUrl)"
+                    />
+                    <span v-else aria-hidden="true">{{ activeDetailMeal.fallbackEmoji }}</span>
+                  </div>
+
+                  <div class="min-w-0">
+                    <p class="truncate text-sm font-extrabold text-white">
+                      {{ item.foodName }}
+                    </p>
+                    <p class="mt-0.5 truncate text-xs font-bold text-[#c8f135] tabular-nums">
+                      {{ formatServingsVi(item.servings) }} phần · {{ item.servingUnit }}
+                    </p>
+                    <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-white/75 tabular-nums">
+                      <span class="font-extrabold text-white">
+                        {{ formatNumberVi(Math.round(item.kcal)) }} kcal
+                      </span>
+                      <span class="inline-flex items-center gap-1">
+                        <span class="h-1.5 w-1.5 rounded-full bg-[#ff4d7d]" aria-hidden="true" />
+                        Đ {{ Math.round(item.proteinG) }}
+                      </span>
+                      <span class="inline-flex items-center gap-1">
+                        <span class="h-1.5 w-1.5 rounded-full bg-[#f5b942]" aria-hidden="true" />
+                        C {{ Math.round(item.carbG) }}
+                      </span>
+                      <span class="inline-flex items-center gap-1">
+                        <span class="h-1.5 w-1.5 rounded-full bg-[#2bc4ff]" aria-hidden="true" />
+                        B {{ Math.round(item.fatG) }}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Stepper khẩu phần − 0,25 + -->
+                <div class="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/14 bg-white/[0.06] text-white transition hover:border-[#c8f135]/50 disabled:opacity-40"
+                    aria-label="Giảm khẩu phần"
+                    :disabled="busyMealType === activeDetailMeal.mealType || item.servings <= 0.25"
+                    @click="adjustItemServings(activeDetailMeal, item, -0.25)"
+                  >
+                    <Minus class="h-3.5 w-3.5" />
+                  </button>
+                  <span class="min-w-8 text-center text-sm font-extrabold text-white tabular-nums">
+                    {{ formatServingsVi(item.servings) }}
+                  </span>
+                  <button
+                    type="button"
+                    class="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/14 bg-white/[0.06] text-white transition hover:border-[#c8f135]/50 disabled:opacity-40"
+                    aria-label="Tăng khẩu phần"
+                    :disabled="busyMealType === activeDetailMeal.mealType || item.servings >= 10"
+                    @click="adjustItemServings(activeDetailMeal, item, 0.25)"
+                  >
+                    <Plus class="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <!-- Thanh nút Đổi món | Xoá -->
+              <div class="grid grid-cols-2 divide-x divide-white/8 border-t border-white/8">
+                <button
+                  type="button"
+                  class="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 text-xs font-bold text-white/85 transition hover:bg-white/[0.04] hover:text-white disabled:opacity-50"
+                  :disabled="busyMealType === activeDetailMeal.mealType"
+                  @click="openDetailReplaceFood(item)"
+                >
+                  <ArrowLeftRight class="h-3.5 w-3.5" />
+                  <span>Đổi món</span>
+                </button>
+                <button
+                  type="button"
+                  class="flex min-h-11 cursor-pointer items-center justify-center gap-1.5 text-xs font-bold text-white/75 transition hover:bg-rose-500/12 hover:text-rose-300 disabled:opacity-50"
+                  :disabled="busyMealType === activeDetailMeal.mealType"
+                  @click="removeMealItem(activeDetailMeal, item)"
+                >
+                  <Trash2 class="h-3.5 w-3.5" />
+                  <span>Xoá</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div
+            v-else
+            class="rounded-2xl border border-dashed border-white/15 bg-white/[0.02] px-4 py-6 text-center text-xs text-white/60"
+          >
+            Bữa này hiện chưa có món nào. Bấm nút bên dưới để thêm món từ danh sách.
+          </div>
+
+          <!-- Nút + Thêm món vào bữa ăn -->
+          <button
+            type="button"
+            class="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-white/16 bg-transparent px-4 text-sm font-bold text-white transition hover:border-[#c8f135]/55 hover:bg-white/[0.03]"
+            :disabled="busyMealType === activeDetailMeal.mealType"
+            @click="openDetailAddFood"
+          >
+            <Plus class="h-4 w-4" />
+            <span>Thêm món vào bữa ăn</span>
+          </button>
+
+          <!-- Nút Xóa bữa ăn (dành cho các bữa phụ) -->
+          <button
+            v-if="activeDetailMeal.isSnack"
+            type="button"
+            class="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-rose-400/30 bg-rose-500/10 px-4 text-sm font-bold text-rose-300 transition hover:border-rose-400/55 hover:bg-rose-500/18 disabled:opacity-50"
+            :disabled="busyMealType === activeDetailMeal.mealType"
+            @click="removeSnackSlot(activeDetailMeal)"
+          >
+            <Trash2 class="h-4 w-4" />
+            <span>Xóa bữa ăn</span>
+          </button>
+
+          <!-- Nút chính Xong -->
+          <button
+            type="button"
+            class="flex min-h-13 w-full cursor-pointer items-center justify-center rounded-full bg-[#c8f135] text-base font-extrabold text-[#0b0e11] transition hover:brightness-105"
+            @click="closeMealDetail"
+          >
+            Xong
+          </button>
+        </template>
+
+        <!-- Chế độ 2: Chọn món để Thêm vào bữa hoặc Đổi món (nội tuyến trong cùng bottom sheet) -->
+        <template v-else>
+          <div class="flex items-center gap-2.5 pt-1">
+            <button
+              type="button"
+              class="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-white/[0.05] text-white transition hover:border-[#c8f135]/50"
+              aria-label="Quay lại chi tiết bữa ăn"
+              @click="detailPickerMode = null"
+            >
+              <ArrowLeft class="h-4 w-4" />
+            </button>
+            <div class="min-w-0">
+              <p class="truncate text-base font-extrabold text-white">
+                {{
+                  detailPickerMode.type === 'add'
+                    ? `Thêm món vào ${activeDetailMeal.chipLabelVi}`
+                    : `Đổi món · ${activeDetailMeal.chipLabelVi}`
+                }}
+              </p>
+              <p class="truncate text-xs text-white/55">
+                {{
+                  activeDetailMeal.isSnack
+                    ? 'Danh sách món phụ lành mạnh tính sẵn Calo, Đạm, Carb, Béo'
+                    : 'Chọn món từ danh mục món Việt & Eat Clean tính sẵn Calo, Macro'
+                }}
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2">
+            <input
+              v-model="detailPickerSearch"
+              type="search"
+              placeholder="Tìm cá hồi, ức gà, salad, phở..."
+              class="col-span-2 min-h-12 rounded-2xl border border-white/12 bg-[#11151c] px-3.5 text-base text-white placeholder:text-white/40"
+            />
+            <input
+              v-model="detailPickerServings"
+              type="number"
+              step="0.25"
+              min="0.25"
+              max="10"
+              aria-label="Số khẩu phần"
+              placeholder="Khẩu phần"
+              class="min-h-12 rounded-2xl border border-white/12 bg-[#11151c] px-3 text-center text-base font-bold text-white"
+            />
+          </div>
+
+          <div class="max-h-80 space-y-2 overflow-y-auto pr-0.5">
+            <button
+              v-for="food in filteredDetailPickerFoods"
+              :key="food.id"
+              type="button"
+              class="flex min-h-16 w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-left transition hover:border-[#c8f135]/50 disabled:opacity-50"
+              :disabled="busyMealType === activeDetailMeal.mealType"
+              @click="pickFoodInDetailSheet(food)"
+            >
+              <div class="flex min-w-0 items-center gap-3">
+                <div
+                  class="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/10 bg-white/[0.05] text-lg"
+                >
+                  <img
+                    v-if="getFoodPhoto(food.code, food.imageUrl)"
+                    :src="getFoodPhoto(food.code, food.imageUrl)!"
+                    :alt="food.name"
+                    loading="lazy"
+                    decoding="async"
+                    class="h-full w-full object-cover"
+                    @error="markFoodImageBroken(getFoodPhoto(food.code, food.imageUrl))"
+                  />
+                  <span v-else aria-hidden="true">🍲</span>
+                </div>
+                <div class="min-w-0">
+                  <p class="truncate text-sm font-bold text-white">{{ food.name }}</p>
+                  <p class="truncate text-xs text-white/55">
+                    {{ food.servingUnit }} · Đạm
+                    {{ roundMacro(food.proteinG * Math.min(10, Math.max(0.25, Number.parseFloat(detailPickerServings) || 1))) }}g
+                    · Carb
+                    {{ roundMacro(food.carbG * Math.min(10, Math.max(0.25, Number.parseFloat(detailPickerServings) || 1))) }}g
+                    · Béo
+                    {{ roundMacro(food.fatG * Math.min(10, Math.max(0.25, Number.parseFloat(detailPickerServings) || 1))) }}g
+                  </p>
+                </div>
+              </div>
+              <span class="shrink-0 text-xs font-extrabold text-[#c8f135] tabular-nums">
+                {{ formatNumberVi(Math.round(food.calories * Math.min(10, Math.max(0.25, Number.parseFloat(detailPickerServings) || 1)))) }} kcal
+              </span>
+            </button>
+
+            <p
+              v-if="filteredDetailPickerFoods.length === 0"
+              class="py-6 text-center text-xs text-white/55"
+            >
+              Không tìm thấy món ăn phù hợp với từ khoá.
+            </p>
+          </div>
+        </template>
+      </div>
+    </MemberBottomSheet>
+
+    <!-- Bảng trượt Đổi món ăn nhanh từ nút Đổi ngoài thẻ bữa ăn -->
     <MemberBottomSheet
       :open="swapMealSlot !== null"
       title="Đổi món ăn"
-      subtitle="Danh mục thực phẩm Việt Nam tính sẵn Calo, Đạm, Tinh bột, Béo"
+      subtitle="Danh mục món Việt & Eat Clean tính sẵn Calo, Đạm, Tinh bột, Béo"
       @close="swapMealSlot = null"
     >
       <div class="space-y-3 pb-2">
@@ -1396,14 +2376,14 @@ onMounted(async () => {
           <input
             v-model="foodSearchQuery"
             type="search"
-            placeholder="Tìm phở bò, cơm tấm, bún gà..."
+            placeholder="Tìm cá hồi, ức gà, salad, phở bò..."
             class="col-span-2 min-h-12 rounded-2xl border border-white/12 bg-[#11151c] px-3.5 text-base text-white placeholder:text-white/40"
           />
           <input
             v-model="swapServings"
             type="number"
-            step="0.5"
-            min="0.5"
+            step="0.25"
+            min="0.25"
             max="10"
             placeholder="Khẩu phần"
             class="min-h-12 rounded-2xl border border-white/12 bg-[#11151c] px-3 text-center text-base font-bold text-white"
@@ -1436,13 +2416,17 @@ onMounted(async () => {
               <div class="min-w-0">
                 <p class="truncate text-sm font-bold text-white">{{ food.name }}</p>
                 <p class="truncate text-xs text-white/55">
-                  {{ food.servingUnit }} · Đạm {{ food.proteinG }}g · Carb {{ food.carbG }}g · Béo
-                  {{ food.fatG }}g
+                  {{ food.servingUnit }} · Đạm
+                  {{ roundMacro(food.proteinG * Math.min(10, Math.max(0.25, Number.parseFloat(swapServings) || 1))) }}g
+                  · Carb
+                  {{ roundMacro(food.carbG * Math.min(10, Math.max(0.25, Number.parseFloat(swapServings) || 1))) }}g
+                  · Béo
+                  {{ roundMacro(food.fatG * Math.min(10, Math.max(0.25, Number.parseFloat(swapServings) || 1))) }}g
                 </p>
               </div>
             </div>
             <span class="shrink-0 text-xs font-extrabold text-[#c8f135] tabular-nums">
-              {{ Math.round(food.calories) }} kcal
+              {{ formatNumberVi(Math.round(food.calories * Math.min(10, Math.max(0.25, Number.parseFloat(swapServings) || 1)))) }} kcal
             </span>
           </button>
         </div>

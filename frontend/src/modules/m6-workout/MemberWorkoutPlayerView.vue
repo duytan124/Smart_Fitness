@@ -624,8 +624,17 @@ async function handleStartSession(): Promise<void> {
   clearFeedback()
   sessionLoading.value = true
   try {
+    const plannedExercises = displayItems.value
+      .filter((item) => Boolean(item.effectiveExerciseId))
+      .map((item) => ({
+        exerciseId: item.effectiveExerciseId!,
+        targetSets: Math.max(1, item.setsTarget),
+      }))
+
     const created = await startWorkoutSessionApi({
       planId: activePlan.value?.id ?? null,
+      dayIndex: selectedDay.value,
+      plannedExercises: plannedExercises.length > 0 ? plannedExercises : null,
       note: sessionNote.value.trim() || null,
     })
     activeSession.value = created
@@ -665,7 +674,9 @@ async function handleFinishSession(): Promise<void> {
     syncedSetCache.value = []
     substitutions.value = {}
     saveActiveSessionToStorage(null)
-    feedbackSuccess.value = `Đã kết thúc buổi tập (${finished.sets.length} hiệp đã lưu trên máy chủ).`
+    feedbackSuccess.value = finished.isDailyPlanCompleted
+      ? `Đã hoàn thành toàn bộ ${finished.completedExerciseCount}/${finished.plannedExerciseCount} bài đề ra — +1 Streak (${finished.sets.length} hiệp đã lưu)!`
+      : `Đã kết thúc buổi tập (${finished.sets.length} hiệp đã lưu). Cần hoàn thành đủ toàn bộ bài & số hiệp đề ra trong ngày để được tính Streak.`
     progressData.value = null
     if (activeTab.value === 'progress') {
       await loadProgress()
@@ -1984,6 +1995,7 @@ onBeforeUnmount(() => {
         <div class="rounded-[1.5rem] border border-[#2bc4ff]/28 bg-[#2bc4ff]/10 p-3.5 text-xs leading-relaxed text-[#d4f1ff]">
           <p class="font-bold text-white">Quy tắc chuỗi ngày tập (BR-14)</p>
           <p class="mt-0.5">
+            Chỉ tính <strong>+1 Streak</strong> khi <strong>hoàn thành toàn bộ bài tập &amp; đủ số hiệp đề ra</strong> trong ngày rồi kết thúc buổi (hoặc check-in QR tại phòng tập).
             <strong>Nghỉ 1 ngày vẫn giữ Streak</strong>; <strong>nghỉ ≥ 2 ngày liên tiếp</strong> sẽ đặt lại chuỗi.
             Gần nhất: <strong>{{ formatVietnamDateOnly(progressData.streak.lastActiveDate) }}</strong>.
           </p>
@@ -2060,12 +2072,22 @@ onBeforeUnmount(() => {
               <span
                 class="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold"
                 :class="
-                  s.finishedAt
+                  s.finishedAt && s.isDailyPlanCompleted
                     ? 'border-[#c8f135]/35 bg-[#c8f135]/14 text-[#c8f135]'
-                    : 'border-amber-400/35 bg-amber-400/15 text-amber-200'
+                    : s.finishedAt
+                      ? 'border-white/15 bg-white/[0.06] text-white/75'
+                      : 'border-amber-400/35 bg-amber-400/15 text-amber-200'
                 "
               >
-                {{ s.finishedAt ? 'Hoàn thành' : 'Đang tập' }}
+                {{
+                  s.finishedAt && s.isDailyPlanCompleted
+                    ? '+1 Streak'
+                    : s.finishedAt
+                      ? s.plannedExerciseCount > 0
+                        ? `Hoàn thành (${s.completedExerciseCount}/${s.plannedExerciseCount} bài)`
+                        : 'Hoàn thành'
+                      : 'Đang tập'
+                }}
               </span>
             </li>
           </ul>

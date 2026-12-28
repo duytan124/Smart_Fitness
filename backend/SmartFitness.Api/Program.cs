@@ -178,12 +178,15 @@ if (app.Environment.IsDevelopment() || args.Contains("--seed-admin", StringCompa
     }
 }
 
-if (args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
+if (app.Environment.IsDevelopment() || args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
 {
     try
     {
         await CoreCatalogSeeder.SeedAsync(app.Services, app.Logger);
-        await KnowledgeCatalogSeeder.SeedAsync(app.Services, app.Logger);
+        if (args.Contains("--seed", StringComparer.OrdinalIgnoreCase))
+        {
+            await KnowledgeCatalogSeeder.SeedAsync(app.Services, app.Logger);
+        }
     }
     catch (Exception ex)
     {

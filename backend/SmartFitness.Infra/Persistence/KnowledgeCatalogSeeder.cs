@@ -96,9 +96,9 @@ public static class KnowledgeCatalogSeeder
         new(
             "INT_STREAK_RULE",
             "Luật tính chuỗi ngày tập (Streak) — nghỉ 1 ngày giữ chuỗi",
-            "Mỗi ngày hoàn thành buổi tập hợp lệ trên ứng dụng sẽ nối tiếp chuỗi ngày tập (Streak). Hệ thống cho phép hội viên nghỉ phục hồi xen kẽ 1 ngày mà vẫn giữ nguyên chuỗi Streak; nếu nghỉ liên tiếp từ 2 ngày trở lên không có buổi tập hoàn thành, chuỗi sẽ được đặt lại.",
+            "Hội viên được ghi nhận 1 ngày vào chuỗi tập (Streak) khi hoàn thành toàn bộ bài tập và đủ số hiệp đề ra trong ngày rồi kết thúc buổi tập (hoặc khi check-in QR hợp lệ tại phòng tập). Hệ thống cho phép nghỉ phục hồi xen kẽ 1 ngày mà vẫn giữ nguyên chuỗi Streak; nếu nghỉ liên tiếp từ 2 ngày trở lên, chuỗi sẽ được đặt lại.",
             KnowledgeVisibility.Internal,
-            ["streak", "chuỗi ngày tập", "nghỉ 1 ngày", "giữ chuỗi", "ngày nghỉ phục hồi"]),
+            ["streak", "chuỗi ngày tập", "nghỉ 1 ngày", "giữ chuỗi", "ngày nghỉ phục hồi", "hoàn thành bài tập"]),
         new(
             "INT_ACTIVE_FACILITIES",
             "Tiện ích & quy tắc khu vực tập hội viên Active",

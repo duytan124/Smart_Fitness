@@ -3,19 +3,26 @@ namespace SmartFitness.Core.Enums;
 public enum MealType
 {
     Breakfast,
+    MorningSnack,
     Lunch,
+    Snack,
     Dinner,
-    Snack
+    EveningSnack
 }
 
 public static class NutritionLabels
 {
+    public static bool IsSnack(this MealType mealType) =>
+        mealType is MealType.Snack or MealType.MorningSnack or MealType.EveningSnack;
+
     public static string ToVietnameseLabel(this MealType mealType) => mealType switch
     {
         MealType.Breakfast => "Bữa sáng",
+        MealType.MorningSnack => "Phụ sáng",
         MealType.Lunch => "Bữa trưa",
         MealType.Dinner => "Bữa tối",
         MealType.Snack => "Bữa phụ",
+        MealType.EveningSnack => "Phụ tối",
         _ => mealType.ToString()
     };
 

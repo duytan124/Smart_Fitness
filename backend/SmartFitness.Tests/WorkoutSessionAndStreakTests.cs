@@ -515,4 +515,156 @@ public class WorkoutSessionAndStreakTests
         Assert.Equal(finished1.FinishedAt, finished2.FinishedAt);
         Assert.Equal("Hoàn thành tốt", finished2.Note);
     }
+
+    [Fact]
+    public async Task DailyPlanCompletionStreak_RequiresAllPlannedExercisesAndTargetSetsFinished()
+    {
+        await using var db = CreateDbContext();
+        var (member, _, _, _) = await SeedUsersAsync(db);
+        var squat = CreateExercise("BARBELL_SQUAT", "Squat tạ đòn", MuscleGroup.Legs);
+        var rdl = CreateExercise("ROMANIAN_DEADLIFT", "Romanian Deadlift", MuscleGroup.Legs);
+        var legPress = CreateExercise("LEG_PRESS", "Đạp đùi máy", MuscleGroup.Legs);
+        db.Exercises.AddRange(squat, rdl, legPress);
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db);
+        var nowUtc = VietnamTime.NowUtc;
+
+        var planned = new PlannedExerciseTargetInput[]
+        {
+            new(squat.Id, 2),
+            new(rdl.Id, 2),
+        };
+
+        // 1. Buổi tập mới bắt đầu, chưa kết thúc -> KHÔNG tính chuỗi
+        var unfinished = await service.StartSessionAsync(
+            member.Id,
+            new StartWorkoutSessionRequest(null, null, "Đang tập", DayIndex: 1, PlannedExercises: planned));
+        await service.SyncSetsBatchAsync(member.Id, unfinished.Id, new SyncWorkoutSetsRequest(
+        [
+            new WorkoutSetSyncItem(Guid.NewGuid(), squat.Id, null, 1, 10, 60m, 8m, null, nowUtc, false),
+            new WorkoutSetSyncItem(Guid.NewGuid(), squat.Id, null, 2, 10, 60m, 8m, null, nowUtc.AddMinutes(2), false),
+            new WorkoutSetSyncItem(Guid.NewGuid(), rdl.Id, null, 1, 10, 50m, 8m, null, nowUtc.AddMinutes(4), false),
+            new WorkoutSetSyncItem(Guid.NewGuid(), rdl.Id, null, 2, 10, 50m, 8m, null, nowUtc.AddMinutes(6), false),
+        ]));
+
+        var progressUnfinished = await service.GetMemberProgressAsync(member.Id, member.Id, UserRole.Member);
+        Assert.Equal(0, progressUnfinished.Streak.CurrentStreak);
+        Assert.Equal(0, progressUnfinished.Streak.TotalActiveDays);
+
+        // 2. Buổi kết thúc sớm khi mới tập đủ Squat, thiếu 1 hiệp của RDL -> vẫn lưu lịch sử nhưng KHÔNG tính chuỗi
+        var incomplete = await service.StartSessionAsync(
+            member.Id,
+            new StartWorkoutSessionRequest(null, null, "Kết thúc sớm", DayIndex: 1, PlannedExercises: planned));
+        await service.SyncSetsBatchAsync(member.Id, incomplete.Id, new SyncWorkoutSetsRequest(
+        [
+            new WorkoutSetSyncItem(Guid.NewGuid(), squat.Id, null, 1, 10, 60m, 8m, null, nowUtc, false),
+            new WorkoutSetSyncItem(Guid.NewGuid(), squat.Id, null, 2, 10, 60m, 8m, null, nowUtc.AddMinutes(2), false),
+            new WorkoutSetSyncItem(Guid.NewGuid(), rdl.Id, null, 1, 10, 50m, 8m, null, nowUtc.AddMinutes(4), false),
+        ]));
+        var finishedIncomplete = await service.FinishSessionAsync(member.Id, incomplete.Id, null);
+        Assert.False(finishedIncomplete.IsDailyPlanCompleted);
+        Assert.Equal(2, finishedIncomplete.PlannedExerciseCount);
+        Assert.Equal(1, finishedIncomplete.CompletedExerciseCount);
+
+        var progressIncomplete = await service.GetMemberProgressAsync(member.Id, member.Id, UserRole.Member);
+        Assert.Equal(0, progressIncomplete.Streak.CurrentStreak);
+
+        // 3. Buổi ngày nghỉ (0 bài tập đề ra) -> không được tính chuỗi
+        var restSession = await service.StartSessionAsync(
+            member.Id,
+            new StartWorkoutSessionRequest(null, null, "Ngày nghỉ", DayIndex: 7, PlannedExercises: []));
+        var finishedRest = await service.FinishSessionAsync(member.Id, restSession.Id, null);
+        Assert.False(finishedRest.IsDailyPlanCompleted);
+
+        // 4. Hoàn thành đủ tất cả bài & đủ số hiệp đề ra (có 1 bài đổi sang Leg Press qua SubstitutedFromExerciseId) -> ĐƯỢC tính +1 Streak
+        var complete = await service.StartSessionAsync(
+            member.Id,
+            new StartWorkoutSessionRequest(null, null, "Hoàn thành đủ bài", DayIndex: 1, PlannedExercises: planned));
+        await service.SyncSetsBatchAsync(member.Id, complete.Id, new SyncWorkoutSetsRequest(
+        [
+            new WorkoutSetSyncItem(Guid.NewGuid(), squat.Id, null, 1, 10, 60m, 8m, null, nowUtc, false),
+            new WorkoutSetSyncItem(Guid.NewGuid(), squat.Id, null, 2, 10, 60m, 8m, null, nowUtc.AddMinutes(2), false),
+            new WorkoutSetSyncItem(Guid.NewGuid(), legPress.Id, rdl.Id, 1, 12, 80m, 8m, "Đổi máy", nowUtc.AddMinutes(4), false),
+            new WorkoutSetSyncItem(Guid.NewGuid(), legPress.Id, rdl.Id, 2, 12, 80m, 8.5m, "Đổi máy", nowUtc.AddMinutes(6), false),
+        ]));
+        var finishedComplete = await service.FinishSessionAsync(member.Id, complete.Id, null);
+        Assert.True(finishedComplete.IsDailyPlanCompleted);
+        Assert.Equal(2, finishedComplete.PlannedExerciseCount);
+        Assert.Equal(2, finishedComplete.CompletedExerciseCount);
+
+        var progressComplete = await service.GetMemberProgressAsync(member.Id, member.Id, UserRole.Member);
+        Assert.Equal(1, progressComplete.Streak.CurrentStreak);
+        Assert.Equal(1, progressComplete.Streak.TotalActiveDays);
+    }
+
+    [Fact]
+    public async Task StartSessionWithPlanId_AutoResolvesDayExercisesFromPlanAndCombinesWithQrCheckin()
+    {
+        await using var db = CreateDbContext();
+        var (member, _, pt, _) = await SeedUsersAsync(db);
+        var bench = CreateExercise("BENCH_PRESS", "Đẩy ngực", MuscleGroup.Chest);
+        db.Exercises.Add(bench);
+
+        var nowUtc = VietnamTime.NowUtc;
+        var today = VietnamTime.Today;
+        var twoDaysAgo = today.AddDays(-2);
+
+        var plan = new WorkoutPlan
+        {
+            Id = Guid.NewGuid(),
+            MemberId = member.Id,
+            PtId = pt.Id,
+            Title = "Giáo án Ngực",
+            Source = WorkoutPlanSource.PtManual,
+            Status = WorkoutPlanStatus.Published,
+            ReviewedByPt = true,
+            IsActive = true,
+            CreatedAt = nowUtc,
+            UpdatedAt = nowUtc
+        };
+        db.WorkoutPlans.Add(plan);
+        db.WorkoutPlanItems.Add(new WorkoutPlanItem
+        {
+            Id = Guid.NewGuid(),
+            PlanId = plan.Id,
+            DayIndex = 1,
+            OrderIndex = 1,
+            ExerciseId = bench.Id,
+            DisplayName = bench.Name,
+            Sets = 2,
+            Reps = "10",
+            RestSeconds = 90
+        });
+        // Check-in QR cách đây 2 ngày (nghỉ 1 ngày vẫn giữ chuỗi)
+        db.CheckinLogs.Add(new CheckinLog
+        {
+            Id = Guid.NewGuid(),
+            MemberId = member.Id,
+            Method = CheckinMethod.Qr,
+            Status = CheckinStatus.Success,
+            IsFirstCheckinToday = true,
+            VietnamDate = twoDaysAgo,
+            CheckedInAt = nowUtc.AddDays(-2)
+        });
+        await db.SaveChangesAsync();
+
+        var service = CreateService(db);
+        var session = await service.StartSessionAsync(
+            member.Id,
+            new StartWorkoutSessionRequest(plan.Id, null, null, DayIndex: 1));
+        Assert.Equal(1, session.PlannedExerciseCount);
+
+        await service.SyncSetsBatchAsync(member.Id, session.Id, new SyncWorkoutSetsRequest(
+        [
+            new WorkoutSetSyncItem(Guid.NewGuid(), bench.Id, null, 1, 10, 40m, 7m, null, nowUtc, false),
+            new WorkoutSetSyncItem(Guid.NewGuid(), bench.Id, null, 2, 10, 40m, 8m, null, nowUtc.AddMinutes(2), false),
+        ]));
+        var finished = await service.FinishSessionAsync(member.Id, session.Id, null);
+        Assert.True(finished.IsDailyPlanCompleted);
+
+        var progress = await service.GetMemberProgressAsync(member.Id, member.Id, UserRole.Member);
+        Assert.Equal(2, progress.Streak.CurrentStreak);
+        Assert.Equal(2, progress.Streak.TotalActiveDays);
+    }
 }

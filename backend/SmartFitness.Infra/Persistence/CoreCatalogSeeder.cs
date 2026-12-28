@@ -220,7 +220,57 @@ public static class CoreCatalogSeeder
         new("FOOD-BO-MIENG-TUOI", "Bơ sáp Đắk Lắk cắt lát", "1/2 quả (100g)", 160m, 2.0m, 8.5m, 14.7m, ["breakfast", "snack"], true),
         new("FOOD-TAO-XANH", "Ổi lê giòn cắt múi", "1 quả vừa (200g)", 136m, 5.0m, 28.0m, 1.8m, ["snack"], true),
         new("FOOD-HAT-DIEU", "Hạt điều Bình Phước rang mộc", "1 nắm nhỏ (28g)", 155m, 5.2m, 8.5m, 12.0m, ["snack"], true),
-        new("FOOD-HANH-NHAN", "Bắp nếp luộc nóng", "1 trái vừa (160g)", 172m, 5.4m, 36.0m, 2.1m, ["breakfast", "snack"], true)
+        new("FOOD-HANH-NHAN", "Bắp nếp luộc nóng", "1 trái vừa (160g)", 172m, 5.4m, 36.0m, 2.1m, ["breakfast", "snack"], true),
+
+        // Món Eat Clean — Bữa sáng giàu đạm & tinh bột chậm
+        new("FOOD-EC-BANH-MI-BO-TRUNG", "Bánh mì nguyên cám bơ nghiền trứng chần", "2 lát + 2 trứng (220g)", 395m, 20.0m, 32.0m, 20.5m, ["breakfast"], false),
+        new("FOOD-EC-OP-LA-TRONG-TRANG", "Trứng cuộn lòng trắng rau bina & nấm", "1 phần (220g)", 230m, 26.0m, 9.0m, 9.5m, ["breakfast", "dinner"], false),
+        new("FOOD-EC-BANH-KEP-YEN-MACH", "Bánh kếp yến mạch chuối mật ong nguyên chất", "3 miếng vừa (210g)", 320m, 15.0m, 49.0m, 7.0m, ["breakfast"], false),
+
+        // Món Eat Clean — Bữa trưa & Bữa tối tăng cơ giảm mỡ
+        new("FOOD-EC-CA-HOI-MANG-TAY", "Cá hồi Na Uy áp chảo măng tây & khoai lang", "1 phần (340g)", 485m, 38.0m, 34.0m, 21.5m, ["lunch", "dinner"], false),
+        new("FOOD-EC-UC-GA-SOT-TIEU", "Ức gà nướng tiêu đen cơm gạo lứt & đậu que", "1 phần (360g)", 440m, 42.0m, 48.0m, 8.5m, ["lunch", "dinner"], false),
+        new("FOOD-EC-BO-AP-CHAO-KHOAI", "Thăn bò áp chảo khoai lang nướng & xà lách", "1 phần (350g)", 465m, 40.0m, 41.0m, 15.5m, ["lunch", "dinner"], false),
+        new("FOOD-EC-SALAD-UC-GA-BO", "Salad ức gà nướng quả bơ & sốt mè rang", "1 tô lớn (300g)", 375m, 36.0m, 16.0m, 18.5m, ["lunch", "dinner"], false),
+        new("FOOD-EC-SALAD-CA-NGU", "Salad cá ngừ ngâm nước trứng luộc & cà chua bi", "1 tô lớn (290g)", 310m, 35.0m, 14.0m, 12.5m, ["lunch", "dinner"], false),
+        new("FOOD-EC-CA-RO-PHI-NUONG", "Phi lê cá rô phi nướng chanh thảo mộc & bông cải", "1 phần (300g)", 295m, 39.0m, 15.0m, 8.5m, ["lunch", "dinner"], false),
+        new("FOOD-EC-POKE-CA-HOI-BO", "Cơm gạo lứt Poke cá hồi, đậu nành Nhật & dưa leo", "1 tô (340g)", 470m, 33.0m, 49.0m, 15.5m, ["lunch", "dinner"], false),
+
+        // Món Eat Clean — Bữa phụ sạch hỗ trợ phục hồi cơ (IsSnackAllowed = true)
+        new("FOOD-EC-SUA-CHUA-GRANOLA", "Sữa chua Hy Lạp không đường hạt Granola & việt quất", "1 hũ (180g)", 215m, 16.0m, 24.0m, 6.0m, ["breakfast", "snack"], true),
+        new("FOOD-EC-BANH-GAO-BO-DAU", "Bánh gạo lứt phết bơ đậu phộng & chuối lát", "2 bánh (95g)", 210m, 7.5m, 27.0m, 8.0m, ["snack"], true),
+        new("FOOD-EC-DAU-NANH-EDAMAME", "Đậu nành Nhật Edamame luộc muối biển", "1 chén (150g)", 185m, 17.5m, 14.0m, 6.5m, ["snack"], true),
+
+        // Món Eat Clean mở rộng — Bữa sáng, Trưa, Tối & Sinh tố phục hồi
+        new("FOOD-EC-YEN-MACH-CHIA", "Yến mạch ngâm qua đêm hạt chia & chuối", "1 hũ (260g)", 335m, 14.0m, 48.0m, 9.5m, ["breakfast", "snack"], true),
+        new("FOOD-EC-MI-NGUYEN-CAM-TOM", "Mì Ý nguyên cám tôm áp chảo sốt cà chua", "1 dĩa (340g)", 430m, 34.0m, 54.0m, 8.5m, ["lunch"], false),
+        new("FOOD-EC-SMOOTHIE-WHEY", "Sinh tố Whey Protein chuối & bơ đậu phộng", "1 ly (350ml)", 285m, 28.0m, 26.0m, 7.5m, ["breakfast", "snack"], true),
+        new("FOOD-EC-WRAP-UC-GA", "Bánh cuộn Tortilla nguyên cám ức gà & rau củ", "1 cuộn lớn (260g)", 360m, 32.0m, 38.0m, 8.5m, ["breakfast", "lunch"], false),
+        new("FOOD-EC-CA-THU-NUONG-QUINOA", "Cá thu nướng áp chảo hạt diêm mạch Quinoa & rau củ", "1 phần (330g)", 455m, 36.0m, 38.0m, 17.5m, ["lunch", "dinner"], false),
+        new("FOOD-EC-SUP-BI-DO-UC-GA", "Súp bí đỏ kem nhẹ ức gà xé & hạt bí", "1 tô (320ml)", 275m, 27.0m, 26.0m, 7.0m, ["breakfast", "dinner"], false),
+
+        // Món Việt Nam lành mạnh mở rộng — Bún, Phở, Hủ tiếu, Gỏi cuốn & Hải sản
+        new("FOOD-VN-GOI-CUON-TOM-THIT", "Gỏi cuốn tôm thịt nạc rau thơm chấm tương đậu", "3 cuốn (240g)", 265m, 22.0m, 33.0m, 5.0m, ["breakfast", "lunch", "dinner", "snack"], true),
+        new("FOOD-VN-HU-TIEU-NAM-VANG", "Hủ tiếu Nam Vang tôm thịt nạc nước trong", "1 tô vừa (480ml)", 420m, 27.0m, 56.0m, 9.5m, ["breakfast", "lunch"], false),
+        new("FOOD-VN-PHO-GA-TA", "Phở gà ta thịt ức không da nước thanh", "1 tô vừa (500ml)", 385m, 30.0m, 52.0m, 6.5m, ["breakfast", "lunch"], false),
+        new("FOOD-VN-BUN-CHA-HA-NOI", "Bún chả thịt nạc vai nướng than rau sống", "1 phần (400g)", 475m, 31.0m, 58.0m, 13.0m, ["lunch", "dinner"], false),
+        new("FOOD-VN-CANH-CHUA-CA-LOC", "Canh chua cá lóc bông điên điển kèm cơm gạo lứt", "1 tô + 1 chén cơm (420g)", 390m, 32.0m, 51.0m, 6.5m, ["lunch", "dinner"], false),
+        new("FOOD-VN-MI-QUANG-GA", "Mì Quảng ức gà ta trứng cút rau sống", "1 tô vừa (400g)", 450m, 31.0m, 55.0m, 11.5m, ["breakfast", "lunch"], false),
+        new("FOOD-VN-MUC-HAP-GUNG", "Mực ống hấp gừng sả chấm mắm gừng & rau luộc", "1 dĩa (220g)", 205m, 33.0m, 10.0m, 3.5m, ["lunch", "dinner"], false),
+
+        // Món Chay / Đạm thực vật lành mạnh
+        new("FOOD-VG-DAU-HU-AP-CHAO-NAM", "Đậu hũ non áp chảo nấm đông cô & cải thìa", "1 dĩa (280g)", 245m, 20.0m, 17.0m, 10.5m, ["lunch", "dinner"], false),
+        new("FOOD-VG-COM-GAO-LUT-TEMPEH", "Cơm gạo lứt Tempeh áp chảo bông cải & cà rốt", "1 phần (340g)", 425m, 25.0m, 52.0m, 13.0m, ["lunch", "dinner"], false),
+        new("FOOD-VG-SALAD-DAU-GA-QUINOA", "Salad đậu gà Địa Trung Hải, Quinoa & dưa leo", "1 tô lớn (310g)", 350m, 15.0m, 48.0m, 11.0m, ["lunch", "dinner"], false),
+        new("FOOD-VG-CHAO-YEN-MACH-NAM", "Cháo yến mạch nấm hương đậu hũ băm", "1 tô (340ml)", 260m, 14.0m, 38.0m, 5.5m, ["breakfast", "dinner"], false),
+        new("FOOD-VG-MIEN-TRON-NAM-RAU", "Miến dong trộn nấm bào ngư, đậu hũ & rau củ", "1 tô (330g)", 320m, 14.5m, 51.0m, 6.5m, ["lunch", "dinner"], false),
+
+        // Bữa phụ tăng cơ / Pre-Post Workout sạch (IsSnackAllowed = true)
+        new("FOOD-SN-THANH-PROTEIN-YMC", "Thanh năng lượng yến mạch hạnh nhân giàu đạm", "1 thanh (60g)", 230m, 18.0m, 22.0m, 7.5m, ["snack"], true),
+        new("FOOD-SN-TAO-BO-HANH-NHAN", "Táo đỏ giòn cắt lát chấm bơ hạnh nhân", "1 quả + 1 muỗng bơ (195g)", 195m, 4.0m, 26.0m, 8.5m, ["breakfast", "snack"], true),
+        new("FOOD-SN-TRUNG-CUT-LUOC", "Trứng cút luộc chấm muối tiêu chanh", "8 quả (80g)", 130m, 10.5m, 0.8m, 9.0m, ["snack"], true),
+        new("FOOD-SN-PHOMAI-COTTAGE-DAU", "Phô mai tươi Cottage dâu tây & hạt chia", "1 hũ (160g)", 175m, 18.0m, 14.0m, 5.0m, ["breakfast", "snack"], true),
+        new("FOOD-SN-SUA-TUOI-KHONG-DUONG", "Sữa tươi tách béo không đường & hạt óc chó", "1 ly 250ml + 15g hạt", 195m, 10.5m, 14.0m, 10.5m, ["breakfast", "snack"], true)
     ];
 
     private static readonly HashSet<string> SeededFoodCodeSet = new(
@@ -373,7 +423,7 @@ public static class CoreCatalogSeeder
             await dbContext.SaveChangesAsync(ct);
         }
 
-        // 3. Seed / đồng bộ 24 FoodItem thuần Việt (idempotent theo Code + backfill ImageUrl mặc định)
+        // 3. Seed / đồng bộ 60 FoodItem (Món Việt + Eat Clean + Đạm thực vật + Bữa phụ tăng cơ; idempotent theo Code + backfill ImageUrl mặc định)
         var existingFoods = await dbContext.FoodItems
             .ToDictionaryAsync(f => f.Code, StringComparer.OrdinalIgnoreCase, ct);
 

@@ -441,4 +441,130 @@ public class NutritionServiceTests
         var afterDelete = await service.GetDailySummaryAsync(owner.Id, today);
         Assert.Empty(afterDelete.IntakeLogs);
     }
+
+    [Fact]
+    public async Task ThreeSnackSlots_AndUpdateIntake_EnforceBr23OwnershipAndRecalculateMacros()
+    {
+        await using var db = CreateDbContext();
+        var service = CreateService(db);
+        var today = VietnamTime.Today;
+
+        var owner = await SeedMemberAsync(db, today.AddYears(-26), Gender.Male, 175m, 70m);
+        var other = await SeedMemberAsync(db, today.AddYears(-25), Gender.Female, 162m, 55m);
+
+        var mainDish = new FoodItem
+        {
+            Id = Guid.NewGuid(),
+            Code = "PHO_BO_TEST",
+            Name = "Phở bò tái",
+            ServingUnit = "1 tô",
+            Calories = 430m,
+            ProteinG = 26m,
+            CarbG = 56m,
+            FatG = 10.5m,
+            IsSnackAllowed = false,
+            IsActive = true,
+            CreatedAt = VietnamTime.NowUtc
+        };
+        var snackA = new FoodItem
+        {
+            Id = Guid.NewGuid(),
+            Code = "TRUNG_CUT_TEST",
+            Name = "Trứng cút luộc",
+            ServingUnit = "8 quả",
+            Calories = 130m,
+            ProteinG = 10.5m,
+            CarbG = 0.8m,
+            FatG = 9.0m,
+            IsSnackAllowed = true,
+            IsActive = true,
+            CreatedAt = VietnamTime.NowUtc
+        };
+        var snackB = new FoodItem
+        {
+            Id = Guid.NewGuid(),
+            Code = "CHUOI_TEST",
+            Name = "Chuối tiêu chín",
+            ServingUnit = "2 quả",
+            Calories = 175m,
+            ProteinG = 2.2m,
+            CarbG = 44.0m,
+            FatG = 0.6m,
+            IsSnackAllowed = true,
+            IsActive = true,
+            CreatedAt = VietnamTime.NowUtc
+        };
+        db.FoodItems.AddRange(mainDish, snackA, snackB);
+        await db.SaveChangesAsync();
+
+        // BR-23 áp dụng cho cả Phụ sáng và Phụ tối
+        var exMorning = await Assert.ThrowsAsync<DomainException>(() =>
+            service.LogIntakeAsync(
+                owner.Id,
+                new LogIntakeRequest(today, nameof(MealType.MorningSnack), mainDish.Id, 1m),
+                ipAddress: null));
+        Assert.Equal("SNACK_FOOD_NOT_ALLOWED", exMorning.Code);
+
+        var exEvening = await Assert.ThrowsAsync<DomainException>(() =>
+            service.LogIntakeAsync(
+                owner.Id,
+                new LogIntakeRequest(today, nameof(MealType.EveningSnack), mainDish.Id, 1m),
+                ipAddress: null));
+        Assert.Equal("SNACK_FOOD_NOT_ALLOWED", exEvening.Code);
+
+        // Ghi nhận hợp lệ cả 3 bữa phụ
+        var morningLog = await service.LogIntakeAsync(
+            owner.Id,
+            new LogIntakeRequest(today, nameof(MealType.MorningSnack), snackA.Id, 1m),
+            ipAddress: null);
+        var afternoonLog = await service.LogIntakeAsync(
+            owner.Id,
+            new LogIntakeRequest(today, nameof(MealType.Snack), snackB.Id, 1m),
+            ipAddress: null);
+        var eveningLog = await service.LogIntakeAsync(
+            owner.Id,
+            new LogIntakeRequest(today, nameof(MealType.EveningSnack), snackA.Id, 0.5m),
+            ipAddress: null);
+
+        Assert.Equal("Phụ sáng", morningLog.MealTypeLabel);
+        Assert.Equal("Bữa phụ", afternoonLog.MealTypeLabel);
+        Assert.Equal("Phụ tối", eveningLog.MealTypeLabel);
+        Assert.Equal(65m, eveningLog.Kcal);
+
+        // Cập nhật khẩu phần & đổi món (PATCH)
+        var updatedServings = await service.UpdateIntakeAsync(
+            owner.Id,
+            morningLog.Id,
+            new UpdateIntakeRequest(Servings: 1.5m),
+            ipAddress: null);
+        Assert.Equal(1.5m, updatedServings.Servings);
+        Assert.Equal(195m, updatedServings.Kcal);
+        Assert.Equal(15.8m, updatedServings.ProteinG);
+
+        var swappedFood = await service.UpdateIntakeAsync(
+            owner.Id,
+            morningLog.Id,
+            new UpdateIntakeRequest(FoodItemId: snackB.Id, Servings: 2m),
+            ipAddress: null);
+        Assert.Equal(snackB.Id, swappedFood.FoodItemId);
+        Assert.Equal(350m, swappedFood.Kcal);
+
+        // Không cho phép đổi bữa phụ sang món không thuộc danh sách phụ
+        var exSwap = await Assert.ThrowsAsync<DomainException>(() =>
+            service.UpdateIntakeAsync(
+                owner.Id,
+                morningLog.Id,
+                new UpdateIntakeRequest(FoodItemId: mainDish.Id),
+                ipAddress: null));
+        Assert.Equal("SNACK_FOOD_NOT_ALLOWED", exSwap.Code);
+
+        // Không cho phép hội viên khác sửa
+        var exForbidden = await Assert.ThrowsAsync<DomainException>(() =>
+            service.UpdateIntakeAsync(
+                other.Id,
+                morningLog.Id,
+                new UpdateIntakeRequest(Servings: 2m),
+                ipAddress: null));
+        Assert.Equal(403, exForbidden.StatusCode);
+    }
 }
