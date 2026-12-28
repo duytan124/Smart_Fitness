@@ -30,6 +30,8 @@ import {
 import { TOAST_KINDS, useAppStore } from '@/stores/app'
 import {
   mapDifficultyShortVi,
+  resolveServerExerciseUuid,
+  saveLocalSessionMeta,
   syncPendingOfflineSetsNow,
   useMemberWeeklyWorkout,
   type WeeklyDayExerciseItem,
@@ -59,6 +61,7 @@ const sessionId = ref<string>('')
 const startingSession = ref(false)
 const finishingSession = ref(false)
 const activeExIndex = ref(0)
+const sessionInitialExercisesByKey = ref<Record<string, { id: string; name: string }>>({})
 
 // Wake Lock
 const wakeLockActive = ref(false)
@@ -110,6 +113,33 @@ watch(currentExercise, (ex) => {
 
 const totalCompletedSets = computed(() =>
   Object.values(loggedSetsByItem.value).reduce((sum, arr) => sum + arr.length, 0),
+)
+
+const totalPlannedExercises = computed(() => props.day.exercises.length)
+
+const completedExercisesCount = computed(() =>
+  props.day.exercises.reduce((count, ex) => {
+    const done = loggedSetsByItem.value[ex.key]?.length ?? 0
+    return count + (done >= Math.max(1, ex.sets) ? 1 : 0)
+  }, 0),
+)
+
+const totalTargetSetsCount = computed(() =>
+  props.day.exercises.reduce((sum, ex) => sum + Math.max(1, ex.sets), 0),
+)
+
+const completedTargetSetsCount = computed(() =>
+  props.day.exercises.reduce((sum, ex) => {
+    const target = Math.max(1, ex.sets)
+    const done = loggedSetsByItem.value[ex.key]?.length ?? 0
+    return sum + Math.min(target, done)
+  }, 0),
+)
+
+const isAllDailyPlanCompleted = computed(
+  () =>
+    totalPlannedExercises.value > 0 &&
+    completedExercisesCount.value === totalPlannedExercises.value,
 )
 
 const formattedTimer = computed(() => {
@@ -214,19 +244,43 @@ async function bootstrapSession(): Promise<void> {
     }
   }
 
+  const initialMap: Record<string, { id: string; name: string }> = {}
+  const plannedExercises = props.day.exercises
+    .map((ex) => {
+      const serverId = resolveServerExerciseUuid(ex.exerciseId ?? ex.code)
+      if (!serverId) return null
+      initialMap[ex.key] = { id: serverId, name: ex.name }
+      return {
+        exerciseId: serverId,
+        targetSets: Math.max(1, ex.sets),
+      }
+    })
+    .filter((item): item is { exerciseId: string; targetSets: number } => item !== null)
+  sessionInitialExercisesByKey.value = initialMap
+
   try {
     if (navigator.onLine) {
       const created = await startWorkoutSessionApi({
         planId: props.planId,
+        dayIndex: props.day.weekdayIndex + 1,
+        plannedExercises: plannedExercises.length > 0 ? plannedExercises : null,
         note: `Buổi tập ${props.day.focusTitle}`,
       })
       sessionId.value = created.id
     } else {
       sessionId.value = `local-${Date.now()}`
+      saveLocalSessionMeta(sessionId.value, {
+        dayIndex: props.day.weekdayIndex + 1,
+        plannedExercises,
+      })
     }
   } catch {
     // Vẫn cho phép hội viên tập & lưu từng set vào IndexedDB khi sóng yếu hoặc gói tạm khóa
     sessionId.value = `local-${Date.now()}`
+    saveLocalSessionMeta(sessionId.value, {
+      dayIndex: props.day.weekdayIndex + 1,
+      plannedExercises,
+    })
   } finally {
     startingSession.value = false
   }
@@ -245,12 +299,19 @@ async function handleCompleteSet(): Promise<void> {
       ? crypto.randomUUID()
       : `set-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
 
+  const effectiveId = resolveServerExerciseUuid(ex.exerciseId ?? ex.code) ?? ex.exerciseId ?? ex.code
+  const initialRef = sessionInitialExercisesByKey.value[ex.key]
+  const substitutedFrom =
+    initialRef && initialRef.id !== effectiveId ? initialRef : undefined
+
   // 1. Lưu NGAY LẬP TỨC vào IndexedDB trước khi gọi mạng
   await enqueueWorkoutSet({
     clientUuid,
     workoutSessionId: sessionId.value || `local-${Date.now()}`,
-    exerciseId: ex.exerciseId ?? ex.code,
+    exerciseId: effectiveId,
     exerciseName: ex.name,
+    substitutedFromExerciseId: substitutedFrom?.id,
+    substitutedFromExerciseName: substitutedFrom?.name,
     setNumber: nextSetNo,
     reps,
     weightKg,
@@ -352,15 +413,36 @@ function applySwap(alt: SafeAlternativeExerciseDto): void {
 async function handleFinishWorkout(): Promise<void> {
   finishingSession.value = true
   try {
+    let completedStreakOnServer = false
     if (navigator.onLine && sessionId.value && !sessionId.value.startsWith('local-')) {
       await syncPendingOfflineSetsNow()
-      await finishWorkoutSessionApi(sessionId.value, `Hoàn thành ${totalCompletedSets.value} hiệp`)
+      const finished = await finishWorkoutSessionApi(
+        sessionId.value,
+        `Hoàn thành ${completedExercisesCount.value}/${totalPlannedExercises.value} bài (${totalCompletedSets.value} hiệp)`,
+      )
+      completedStreakOnServer = finished.isDailyPlanCompleted
     }
-    appStore.pushToast({
-      kind: TOAST_KINDS.Success,
-      title: 'Hoàn thành buổi tập!',
-      message: `Đã ghi nhận ${totalCompletedSets.value} hiệp tập cho buổi ${props.day.focusTitle}.`,
-    })
+
+    if (totalPlannedExercises.value === 0) {
+      appStore.pushToast({
+        kind: TOAST_KINDS.Success,
+        title: 'Đã lưu buổi phục hồi',
+        message: 'Ngày nghỉ không có bài tập đề ra nên không cộng thêm vào chuỗi Streak.',
+      })
+    } else if (completedStreakOnServer || isAllDailyPlanCompleted.value) {
+      appStore.pushToast({
+        kind: TOAST_KINDS.Success,
+        title: 'Hoàn thành buổi tập — +1 Streak!',
+        message: `Bạn đã hoàn thành đủ ${totalPlannedExercises.value}/${totalPlannedExercises.value} bài tập & đủ số hiệp đề ra hôm nay.`,
+      })
+    } else {
+      appStore.pushToast({
+        kind: TOAST_KINDS.Warning,
+        title: 'Đã lưu lịch sử tập luyện',
+        message: `Mới hoàn thành ${completedExercisesCount.value}/${totalPlannedExercises.value} bài (${completedTargetSetsCount.value}/${totalTargetSetsCount.value} hiệp). Cần hoàn thành đủ toàn bộ bài & số hiệp đề ra mới được tính Streak.`,
+      })
+    }
+
     emit('finished')
     emit('close')
     // CHỈ mời cài đặt PWA sau khi hoàn thành buổi tập đầu tiên
@@ -449,6 +531,38 @@ onBeforeUnmount(() => {
         {{ wakeLockNotice }}
       </p>
 
+      <!-- Tiến độ hoàn thành bài tập trong ngày để tính Chuỗi (Streak) -->
+      <div
+        v-if="totalPlannedExercises > 0"
+        class="rounded-2xl border px-3.5 py-2.5 text-xs"
+        :class="
+          isAllDailyPlanCompleted
+            ? 'border-[#c8f135]/40 bg-[#c8f135]/12 text-[#c8f135]'
+            : 'border-white/10 bg-white/[0.04] text-white/75'
+        "
+      >
+        <div class="flex items-center justify-between gap-2 font-bold">
+          <span class="inline-flex items-center gap-1.5">
+            <Flame class="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {{
+                isAllDailyPlanCompleted
+                  ? 'Đủ điều kiện +1 Streak!'
+                  : `Tiến độ Streak hôm nay: ${completedExercisesCount}/${totalPlannedExercises} bài`
+              }}
+            </span>
+          </span>
+          <span class="tabular-nums">{{ completedTargetSetsCount }}/{{ totalTargetSetsCount }} hiệp</span>
+        </div>
+        <p class="mt-1 text-[11px] opacity-80">
+          {{
+            isAllDailyPlanCompleted
+              ? 'Bạn đã hoàn thành toàn bộ bài tập & số hiệp đề ra. Bấm "Hoàn tất buổi" để ghi nhận chuỗi.'
+              : 'Phải hoàn thành tất cả các bài và đủ số hiệp đề ra trong ngày rồi kết thúc buổi mới được tính chuỗi.'
+          }}
+        </p>
+      </div>
+
       <!-- Thanh chọn bài trong buổi -->
       <div class="flex gap-2 overflow-x-auto pb-1">
         <button
@@ -459,16 +573,21 @@ onBeforeUnmount(() => {
           :class="
             idx === activeExIndex
               ? 'border-[#c8f135] bg-[#c8f135] text-[#0b0e11]'
-              : 'border-white/10 bg-white/[0.04] text-white/80 hover:bg-white/[0.08]'
+              : (loggedSetsByItem[ex.key]?.length ?? 0) >= Math.max(1, ex.sets)
+                ? 'border-[#c8f135]/40 bg-[#c8f135]/12 text-[#c8f135]'
+                : 'border-white/10 bg-white/[0.04] text-white/80 hover:bg-white/[0.08]'
           "
           @click="activeExIndex = idx"
         >
           <span>{{ idx + 1 }}. {{ ex.name }}</span>
           <span
-            v-if="(loggedSetsByItem[ex.key]?.length ?? 0) > 0"
-            class="ml-1.5 inline-block rounded-full bg-black/20 px-1.5 py-0.5 text-[11px]"
+            class="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-black/20 px-1.5 py-0.5 text-[11px] tabular-nums"
           >
-            {{ loggedSetsByItem[ex.key]?.length }}/{{ ex.sets }}
+            <Check
+              v-if="(loggedSetsByItem[ex.key]?.length ?? 0) >= Math.max(1, ex.sets)"
+              class="h-3 w-3"
+            />
+            <span>{{ loggedSetsByItem[ex.key]?.length ?? 0 }}/{{ ex.sets }}</span>
           </span>
         </button>
       </div>

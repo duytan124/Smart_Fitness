@@ -2,10 +2,16 @@ using SmartFitness.Core.Rules;
 
 namespace SmartFitness.Core.DTOs.Workout;
 
+public sealed record PlannedExerciseTargetInput(
+    Guid ExerciseId,
+    int TargetSets);
+
 public sealed record StartWorkoutSessionRequest(
     Guid? PlanId,
     Guid? BookingId,
-    string? Note);
+    string? Note,
+    int? DayIndex = null,
+    IReadOnlyList<PlannedExerciseTargetInput>? PlannedExercises = null);
 
 public sealed record FinishWorkoutSessionRequest(
     string? Note);
@@ -75,7 +81,10 @@ public sealed record WorkoutSessionDto(
     DateOnly VietnamDate,
     string? Note,
     bool IsUnlimitedDuration,
-    IReadOnlyList<WorkoutSetDto> Sets);
+    IReadOnlyList<WorkoutSetDto> Sets,
+    int PlannedExerciseCount = 0,
+    int CompletedExerciseCount = 0,
+    bool IsDailyPlanCompleted = false);
 
 public sealed record SafeAlternativeExerciseDto(
     Guid Id,
@@ -129,7 +138,10 @@ public sealed record RecentWorkoutSessionSummaryDto(
     string? PlanTitle,
     int SetCount,
     decimal TotalVolumeKg,
-    string? Note);
+    string? Note,
+    int PlannedExerciseCount = 0,
+    int CompletedExerciseCount = 0,
+    bool IsDailyPlanCompleted = false);
 
 public sealed record MemberProgressResponse(
     Guid MemberId,

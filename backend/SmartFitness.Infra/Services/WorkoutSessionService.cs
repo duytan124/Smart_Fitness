@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using SmartFitness.Core.Common;
 using SmartFitness.Core.DTOs.Workout;
@@ -17,7 +18,11 @@ public sealed class WorkoutSessionService(
     public const int MaxRestSeconds = 600;
     public const int MaxNoteLength = 500;
     public const int MaxSyncBatchSize = 200;
+    public const int MaxPlannedExercisesPerDay = 40;
+    public const int MaxTargetSetsPerExercise = 50;
     private const int RecentSessionsLimit = 20;
+
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public const string SyncStatusCreated = "Created";
     public const string SyncStatusDuplicateSkipped = "DuplicateSkipped";
@@ -40,11 +45,12 @@ public sealed class WorkoutSessionService(
             throw new DomainException("MEMBER_NOT_FOUND", "Không tìm thấy tài khoản hội viên.", 404);
         }
 
-        string? planTitle = null;
+        WorkoutPlan? plan = null;
         if (req.PlanId.HasValue)
         {
-            var plan = await dbContext.WorkoutPlans
+            plan = await dbContext.WorkoutPlans
                 .AsNoTracking()
+                .Include(p => p.Items)
                 .FirstOrDefaultAsync(p => p.Id == req.PlanId.Value, ct);
             if (plan is null)
             {
@@ -58,8 +64,6 @@ public sealed class WorkoutSessionService(
                     "Bạn không có quyền bắt đầu buổi tập theo giáo án của hội viên khác.",
                     403);
             }
-
-            planTitle = plan.Title;
         }
 
         if (req.BookingId.HasValue)
@@ -84,6 +88,7 @@ public sealed class WorkoutSessionService(
         var note = NormalizeAndValidateNote(req.Note);
         var nowUtc = VietnamTime.NowUtc;
         var vietnamDate = DateOnly.FromDateTime(VietnamTime.ToVietnamTime(nowUtc).DateTime);
+        var plannedTargets = await ResolvePlannedExerciseTargetsAsync(req, plan, vietnamDate, ct);
 
         // BR-34: Buổi tự tập của hội viên không bị giới hạn 120 phút.
         var session = new WorkoutSession
@@ -95,7 +100,10 @@ public sealed class WorkoutSessionService(
             StartedAt = nowUtc,
             FinishedAt = null,
             VietnamDate = vietnamDate,
-            Note = note
+            Note = note,
+            PlannedExercisesJson = JsonSerializer.Serialize(plannedTargets, JsonOptions),
+            PlannedExerciseCount = plannedTargets.Count,
+            IsDailyPlanCompleted = false
         };
 
         dbContext.WorkoutSessions.Add(session);
@@ -112,12 +120,13 @@ public sealed class WorkoutSessionService(
                 sessionId = session.Id,
                 planId = session.PlanId,
                 bookingId = session.BookingId,
-                vietnamDate = vietnamDate.ToString("yyyy-MM-dd")
+                vietnamDate = vietnamDate.ToString("yyyy-MM-dd"),
+                plannedExerciseCount = session.PlannedExerciseCount
             },
             ipAddress: ipAddress,
             ct: ct);
 
-        return MapSession(session, planTitle, []);
+        return MapSession(session, plan?.Title, []);
     }
 
     public async Task<WorkoutSessionDto> FinishSessionAsync(
@@ -148,10 +157,13 @@ public sealed class WorkoutSessionService(
                 403);
         }
 
+        var evaluation = EvaluateDailyPlanCompletion(session.PlannedExercisesJson, session.Sets);
+
         if (!session.FinishedAt.HasValue)
         {
             var normalizedNote = NormalizeAndValidateNote(note);
             session.FinishedAt = VietnamTime.NowUtc;
+            session.IsDailyPlanCompleted = evaluation.IsCompleted;
             if (normalizedNote is not null)
             {
                 session.Note = normalizedNote;
@@ -169,6 +181,9 @@ public sealed class WorkoutSessionService(
                 {
                     sessionId = session.Id,
                     setCount = session.Sets.Count,
+                    plannedExerciseCount = session.PlannedExerciseCount,
+                    completedExerciseCount = evaluation.CompletedCount,
+                    isDailyPlanCompleted = session.IsDailyPlanCompleted,
                     durationMinutes = Math.Max(0, (int)Math.Round((session.FinishedAt.Value - session.StartedAt).TotalMinutes))
                 },
                 ipAddress: ipAddress,
@@ -181,7 +196,7 @@ public sealed class WorkoutSessionService(
             .Select(MapSet)
             .ToList();
 
-        return MapSession(session, session.Plan?.Title, orderedSets);
+        return MapSession(session, session.Plan?.Title, orderedSets, evaluation.CompletedCount);
     }
 
     public async Task<RestTimerResponse> StartRestTimerAsync(
@@ -484,6 +499,10 @@ public sealed class WorkoutSessionService(
         if (createdCount > 0 || updatedCount > 0)
         {
             await dbContext.SaveChangesAsync(ct);
+            if (session.FinishedAt.HasValue && session.PlannedExerciseCount > 0)
+            {
+                await RefreshFinishedSessionCompletionAsync(sessionId, ct);
+            }
         }
 
         foreach (var overwriteLog in overwriteLogs)
@@ -627,7 +646,13 @@ public sealed class WorkoutSessionService(
             .OrderByDescending(s => s.StartedAt)
             .ToListAsync(ct);
 
-        var allActiveDates = checkinDates.Concat(sessionRecords.Select(s => s.VietnamDate));
+        // Chỉ tính chuỗi ngày tập (Streak) từ buổi tập khi đã kết thúc buổi VÀ hoàn thành toàn bộ bài + đủ hiệp đề ra trong ngày;
+        // đồng thời vẫn giữ ghi nhận từ check-in QR hợp lệ tại quầy.
+        var completedWorkoutDates = sessionRecords
+            .Where(s => s.FinishedAt.HasValue && s.IsDailyPlanCompleted)
+            .Select(s => s.VietnamDate);
+
+        var allActiveDates = checkinDates.Concat(completedWorkoutDates);
         var streak = StreakCalculator.Calculate(allActiveDates, todayVietnam);
 
         var allSets = await dbContext.WorkoutSets
@@ -646,6 +671,7 @@ public sealed class WorkoutSessionService(
             .Select(s =>
             {
                 var sessionSets = setsBySessionId.GetValueOrDefault(s.Id) ?? [];
+                var eval = EvaluateDailyPlanCompletion(s.PlannedExercisesJson, sessionSets);
                 return new RecentWorkoutSessionSummaryDto(
                     Id: s.Id,
                     VietnamDate: s.VietnamDate,
@@ -655,7 +681,10 @@ public sealed class WorkoutSessionService(
                     PlanTitle: s.Plan?.Title,
                     SetCount: sessionSets.Count,
                     TotalVolumeKg: sessionSets.Sum(st => st.Reps * st.WeightKg),
-                    Note: s.Note);
+                    Note: s.Note,
+                    PlannedExerciseCount: s.PlannedExerciseCount,
+                    CompletedExerciseCount: eval.CompletedCount,
+                    IsDailyPlanCompleted: s.IsDailyPlanCompleted);
             })
             .ToList();
 
@@ -771,11 +800,190 @@ public sealed class WorkoutSessionService(
         return trimmed;
     }
 
+    private async Task<List<PlannedExerciseTargetInput>> ResolvePlannedExerciseTargetsAsync(
+        StartWorkoutSessionRequest req,
+        WorkoutPlan? plan,
+        DateOnly vietnamDate,
+        CancellationToken ct)
+    {
+        if (req.PlannedExercises is { Count: > 0 })
+        {
+            if (req.PlannedExercises.Count > MaxPlannedExercisesPerDay)
+            {
+                throw new DomainException(
+                    "INVALID_PLANNED_EXERCISES",
+                    $"Mỗi buổi tập chỉ hỗ trợ tối đa {MaxPlannedExercisesPerDay} bài tập đề ra.",
+                    400);
+            }
+
+            foreach (var item in req.PlannedExercises)
+            {
+                if (item.ExerciseId == Guid.Empty)
+                {
+                    throw new DomainException(
+                        "INVALID_PLANNED_EXERCISES",
+                        "Mã bài tập trong danh sách bài đề ra không hợp lệ.",
+                        400);
+                }
+
+                if (item.TargetSets <= 0 || item.TargetSets > MaxTargetSetsPerExercise)
+                {
+                    throw new DomainException(
+                        "INVALID_PLANNED_EXERCISES",
+                        $"Số hiệp mục tiêu mỗi bài phải nằm trong khoảng từ 1 đến {MaxTargetSetsPerExercise}.",
+                        400);
+                }
+            }
+
+            var requestedIds = req.PlannedExercises.Select(x => x.ExerciseId).Distinct().ToList();
+            var existingIds = await dbContext.Exercises
+                .AsNoTracking()
+                .Where(e => requestedIds.Contains(e.Id))
+                .Select(e => e.Id)
+                .ToListAsync(ct);
+
+            if (existingIds.Count != requestedIds.Count)
+            {
+                throw new DomainException(
+                    "EXERCISE_NOT_FOUND",
+                    "Có bài tập đề ra không tồn tại trong thư viện bài tập.",
+                    404);
+            }
+
+            return req.PlannedExercises
+                .GroupBy(x => x.ExerciseId)
+                .Select(g => new PlannedExerciseTargetInput(
+                    ExerciseId: g.Key,
+                    TargetSets: Math.Min(100, g.Sum(x => x.TargetSets))))
+                .ToList();
+        }
+
+        if (plan is null || plan.Items.Count == 0)
+        {
+            return [];
+        }
+
+        var itemsWithExercise = plan.Items
+            .Where(i => i.ExerciseId.HasValue)
+            .ToList();
+
+        if (itemsWithExercise.Count == 0)
+        {
+            return [];
+        }
+
+        List<WorkoutPlanItem> dayItems;
+        if (req.DayIndex.HasValue)
+        {
+            dayItems = itemsWithExercise.Where(i => i.DayIndex == req.DayIndex.Value).ToList();
+        }
+        else
+        {
+            var weekdayIndex1Based = vietnamDate.DayOfWeek == DayOfWeek.Sunday
+                ? 7
+                : (int)vietnamDate.DayOfWeek;
+            dayItems = itemsWithExercise.Where(i => i.DayIndex == weekdayIndex1Based).ToList();
+            if (dayItems.Count == 0)
+            {
+                var firstDay = itemsWithExercise.Min(i => i.DayIndex);
+                dayItems = itemsWithExercise.Where(i => i.DayIndex == firstDay).ToList();
+            }
+        }
+
+        return dayItems
+            .GroupBy(i => i.ExerciseId!.Value)
+            .Select(g => new PlannedExerciseTargetInput(
+                ExerciseId: g.Key,
+                TargetSets: Math.Min(100, g.Sum(i => Math.Max(1, i.Sets)))))
+            .ToList();
+    }
+
+    private async Task RefreshFinishedSessionCompletionAsync(Guid sessionId, CancellationToken ct)
+    {
+        var session = await dbContext.WorkoutSessions
+            .Include(s => s.Sets)
+            .FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+
+        if (session is null || !session.FinishedAt.HasValue || session.PlannedExerciseCount <= 0)
+        {
+            return;
+        }
+
+        var evaluation = EvaluateDailyPlanCompletion(session.PlannedExercisesJson, session.Sets);
+        if (session.IsDailyPlanCompleted != evaluation.IsCompleted)
+        {
+            session.IsDailyPlanCompleted = evaluation.IsCompleted;
+            await dbContext.SaveChangesAsync(ct);
+        }
+    }
+
+    private static (int CompletedCount, bool IsCompleted) EvaluateDailyPlanCompletion(
+        string? plannedExercisesJson,
+        IEnumerable<WorkoutSet> sets) =>
+        EvaluateDailyPlanCompletion(
+            plannedExercisesJson,
+            sets.Select(st => (st.ExerciseId, st.SubstitutedFromExerciseId)));
+
+    private static (int CompletedCount, bool IsCompleted) EvaluateDailyPlanCompletion(
+        string? plannedExercisesJson,
+        IEnumerable<WorkoutSetDto> sets) =>
+        EvaluateDailyPlanCompletion(
+            plannedExercisesJson,
+            sets.Select(st => (st.ExerciseId, st.SubstitutedFromExerciseId)));
+
+    private static (int CompletedCount, bool IsCompleted) EvaluateDailyPlanCompletion(
+        string? plannedExercisesJson,
+        IEnumerable<(Guid ExerciseId, Guid? SubstitutedFromExerciseId)> setRefs)
+    {
+        if (string.IsNullOrWhiteSpace(plannedExercisesJson))
+        {
+            return (0, false);
+        }
+
+        List<PlannedExerciseTargetInput>? targets;
+        try
+        {
+            targets = JsonSerializer.Deserialize<List<PlannedExerciseTargetInput>>(plannedExercisesJson, JsonOptions);
+        }
+        catch (JsonException)
+        {
+            return (0, false);
+        }
+
+        if (targets is null || targets.Count == 0)
+        {
+            return (0, false);
+        }
+
+        var setList = setRefs as IList<(Guid ExerciseId, Guid? SubstitutedFromExerciseId)> ?? setRefs.ToList();
+        var completedCount = 0;
+
+        foreach (var target in targets)
+        {
+            var requiredSets = Math.Max(1, target.TargetSets);
+            var loggedForTarget = setList.Count(st =>
+                st.ExerciseId == target.ExerciseId
+                || st.SubstitutedFromExerciseId == target.ExerciseId);
+
+            if (loggedForTarget >= requiredSets)
+            {
+                completedCount += 1;
+            }
+        }
+
+        return (completedCount, completedCount == targets.Count);
+    }
+
     private static WorkoutSessionDto MapSession(
         WorkoutSession session,
         string? planTitle,
-        IReadOnlyList<WorkoutSetDto> sets) =>
-        new(
+        IReadOnlyList<WorkoutSetDto> sets,
+        int? completedExerciseCountOverride = null)
+    {
+        var completedExerciseCount = completedExerciseCountOverride
+            ?? EvaluateDailyPlanCompletion(session.PlannedExercisesJson, sets).CompletedCount;
+
+        return new WorkoutSessionDto(
             Id: session.Id,
             MemberId: session.MemberId,
             PlanId: session.PlanId,
@@ -786,7 +994,11 @@ public sealed class WorkoutSessionService(
             VietnamDate: session.VietnamDate,
             Note: session.Note,
             IsUnlimitedDuration: true,
-            Sets: sets);
+            Sets: sets,
+            PlannedExerciseCount: session.PlannedExerciseCount,
+            CompletedExerciseCount: completedExerciseCount,
+            IsDailyPlanCompleted: session.IsDailyPlanCompleted);
+    }
 
     private static WorkoutSetDto MapSet(WorkoutSet set) =>
         MapSet(

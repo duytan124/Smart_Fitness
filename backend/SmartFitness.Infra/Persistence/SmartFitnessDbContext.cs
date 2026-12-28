@@ -2218,6 +2218,22 @@ public class SmartFitnessDbContext(DbContextOptions<SmartFitnessDbContext> optio
                 .HasColumnName("note")
                 .HasMaxLength(500);
 
+            entity.Property(x => x.PlannedExercisesJson)
+                .HasColumnName("planned_exercises_json")
+                .HasColumnType("jsonb")
+                .HasDefaultValue("[]")
+                .IsRequired();
+
+            entity.Property(x => x.PlannedExerciseCount)
+                .HasColumnName("planned_exercise_count")
+                .HasDefaultValue(0)
+                .IsRequired();
+
+            entity.Property(x => x.IsDailyPlanCompleted)
+                .HasColumnName("is_daily_plan_completed")
+                .HasDefaultValue(false)
+                .IsRequired();
+
             entity.HasIndex(x => new { x.MemberId, x.StartedAt })
                 .IsDescending(false, true)
                 .HasDatabaseName("ix_workout_sessions_member_id_started_at");

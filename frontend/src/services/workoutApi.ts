@@ -219,10 +219,17 @@ export const WORKOUT_SET_SYNC_STATUSES = [
 
 export type WorkoutSetSyncStatus = (typeof WORKOUT_SET_SYNC_STATUSES)[number]
 
+export interface PlannedExerciseTargetPayload {
+  exerciseId: string
+  targetSets: number
+}
+
 export interface StartWorkoutSessionPayload {
   planId?: string | null
   bookingId?: string | null
   note?: string | null
+  dayIndex?: number | null
+  plannedExercises?: PlannedExerciseTargetPayload[] | null
 }
 
 export interface RestTimerResponseDto {
@@ -290,6 +297,9 @@ export interface WorkoutSessionDto {
   note: string | null
   isUnlimitedDuration: boolean
   sets: WorkoutSetDto[]
+  plannedExerciseCount: number
+  completedExerciseCount: number
+  isDailyPlanCompleted: boolean
 }
 
 export interface SafeAlternativeExerciseDto {
@@ -356,6 +366,9 @@ export interface RecentWorkoutSessionSummaryDto {
   setCount: number
   totalVolumeKg: number
   note: string | null
+  plannedExerciseCount: number
+  completedExerciseCount: number
+  isDailyPlanCompleted: boolean
 }
 
 export interface MemberProgressResponseDto {
@@ -374,6 +387,8 @@ export function startWorkoutSessionApi(
     planId: payload.planId ?? null,
     bookingId: payload.bookingId ?? null,
     note: payload.note?.trim() || null,
+    dayIndex: payload.dayIndex ?? null,
+    plannedExercises: payload.plannedExercises ?? null,
   })
 }
 
