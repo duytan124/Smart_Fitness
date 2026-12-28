@@ -173,7 +173,7 @@ public class NfrAndSecurityAuditTests(ITestOutputHelper output)
         Assert.Equal(30, first.MemberCount);
         Assert.Equal(14, first.EquipmentCount);
         Assert.Equal(35, first.ExerciseCount);
-        Assert.Equal(24, first.FoodCount);
+        Assert.Equal(60, first.FoodCount);
         Assert.Equal(12, first.KnowledgeDocCount);
         Assert.Equal(first, second);
 

@@ -322,8 +322,8 @@ public class ExerciseLibraryAndSeedTests
         });
 
         var foods = await db.FoodItems.ToListAsync();
-        Assert.Equal(24, foods.Count);
-        Assert.Equal(24, foods.Select(f => f.Code).Distinct().Count());
+        Assert.Equal(60, foods.Count);
+        Assert.Equal(60, foods.Select(f => f.Code).Distinct().Count());
         Assert.All(foods, f =>
         {
             Assert.False(string.IsNullOrWhiteSpace(f.Name));
@@ -367,7 +367,7 @@ public class ExerciseLibraryAndSeedTests
         var service = new ExerciseLibraryService(db, new FakeFileStorage(), new EventLogService(db));
 
         var allFoods = await service.ListFoodItemsAsync();
-        Assert.Equal(24, allFoods.Count);
+        Assert.Equal(60, allFoods.Count);
 
         var snacks = await service.ListFoodItemsAsync(snackOnly: true);
         Assert.NotEmpty(snacks);
